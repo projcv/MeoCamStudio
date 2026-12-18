@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "sample_rate": 48000,
+  "supported_tags": [
+    "thở dài",
+    "ngập ngừng",
+    "nhấn mạnh",
+    "cười nhẹ",
+    "thì thầm"
+  ],
+  "profiles": {
+    "meocam_dramatic": {
+      "mood": "dramatic",
+      "temp": 0.65,
+      "top_k": 40,
+      "top_p": 0.95,
+      "silence_p": 0.08,
+      "seed": 4201
+    },
+    "meocam_intense": {
+      "mood": "intense",
+      "temp": 0.72,
+      "top_k": 40,
+      "top_p": 0.95,
+      "silence_p": 0.06,
+      "seed": 4202
+    },
+    "meocam_sad": {
+      "mood": "sad",
+      "temp": 0.58,
+      "top_k": 40,
+      "top_p": 0.95,
+      "silence_p": 0.12,
+      "seed": 4203
+    },
+    "meocam_witty": {
+      "mood": "witty",
+      "temp": 0.75,
+      "top_k": 40,
+      "top_p": 0.95,
+      "silence_p": 0.07,
+      "seed": 4204
+    }
+  }
+}

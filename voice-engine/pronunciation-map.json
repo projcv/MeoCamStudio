@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "pattern": "Méo Cam",
+      "tts": "Méo Cam",
+      "scope": "tts_only",
+      "case": "insensitive"
+    },
+    {
+      "pattern": "16:9",
+      "tts": "mười sáu chín",
+      "scope": "tts_only",
+      "case": "insensitive"
+    },
+    {
+      "pattern": "9:16",
+      "tts": "chín mười sáu",
+      "scope": "tts_only",
+      "case": "insensitive"
+    },
+    {
+      "pattern": "3D Toon",
+      "tts": "ba đê tun",
+      "scope": "tts_only",
+      "case": "insensitive"
+    },
+    {
+      "pattern": "QA",
+      "tts": "kiu ây",
+      "scope": "tts_only",
+      "case": "sensitive"
+    }
+  ]
+}

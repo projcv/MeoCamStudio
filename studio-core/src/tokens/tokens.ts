@@ -1,0 +1,400 @@
+/**
+ * MÉO CAM 3D STUDIO — DESIGN TOKENS (SINGLE SOURCE OF TRUTH)
+ * All geometry dimensions, colors, camera presets, mood-to-action rules,
+ * caption styling, loudness/mix targets, and QA thresholds live here.
+ * Components must NEVER hardcode magic numbers — import from tokens.
+ */
+
+export type QualityTier = 'high' | 'mid' | 'low';
+export type AspectMode = '16x9' | '9x16';
+export type MoodType = 'dramatic' | 'intense' | 'sad' | 'witty' | 'neutral';
+
+export type ActionType =
+  | 'idle'
+  | 'talk'
+  | 'walk'
+  | 'push_cart'
+  | 'eat'
+  | 'shock_jump'
+  | 'wave'
+  | 'laugh_bounce'
+  | 'point'
+  | 'cry'
+  | 'neutral'
+  | 'hold'
+  | 'carry';
+
+export type BodyVariant = 'standard' | 'belly_chief' | 'elder' | 'woman_tuthan';
+
+export type CameraIntent =
+  | 'establishing_wide'
+  | 'readable_action'
+  | 'reaction'
+  | 'insert'
+  | 'reveal_pullback'
+  | 'orbit'
+  | 'ots'
+  | 'low_angle'
+  | 'high_angle';
+
+export type Vec3Tuple = readonly [number, number, number];
+
+export interface CameraPresetConfig {
+  readonly position: Vec3Tuple;
+  readonly target: Vec3Tuple;
+  readonly fov: number;
+  readonly elevation: 'low' | 'eye' | 'high';
+  readonly angleBand: 'front' | 'three_quarter' | 'side' | 'over_shoulder' | 'orbit';
+  readonly durationFrames: number;
+  readonly easing: 'linear' | 'easeInOutCubic' | 'easeOutQuart';
+}
+
+export const TOKENS = {
+  /** Base unit: vertical head diameter H = 1.0 */
+  H: 1.0,
+  fps: 30,
+
+  head: {
+    radius: 0.5,
+    scale: [1.08, 1.0, 0.96] as Vec3Tuple,
+    decalRadiusOffset: 0.012,
+    blinkDurationFrames: 4,
+    blinkMinIntervalFrames: 75,
+    blinkMaxIntervalFrames: 165,
+    mouthBeatsPerSecond: 5,
+  },
+
+  colors: {
+    head: '#f8f7f2',
+    angry: '#7b3fe4',
+    outline: '#1f1a18',
+    captionAccent: '#ffd84a',
+    captionPrimary: '#ffffff',
+    captionStroke: '#120f0d',
+    hostScarf: '#f97316',
+    hostBeanie: '#ea580c',
+    hostTunic: '#2d3748',
+    hostTrim: '#ffd84a',
+    blobShadow: '#0d0b0a',
+  },
+
+  toon: {
+    gradientStops: [72, 168, 255] as readonly [number, number, number],
+    outlineWidthRatio: 0.04, // ~4% of head width
+    outlineReferenceDistance: 5.0,
+    outlineMinScale: 0.65,
+    outlineMaxScale: 1.85,
+    outfitTextureSize: 512,
+  },
+
+  body: {
+    standard: { height: 1.22, width: 0.78, lean: 0.0, bellyFactor: 1.0 },
+    belly_chief: { height: 1.08, width: 0.94, lean: -0.04, bellyFactor: 1.32 },
+    elder: { height: 1.12, width: 0.72, lean: 0.08, bellyFactor: 0.94 },
+    woman_tuthan: { height: 1.18, width: 0.70, lean: 0.01, bellyFactor: 0.88 },
+  } as const satisfies Record<
+    BodyVariant,
+    { height: number; width: number; lean: number; bellyFactor: number }
+  >,
+
+  limb: {
+    armRadius: 0.029,
+    legRadius: 0.035,
+    armLength: 0.72,
+    legLength: 0.68,
+    footHeight: 0.09,
+    footLength: 0.24,
+    footWidth: 0.13,
+    handRadius: 0.068,
+    shoulderYRatio: 0.84,
+    hipSpacing: 0.18,
+    shoulderSpacing: 0.41,
+  },
+
+  ground: {
+    levelY: 0.0,
+    tolerance: 0.035,
+    blobShadowYOffset: 0.008,
+    blobShadowOpacity: 0.44,
+    blobShadowRadius: 0.56,
+  },
+
+  lighting: {
+    maxShadowCasters: 2,
+    primaryShadowMapSize: 2048,
+    secondaryShadowMapSize: 1024,
+    shadowBias: -0.0005,
+    shadowNormalBias: 0.02,
+  },
+
+  renderBudget: {
+    maxDrawCalls: 400,
+    minEffectiveFps: 1.0,
+    hardFloorFps: 0.5,
+  },
+
+  camera: {
+    pullBackFrames: 24, // within 15–32
+    pullBackMinFrames: 15,
+    pullBackMaxFrames: 32,
+    crossDissolveFrames: 8, // within 6–10
+    near: 0.1,
+    far: 120,
+    presets16x9: {
+      establishing_wide: {
+        position: [0.0, 2.9, 8.6],
+        target: [0.0, 1.35, 0.0],
+        fov: 46,
+        elevation: 'high',
+        angleBand: 'front',
+        durationFrames: 30,
+        easing: 'easeInOutCubic',
+      },
+      readable_action: {
+        position: [2.4, 2.05, 5.2],
+        target: [0.0, 1.35, 0.0],
+        fov: 38,
+        elevation: 'eye',
+        angleBand: 'three_quarter',
+        durationFrames: 24,
+        easing: 'easeInOutCubic',
+      },
+      reaction: {
+        position: [0.65, 2.08, 3.1],
+        target: [0.0, 1.98, 0.0],
+        fov: 32,
+        elevation: 'eye',
+        angleBand: 'front',
+        durationFrames: 18,
+        easing: 'easeOutQuart',
+      },
+      insert: {
+        position: [1.35, 1.48, 2.35],
+        target: [0.35, 1.28, 0.25],
+        fov: 28,
+        elevation: 'eye',
+        angleBand: 'side',
+        durationFrames: 16,
+        easing: 'easeOutQuart',
+      },
+      reveal_pullback: {
+        position: [-1.4, 2.35, 7.4],
+        target: [0.0, 1.4, 0.0],
+        fov: 42,
+        elevation: 'eye',
+        angleBand: 'three_quarter',
+        durationFrames: 28,
+        easing: 'easeInOutCubic',
+      },
+      orbit: {
+        position: [4.2, 2.2, 4.2],
+        target: [0.0, 1.4, 0.0],
+        fov: 38,
+        elevation: 'eye',
+        angleBand: 'orbit',
+        durationFrames: 32,
+        easing: 'linear',
+      },
+      ots: {
+        position: [-2.2, 2.15, 3.6],
+        target: [0.4, 1.75, -0.5],
+        fov: 34,
+        elevation: 'eye',
+        angleBand: 'over_shoulder',
+        durationFrames: 20,
+        easing: 'easeInOutCubic',
+      },
+      low_angle: {
+        position: [1.9, 0.92, 4.1],
+        target: [0.0, 1.85, 0.0],
+        fov: 40,
+        elevation: 'low',
+        angleBand: 'three_quarter',
+        durationFrames: 22,
+        easing: 'easeOutQuart',
+      },
+      high_angle: {
+        position: [-2.6, 4.4, 5.4],
+        target: [0.0, 1.2, 0.0],
+        fov: 44,
+        elevation: 'high',
+        angleBand: 'three_quarter',
+        durationFrames: 24,
+        easing: 'easeInOutCubic',
+      },
+    } as const satisfies Record<CameraIntent, CameraPresetConfig>,
+
+    /** Dedicated 9:16 Shorts framing — NOT cropped from 16:9 */
+    presets9x16: {
+      establishing_wide: {
+        position: [0.0, 2.6, 9.8],
+        target: [0.0, 1.25, 0.0],
+        fov: 52,
+        elevation: 'high',
+        angleBand: 'front',
+        durationFrames: 28,
+        easing: 'easeInOutCubic',
+      },
+      readable_action: {
+        position: [1.8, 1.95, 6.2],
+        target: [0.0, 1.2, 0.0],
+        fov: 44,
+        elevation: 'eye',
+        angleBand: 'three_quarter',
+        durationFrames: 22,
+        easing: 'easeInOutCubic',
+      },
+      reaction: {
+        position: [0.45, 2.02, 3.8],
+        target: [0.0, 1.85, 0.0],
+        fov: 38,
+        elevation: 'eye',
+        angleBand: 'front',
+        durationFrames: 18,
+        easing: 'easeOutQuart',
+      },
+      insert: {
+        position: [1.1, 1.45, 2.9],
+        target: [0.3, 1.22, 0.25],
+        fov: 34,
+        elevation: 'eye',
+        angleBand: 'side',
+        durationFrames: 16,
+        easing: 'easeOutQuart',
+      },
+      reveal_pullback: {
+        position: [-1.1, 2.2, 8.6],
+        target: [0.0, 1.25, 0.0],
+        fov: 48,
+        elevation: 'eye',
+        angleBand: 'three_quarter',
+        durationFrames: 26,
+        easing: 'easeInOutCubic',
+      },
+      orbit: {
+        position: [3.6, 2.1, 5.0],
+        target: [0.0, 1.25, 0.0],
+        fov: 44,
+        elevation: 'eye',
+        angleBand: 'orbit',
+        durationFrames: 30,
+        easing: 'linear',
+      },
+      ots: {
+        position: [-1.7, 2.05, 4.4],
+        target: [0.3, 1.65, -0.3],
+        fov: 40,
+        elevation: 'eye',
+        angleBand: 'over_shoulder',
+        durationFrames: 20,
+        easing: 'easeInOutCubic',
+      },
+      low_angle: {
+        position: [1.4, 0.88, 5.0],
+        target: [0.0, 1.7, 0.0],
+        fov: 45,
+        elevation: 'low',
+        angleBand: 'three_quarter',
+        durationFrames: 22,
+        easing: 'easeOutQuart',
+      },
+      high_angle: {
+        position: [-2.0, 4.2, 6.4],
+        target: [0.0, 1.1, 0.0],
+        fov: 48,
+        elevation: 'high',
+        angleBand: 'three_quarter',
+        durationFrames: 24,
+        easing: 'easeInOutCubic',
+      },
+    } as const satisfies Record<CameraIntent, CameraPresetConfig>,
+  },
+
+  caption: {
+    yRatio: 0.68,
+    minWordsPerGroup: 1,
+    maxWordsPerGroup: 2,
+    minDisplayFrames: 6,
+    protectedPhrases: ['Méo Cam', 'Lão Hạc', 'Cậu Vàng', 'Ông Giáo', 'Binh Tư'],
+  },
+
+  safeArea: {
+    short9x16: {
+      bottomRatio: 0.2,
+      rightRatio: 0.15,
+      topRatio: 0.08,
+      leftRatio: 0.06,
+    },
+  },
+
+  mix: {
+    vo: 1.0,
+    sfxMin: 0.35,
+    sfxMax: 0.55,
+    sfxDefault: 0.45,
+    bgm: 0.35,
+    bgmDuckDbMin: 6,
+    bgmDuckDbMax: 10,
+    bgmDuckDbDefault: 8,
+  },
+
+  loudness: {
+    targetLUFS: -15,
+    toleranceLUFS: 1.0,
+    truePeakMaxDBTP: -1.0,
+  },
+
+  shot: {
+    minSec: 2.5,
+    maxSec: 8.0,
+    maxConsecutiveTalkSec: 8.0,
+    maxDeadAirSec: 1.5,
+    maxSyncDriftMs: 100,
+    minContrastRatioHeadBg: 3.0,
+  },
+
+  /** Mood -> allowed ActionType whitelist (Section 6.2) */
+  moodActions: {
+    dramatic: ['walk', 'hold', 'point', 'talk', 'neutral', 'carry', 'shock_jump', 'idle'],
+    intense: ['shock_jump', 'point', 'walk', 'push_cart', 'talk', 'carry', 'hold'],
+    sad: ['cry', 'neutral', 'idle', 'hold', 'walk', 'talk'],
+    witty: ['wave', 'laugh_bounce', 'point', 'talk', 'eat', 'idle', 'walk', 'hold'],
+    neutral: ['idle', 'talk', 'walk', 'neutral', 'hold', 'carry', 'eat', 'point', 'wave'],
+  } as const satisfies Record<MoodType, readonly ActionType[]>,
+} as const;
+
+export const ALL_ACTIONS: readonly ActionType[] = [
+  'idle',
+  'talk',
+  'walk',
+  'push_cart',
+  'eat',
+  'shock_jump',
+  'wave',
+  'laugh_bounce',
+  'point',
+  'cry',
+  'neutral',
+  'hold',
+  'carry',
+];
+
+export const ALL_CAMERA_INTENTS: readonly CameraIntent[] = [
+  'establishing_wide',
+  'readable_action',
+  'reaction',
+  'insert',
+  'reveal_pullback',
+  'orbit',
+  'ots',
+  'low_angle',
+  'high_angle',
+];
+
+export const ALL_MOODS: readonly MoodType[] = [
+  'dramatic',
+  'intense',
+  'sad',
+  'witty',
+  'neutral',
+];

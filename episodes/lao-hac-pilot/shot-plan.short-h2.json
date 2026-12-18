@@ -1,0 +1,256 @@
+{
+  "version": 1,
+  "slug": "lao-hac-pilot",
+  "pack": "storytelling",
+  "format": "short_9x16",
+  "highlight_id": "h2",
+  "fps": 30,
+  "total_frames": 1712,
+  "total_sec": 57.081,
+  "shots": [
+    {
+      "shot_id": "S001",
+      "time": {
+        "start_sec": 0,
+        "end_sec": 9.909,
+        "start_frame": 0,
+        "end_frame": 297
+      },
+      "line_ids": [
+        "L006"
+      ],
+      "env": "village_yard",
+      "required_visual": [
+        "bamboo_pipe"
+      ],
+      "assets": [
+        "village_yard",
+        "bamboo_pipe"
+      ],
+      "camera_intent": "establishing_wide",
+      "mood": "sad",
+      "action": "walk",
+      "speaker": "elder",
+      "partner": null,
+      "holding_prop": "bamboo_pipe",
+      "act": [],
+      "fx": [],
+      "look_at": null,
+      "sfx": [
+        {
+          "id": "cricket_evening",
+          "at_frame": 0
+        }
+      ],
+      "locked": false,
+      "status": "Pending",
+      "gates": {
+        "g1": "pending",
+        "g2": "pending",
+        "g3": "pending",
+        "g4": "pending",
+        "g5": "pending",
+        "g6": "pending",
+        "g7": "pending",
+        "g8": "pending",
+        "g9": "pending"
+      },
+      "fix_note": "",
+      "fixed_in_commit": ""
+    },
+    {
+      "shot_id": "S002",
+      "time": {
+        "start_sec": 9.909,
+        "end_sec": 21.693,
+        "start_frame": 297,
+        "end_frame": 651
+      },
+      "line_ids": [
+        "L007"
+      ],
+      "env": "village_yard",
+      "required_visual": [
+        "bamboo_pipe"
+      ],
+      "assets": [
+        "village_yard",
+        "bamboo_pipe"
+      ],
+      "camera_intent": "reaction",
+      "mood": "sad",
+      "action": "hold",
+      "speaker": "elder",
+      "partner": null,
+      "holding_prop": "bamboo_pipe",
+      "act": [],
+      "fx": [],
+      "look_at": null,
+      "sfx": [],
+      "locked": false,
+      "status": "Pending",
+      "gates": {
+        "g1": "pending",
+        "g2": "pending",
+        "g3": "pending",
+        "g4": "pending",
+        "g5": "pending",
+        "g6": "pending",
+        "g7": "pending",
+        "g8": "pending",
+        "g9": "pending"
+      },
+      "fix_note": "",
+      "fixed_in_commit": ""
+    },
+    {
+      "shot_id": "S003",
+      "time": {
+        "start_sec": 21.693,
+        "end_sec": 35.149,
+        "start_frame": 651,
+        "end_frame": 1054
+      },
+      "line_ids": [
+        "L008"
+      ],
+      "env": "village_yard",
+      "required_visual": [
+        "host"
+      ],
+      "assets": [
+        "village_yard",
+        "host"
+      ],
+      "camera_intent": "low_angle",
+      "mood": "sad",
+      "action": "cry",
+      "speaker": "elder",
+      "partner": null,
+      "holding_prop": null,
+      "act": [],
+      "fx": [],
+      "look_at": null,
+      "sfx": [],
+      "locked": false,
+      "status": "Pending",
+      "gates": {
+        "g1": "pending",
+        "g2": "pending",
+        "g3": "pending",
+        "g4": "pending",
+        "g5": "pending",
+        "g6": "pending",
+        "g7": "pending",
+        "g8": "pending",
+        "g9": "pending"
+      },
+      "fix_note": "",
+      "fixed_in_commit": ""
+    },
+    {
+      "shot_id": "S004",
+      "time": {
+        "start_sec": 35.149,
+        "end_sec": 45.604,
+        "start_frame": 1054,
+        "end_frame": 1368
+      },
+      "line_ids": [
+        "L009"
+      ],
+      "env": "old_study",
+      "required_visual": [
+        "tea_cup",
+        "letter"
+      ],
+      "assets": [
+        "old_study",
+        "tea_cup",
+        "letter"
+      ],
+      "camera_intent": "establishing_wide",
+      "mood": "neutral",
+      "action": "hold",
+      "speaker": "narrator",
+      "partner": null,
+      "holding_prop": "tea_cup",
+      "act": [],
+      "fx": [],
+      "look_at": null,
+      "sfx": [
+        {
+          "id": "paper_rustle",
+          "at_frame": 1054
+        }
+      ],
+      "locked": false,
+      "status": "Pending",
+      "gates": {
+        "g1": "pending",
+        "g2": "pending",
+        "g3": "pending",
+        "g4": "pending",
+        "g5": "pending",
+        "g6": "pending",
+        "g7": "pending",
+        "g8": "pending",
+        "g9": "pending"
+      },
+      "fix_note": "",
+      "fixed_in_commit": ""
+    },
+    {
+      "shot_id": "S005",
+      "time": {
+        "start_sec": 45.604,
+        "end_sec": 57.081,
+        "start_frame": 1368,
+        "end_frame": 1712
+      },
+      "line_ids": [
+        "L010"
+      ],
+      "env": "old_study",
+      "required_visual": [
+        "letter",
+        "oil_lamp"
+      ],
+      "assets": [
+        "old_study",
+        "letter",
+        "oil_lamp"
+      ],
+      "camera_intent": "insert",
+      "mood": "dramatic",
+      "action": "point",
+      "speaker": "narrator",
+      "partner": null,
+      "holding_prop": "letter",
+      "act": [],
+      "fx": [],
+      "look_at": null,
+      "sfx": [
+        {
+          "id": "lamp_flicker",
+          "at_frame": 1368
+        }
+      ],
+      "locked": false,
+      "status": "Pending",
+      "gates": {
+        "g1": "pending",
+        "g2": "pending",
+        "g3": "pending",
+        "g4": "pending",
+        "g5": "pending",
+        "g6": "pending",
+        "g7": "pending",
+        "g8": "pending",
+        "g9": "pending"
+      },
+      "fix_note": "",
+      "fixed_in_commit": ""
+    }
+  ]
+}

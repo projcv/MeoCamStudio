@@ -1,0 +1,6 @@
+{
+  "name": "Méo Cam 3D Studio",
+  "description": "Hybrid 3D-2D Toon animation studio, deterministic script-to-shot pipeline, 9-gate QA engine, and release packager for 16:9 Long-Form and 9:16 Shorts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

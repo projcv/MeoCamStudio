@@ -1,0 +1,328 @@
+import {
+  ALL_CAMERA_INTENTS,
+  TOKENS,
+  type ActionType,
+  type CameraIntent,
+  type MoodType,
+  type QualityTier,
+} from '../studio-core/src/tokens/tokens';
+import type {
+  PackManifest,
+  ParsedScript,
+  ScriptLine,
+  Shot,
+  ShotPlan,
+  Timings,
+} from '../studio-core/src/schemas';
+import { deterministicHashHex } from '../studio-core/src/engine/random';
+
+const ROTATION_INTENTS: readonly CameraIntent[] = [
+  'readable_action',
+  'reaction',
+  'low_angle',
+  'ots',
+  'insert',
+  'reveal_pullback',
+  'high_angle',
+  'orbit',
+];
+
+function chooseNextCameraIntent(
+  isSceneStart: boolean,
+  prevIntent: CameraIntent | null,
+  prevPrevIntent: CameraIntent | null,
+  hasHandProp: boolean,
+  shotIndex: number
+): CameraIntent {
+  if (isSceneStart) {
+    return prevIntent === 'establishing_wide' ? 'reveal_pullback' : 'establishing_wide';
+  }
+  if (hasHandProp && prevIntent !== 'insert' && shotIndex % 3 === 2) {
+    return 'insert';
+  }
+  for (let offset = 0; offset < ROTATION_INTENTS.length; offset++) {
+    const candidate = ROTATION_INTENTS[(shotIndex + offset) % ROTATION_INTENTS.length]!;
+    if (candidate === prevIntent) continue;
+    if (candidate === prevPrevIntent && prevIntent === candidate) continue;
+    return candidate;
+  }
+  return ALL_CAMERA_INTENTS[shotIndex % ALL_CAMERA_INTENTS.length]!;
+}
+
+function chooseDefaultAction(mood: MoodType, hasHandProp: boolean): ActionType {
+  const allowed = TOKENS.moodActions[mood];
+  if (hasHandProp && (allowed as readonly string[]).includes('hold')) {
+    return 'hold';
+  }
+  return allowed[0] ?? 'idle';
+}
+
+function buildShotRangePlan(
+  script: ParsedScript,
+  timings: Timings,
+  manifest: PackManifest,
+  linesSubset: ScriptLine[],
+  format: 'long_16x9' | 'short_9x16',
+  existingPlan?: ShotPlan,
+  highlightId?: string
+): ShotPlan {
+  const fps = TOKENS.fps;
+  const timingMap = new Map(timings.lines.map((l) => [l.id, l]));
+  const handGripProps = new Set(
+    manifest.hero_props.filter((p) => p.grip !== 'scene').map((p) => p.id)
+  );
+
+  // Offset so Shorts start cleanly at t=0
+  const baseTimeOffset =
+    linesSubset.length > 0 ? (timingMap.get(linesSubset[0]!.id)?.start ?? 0) : 0;
+
+  const lockedByLineKey = new Map<string, Shot>();
+  if (existingPlan) {
+    for (const s of existingPlan.shots) {
+      if (s.locked) {
+        lockedByLineKey.set(s.line_ids.join(','), s);
+      }
+    }
+  }
+
+  // Group lines into shots respecting [2.5s, 8.0s], @scene changes, and mood changes
+  const groups: ScriptLine[][] = [];
+  let bucket: ScriptLine[] = [];
+
+  for (const line of linesSubset) {
+    if (bucket.length === 0) {
+      bucket.push(line);
+      continue;
+    }
+
+    const first = bucket[0]!;
+    const firstT = timingMap.get(first.id);
+    const curT = timingMap.get(line.id);
+    const candidateDuration =
+      firstT && curT ? curT.end - firstT.start : bucket.length * 3.2;
+
+    const sceneChanged = line.scene !== first.scene;
+    const moodChanged = line.mood !== first.mood;
+    const speakerChanged = line.speaker !== first.speaker;
+    const hasDistinctAct = (line.act?.length ?? 0) > 0 && (first.act?.length ?? 0) > 0;
+    const exceedsMax = candidateDuration > TOKENS.shot.maxSec;
+
+    if (sceneChanged || moodChanged || speakerChanged || hasDistinctAct || exceedsMax) {
+      groups.push(bucket);
+      bucket = [line];
+    } else {
+      bucket.push(line);
+    }
+  }
+  if (bucket.length > 0) {
+    groups.push(bucket);
+  }
+
+  const shots: Shot[] = [];
+  let prevScene = '';
+  let prevIntent: CameraIntent | null = null;
+  let prevPrevIntent: CameraIntent | null = null;
+
+  for (let i = 0; i < groups.length; i++) {
+    const groupLines = groups[i]!;
+    const lineIds = groupLines.map((l) => l.id);
+    const lockedShot = lockedByLineKey.get(lineIds.join(','));
+
+    if (lockedShot) {
+      shots.push(lockedShot);
+      prevScene = lockedShot.env;
+      prevPrevIntent = prevIntent;
+      prevIntent = lockedShot.camera_intent;
+      continue;
+    }
+
+    const firstLine = groupLines[0]!;
+    const lastLine = groupLines[groupLines.length - 1]!;
+    const firstT = timingMap.get(firstLine.id);
+    const lastT = timingMap.get(lastLine.id);
+
+    const startSec = Math.max(0, Number(((firstT?.start ?? 0) - baseTimeOffset).toFixed(3)));
+    const nextGroupFirstT =
+      i + 1 < groups.length ? timingMap.get(groups[i + 1]![0]!.id) : undefined;
+    const rawEndSec = nextGroupFirstT
+      ? Math.max(lastT?.end ?? startSec + 3.0, nextGroupFirstT.start) - baseTimeOffset
+      : (lastT?.end ?? startSec + 3.0) + 0.35 - baseTimeOffset;
+
+    const endSec = Number(Math.max(startSec + 0.5, rawEndSec).toFixed(3));
+    const startFrame = Math.round(startSec * fps);
+    const endFrame = Math.max(startFrame + 15, Math.round(endSec * fps));
+
+    const visuals = Array.from(new Set(groupLines.flatMap((l) => l.visual)));
+    const holdingProp = visuals.find((v) => handGripProps.has(v)) ?? null;
+    const isSceneStart = firstLine.scene !== prevScene;
+
+    const cameraIntent = chooseNextCameraIntent(
+      isSceneStart,
+      prevIntent,
+      prevPrevIntent,
+      holdingProp !== null,
+      i
+    );
+
+    const explicitAction = groupLines.find((l) => l.action)?.action;
+    const action = explicitAction ?? chooseDefaultAction(firstLine.mood, holdingProp !== null);
+
+    const sfxCues = groupLines.flatMap((l) => {
+      const lt = timingMap.get(l.id);
+      const cueFrame = Math.max(
+        startFrame,
+        Math.round(((lt?.start ?? baseTimeOffset) - baseTimeOffset) * fps)
+      );
+      return l.sfx.map((sfxId) => ({ id: sfxId, at_frame: cueFrame }));
+    });
+
+    const actSteps = groupLines.flatMap((l) => l.act ?? []);
+    const fxList = Array.from(new Set(groupLines.flatMap((l) => l.fx ?? [])));
+    const partner = groupLines.find((l) => l.partner)?.partner ?? null;
+    const lookAt = groupLines.find((l) => l.look_at)?.look_at ?? null;
+    const timeOfDay = groupLines.find((l) => l.time_of_day)?.time_of_day;
+
+    const shotId = `S${String(i + 1).padStart(3, '0')}`;
+
+    shots.push({
+      shot_id: shotId,
+      time: {
+        start_sec: startSec,
+        end_sec: endSec,
+        start_frame: startFrame,
+        end_frame: endFrame,
+      },
+      line_ids: lineIds,
+      env: firstLine.scene,
+      required_visual: visuals,
+      assets: [firstLine.scene, ...visuals],
+      camera_intent: cameraIntent,
+      mood: firstLine.mood,
+      action,
+      speaker: firstLine.speaker,
+      partner,
+      holding_prop: holdingProp,
+      act: actSteps,
+      fx: fxList,
+      look_at: lookAt,
+      time_of_day: timeOfDay,
+      sfx: sfxCues,
+      locked: false,
+      status: 'Pending',
+      gates: {
+        g1: 'pending',
+        g2: 'pending',
+        g3: 'pending',
+        g4: 'pending',
+        g5: 'pending',
+        g6: 'pending',
+        g7: 'pending',
+        g8: 'pending',
+        g9: 'pending',
+      },
+      fix_note: '',
+      fixed_in_commit: '',
+    });
+
+    prevScene = firstLine.scene;
+    prevPrevIntent = prevIntent;
+    prevIntent = cameraIntent;
+  }
+
+  const lastShot = shots[shots.length - 1];
+  const totalFrames = lastShot ? lastShot.time.end_frame : 90;
+  const totalSec = lastShot ? lastShot.time.end_sec : 3.0;
+
+  return {
+    version: 1,
+    slug: script.frontmatter.slug,
+    pack: script.frontmatter.pack,
+    format,
+    highlight_id: highlightId,
+    fps,
+    total_frames: totalFrames,
+    total_sec: totalSec,
+    shots,
+  };
+}
+
+/**
+ * Deterministic `ep:plan` for FULL 16:9 episode.
+ */
+export function buildFullShotPlan(
+  script: ParsedScript,
+  timings: Timings,
+  manifest: PackManifest,
+  existingPlan?: ShotPlan
+): ShotPlan {
+  return buildShotRangePlan(
+    script,
+    timings,
+    manifest,
+    script.lines,
+    'long_16x9',
+    existingPlan
+  );
+}
+
+/**
+ * Deterministic `ep:plan` for Shorts 9:16 highlights defined in script.md frontmatter.
+ */
+export function buildShortShotPlans(
+  script: ParsedScript,
+  timings: Timings,
+  manifest: PackManifest
+): ShotPlan[] {
+  const plans: ShotPlan[] = [];
+  for (const h of script.frontmatter.highlights) {
+    const fromIdx = script.lines.findIndex((l) => l.id === h.from);
+    const toIdx = script.lines.findIndex((l) => l.id === h.to);
+    if (fromIdx === -1 || toIdx === -1 || toIdx < fromIdx) continue;
+    const subset = script.lines.slice(fromIdx, toIdx + 1);
+    plans.push(
+      buildShotRangePlan(script, timings, manifest, subset, 'short_9x16', undefined, h.id)
+    );
+  }
+  return plans;
+}
+
+/**
+ * Deterministic chunk cache hash per Section 3.5:
+ * hash = f(shot JSON + line text + manifest versions + tokens + quality tier)
+ */
+export function computeShotChunkHash(
+  shot: Shot,
+  script: ParsedScript,
+  manifest: PackManifest,
+  tier: QualityTier
+): string {
+  const lineTexts = shot.line_ids
+    .map((id) => script.lines.find((l) => l.id === id)?.displayText ?? '')
+    .join('|');
+  const envVersion = manifest.environments.find((e) => e.id === shot.env)?.version ?? 1;
+  const propVersions = shot.required_visual
+    .map((v) => `${v}:${manifest.hero_props.find((p) => p.id === v)?.version ?? 1}`)
+    .join(',');
+
+  const payload = JSON.stringify({
+    shot_id: shot.shot_id,
+    time: shot.time,
+    env: shot.env,
+    envVersion,
+    propVersions,
+    camera_intent: shot.camera_intent,
+    mood: shot.mood,
+    action: shot.action,
+    holding_prop: shot.holding_prop,
+    act: shot.act,
+    fx: shot.fx,
+    partner: shot.partner,
+    time_of_day: shot.time_of_day,
+    lineTexts,
+    tier,
+    tokenH: TOKENS.H,
+    tokenOutline: TOKENS.colors.outline,
+  });
+
+  return deterministicHashHex(payload);
+}

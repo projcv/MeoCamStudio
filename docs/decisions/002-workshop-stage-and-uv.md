@@ -1,0 +1,5 @@
+# ADR 002 — Workshop Studio Stage, Context Occlusion, và UV Theo Mét
+- **Bối cảnh:** Tab Nhân vật đang dựng nhân vật trực tiếp trong `old_study` (dusk) với camera cố định và hạt bụi to, gây che khuất, méo tỷ lệ và không đánh giá được biểu cảm/màu sắc.
+- **Quyết định:** Tách riêng `WorkshopStage3D` (`studio` mặc định: sàn tròn 2.0 CH, nền cong trung tính `#2a2a33`, đèn 3 điểm độc lập, tắt hoàn toàn hạt bụi) và giữ chế độ `context` có `occlusionFade` bắn 9 tia + kẹp va chạm camera; thêm `texelsPerMeter` vào `tokens/materials.ts` để tính UV theo mét cho vỏ cảnh và bàn gỗ.
+- **Lý do:** Đảm bảo tab Nhân vật luôn nhìn trọn người sạch sẽ ở mọi kích thước nhân vật mà không đụng TTS, không đổi các tab khác và giữ nguyên hoàn toàn render của các shot truyện (`stage` mode) trong `StudioViewport3D.tsx`.
+- **Hệ quả:** Tăng kích thước `old_study` lên `6.0 × 3.0 × 5.0m` và giảm cỡ hạt bụi về `≤ 1.5px @ 1080p` cải thiện cả chế độ `context` lẫn chất lượng cảnh chung mà vẫn giữ 100% pass G1–G21 và ngân sách ≤ 400 draw calls.

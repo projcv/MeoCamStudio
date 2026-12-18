@@ -1,0 +1,162 @@
+{
+  "version": 1,
+  "slug": "demo-30s",
+  "format": "long_16x9",
+  "total_shots": 5,
+  "passed_shots": 5,
+  "fix_shots": 0,
+  "first_pass_fix_rate": 0,
+  "measured_lufs": -15,
+  "measured_true_peak_dbtp": -1.2,
+  "gates": [
+    {
+      "gate": "G1",
+      "name": "Hợp đồng hình ảnh",
+      "kind": "hybrid",
+      "status": "pass",
+      "detail": "100% câu có visual hợp lệ (5 shot)."
+    },
+    {
+      "gate": "G2",
+      "name": "Chất lượng Toon (Hero Prop)",
+      "kind": "manual",
+      "status": "pass",
+      "detail": "5 hero prop đủ ≥ 3 lớp hình khối và viền Inverted-Hull."
+    },
+    {
+      "gate": "G3",
+      "name": "Đa dạng góc máy",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "0 cặp shot liền kề trùng 4 yếu tố; không quá 2 shot cùng loại."
+    },
+    {
+      "gate": "G4",
+      "name": "Still cỡ điện thoại & tương phản",
+      "kind": "hybrid",
+      "status": "pass",
+      "detail": "Tương phản thấp nhất đo được: 7.93:1 (ngưỡng ≥ 3:1)."
+    },
+    {
+      "gate": "G5",
+      "name": "Xem tắt tiếng (lấy mẫu hành động)",
+      "kind": "manual",
+      "status": "needs_review",
+      "detail": "5 shot hành động chờ người duyệt tắt tiếng (nhấn xác nhận trong QA)."
+    },
+    {
+      "gate": "G6",
+      "name": "Bám sàn & không xuyên vật thể",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "assertGrounded pass 100% ở 5 frame mẫu mỗi shot; 0 vi phạm mood↔action."
+    },
+    {
+      "gate": "G7",
+      "name": "Khớp lời đọc ↔ thời lượng",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "0 shot cắt lời; lệch ≤ 100ms; không khoảng chết > 1.5s."
+    },
+    {
+      "gate": "G8",
+      "name": "Chuẩn âm lượng (EBU R128)",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "Mix đo được -15.0 LUFS / True Peak -1.2 dBTP (mục tiêu -15 ± 1 LUFS)."
+    },
+    {
+      "gate": "G9",
+      "name": "Tuân thủ bản quyền & dữ liệu",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "Rights=\"original\", 100% SFX/BGM có license CC0 hợp lệ."
+    },
+    {
+      "gate": "G10",
+      "name": "Không gian khép kín & ≥3 lớp chiều sâu",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "3 bối cảnh đạt vỏ kín (0 khoảng đen rỗng) và 3 lớp chiều sâu (tiền/trung/hậu cảnh)."
+    },
+    {
+      "gate": "G11",
+      "name": "Tỷ lệ thực mét & AssetSidecar CC0",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "8 sidecar chuẩn mét (1 CH = 1.70m), readability_scale trong [1.0, 1.25], 100% CC0-1.0."
+    },
+    {
+      "gate": "G12",
+      "name": "Độ rõ khuôn mặt 3D & mắt ≥ 4.5:1",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "Tương phản mắt/da thấp nhất 14.1:1, kích thước mắt ở 390px đạt 13.5px."
+    },
+    {
+      "gate": "G13",
+      "name": "Tiếp xúc IK & bám sàn tương tác (assertContact)",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "5 shot act= đạt sai số tiếp xúc ≤ 0.018 CH và trượt chân ≤ 0.008 CH."
+    },
+    {
+      "gate": "G14",
+      "name": "Đa dạng bóng dáng nhân vật (Silhouette)",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "3 nhân vật xuất hiện; độ trùng silhouette tối đa 40% (< 85%)."
+    },
+    {
+      "gate": "G15",
+      "name": "Kiểm toán Toon Shader & 0 viền nền",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "172 mesh đạt chuẩn cel 3 dải (0 lỗi shader, 0 viền nền thừa)."
+    },
+    {
+      "gate": "G16",
+      "name": "Mật độ trang trí & chất liệu cọ nền",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "Tối thiểu 12 vật thể trang trí/cảnh với vân cọ 512² (tránh mảng nền chết > 5%)."
+    },
+    {
+      "gate": "G17",
+      "name": "Duyệt thẩm mỹ khung hình 3D–2D Toon",
+      "kind": "manual",
+      "status": "needs_review",
+      "detail": "Chờ đạo diễn kiểm tra cảm quan ánh sáng, biểu cảm mặt 3D và bố cục trên sân khấu."
+    },
+    {
+      "gate": "G18",
+      "name": "Nhịp On Twos (24fps/step=2) & Fast-Action",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "Khóa pose(2k)===pose(2k+1) trước IK; cửa sổ fast_action ≤ 8 frame / ≤ 15% shot."
+    },
+    {
+      "gate": "G19",
+      "name": "Phân cấp độ bão hòa (Value Hierarchy)",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "Tỷ lệ bão hòa chuẩn: Nhân vật 1.25x > Trung cảnh 0.8x > Hậu cảnh 0.6x."
+    },
+    {
+      "gate": "G20",
+      "name": "Giới hạn mật độ FX 2D theo tier",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "0 shot vượt trần FX2D (1/2/3 theo tier low/mid/high)."
+    },
+    {
+      "gate": "G21",
+      "name": "Khóa độ dày viền màn hình & Face Slide 35°",
+      "kind": "auto",
+      "status": "pass",
+      "detail": "Viền 4.5px/3px/1.5px; trượt mặt 2D-on-3D kích hoạt tại góc quay > 35°."
+    }
+  ],
+  "fix_list": [],
+  "overall_pass": true
+}

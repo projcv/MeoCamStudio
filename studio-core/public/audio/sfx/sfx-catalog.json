@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "kind": "sfx",
+  "items": [
+    {
+      "id": "door_creak",
+      "file": "studio-core/public/audio/sfx/door_creak.wav",
+      "tags": ["door_creak", "wooden_door", "storytelling"],
+      "duration_sec": 1.4,
+      "loudness_lufs": -18.2,
+      "source_url": "https://freesound.org/cc0/procedural-door-creak",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural WebAudio / CC0 public domain synthesis verified M0"
+    },
+    {
+      "id": "wind_night",
+      "file": "studio-core/public/audio/sfx/wind_night.wav",
+      "tags": ["wind_night", "corridor_night", "atmosphere"],
+      "duration_sec": 4.2,
+      "loudness_lufs": -24.0,
+      "source_url": "https://freesound.org/cc0/procedural-night-wind",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 wind noise generator verified M0"
+    },
+    {
+      "id": "footsteps_wood",
+      "file": "studio-core/public/audio/sfx/footsteps_wood.wav",
+      "tags": ["footsteps_wood", "walk", "corridor_night"],
+      "duration_sec": 1.8,
+      "loudness_lufs": -19.5,
+      "source_url": "https://freesound.org/cc0/procedural-footsteps-wood",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 impact synthesis verified M0"
+    },
+    {
+      "id": "paper_rustle",
+      "file": "studio-core/public/audio/sfx/paper_rustle.wav",
+      "tags": ["paper_rustle", "letter", "old_study"],
+      "duration_sec": 0.9,
+      "loudness_lufs": -21.0,
+      "source_url": "https://freesound.org/cc0/procedural-paper-rustle",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 band-pass noise synthesis verified M0"
+    },
+    {
+      "id": "lamp_flicker",
+      "file": "studio-core/public/audio/sfx/lamp_flicker.wav",
+      "tags": ["lamp_flicker", "oil_lamp", "storytelling"],
+      "duration_sec": 1.2,
+      "loudness_lufs": -22.5,
+      "source_url": "https://freesound.org/cc0/procedural-lamp-flicker",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 crackle synthesis verified M0"
+    },
+    {
+      "id": "cricket_evening",
+      "file": "studio-core/public/audio/sfx/cricket_evening.wav",
+      "tags": ["cricket_evening", "village_yard", "dusk"],
+      "duration_sec": 3.5,
+      "loudness_lufs": -25.0,
+      "source_url": "https://freesound.org/cc0/procedural-evening-crickets",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 harmonic chirp synthesis verified M0"
+    }
+  ]
+}

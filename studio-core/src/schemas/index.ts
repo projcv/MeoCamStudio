@@ -1,0 +1,309 @@
+import { z } from 'zod';
+import { Fx2dTypeSchema, InteractionStepSchema } from './v2';
+
+export const QualityTierSchema = z.enum(['high', 'mid', 'low']);
+export const TimeOfDaySchema = z.enum(['day', 'dusk', 'night']);
+export const MoodSchema = z.enum(['dramatic', 'intense', 'sad', 'witty', 'neutral']);
+export const ActionSchema = z.enum([
+  'idle',
+  'talk',
+  'walk',
+  'push_cart',
+  'eat',
+  'shock_jump',
+  'wave',
+  'laugh_bounce',
+  'point',
+  'cry',
+  'neutral',
+  'hold',
+  'carry',
+]);
+export const BodyVariantSchema = z.enum(['standard', 'belly_chief', 'elder', 'woman_tuthan']);
+export const CameraIntentSchema = z.enum([
+  'establishing_wide',
+  'readable_action',
+  'reaction',
+  'insert',
+  'reveal_pullback',
+  'orbit',
+  'ots',
+  'low_angle',
+  'high_angle',
+]);
+export const FormatSchema = z.enum(['long_16x9', 'short_9x16']);
+export const RightsSchema = z.enum(['public_domain', 'licensed', 'original']);
+
+export const HighlightRangeSchema = z.object({
+  id: z.string().min(1),
+  from: z.string().regex(/^L\d{3,}$/),
+  to: z.string().regex(/^L\d{3,}$/),
+  title: z.string().optional(),
+});
+
+export const ScriptFrontmatterSchema = z.object({
+  slug: z.string().regex(/^[a-z0-9-]+$/),
+  title: z.string().min(3).max(120),
+  pack: z.string().min(1),
+  formats: z.array(FormatSchema).min(1),
+  rights: RightsSchema,
+  sources: z.array(z.string().min(1)).default([]),
+  target_duration_sec: z.number().min(15).max(900),
+  highlights: z.array(HighlightRangeSchema).default([]),
+});
+
+export const ScriptLineSchema = z.object({
+  id: z.string().regex(/^L\d{3,}$/),
+  scene: z.string().min(1),
+  mood: MoodSchema,
+  speaker: z.string().min(1).default('narrator'),
+  visual: z.array(z.string().min(1)).min(1),
+  action: ActionSchema.optional(),
+  act: z.array(InteractionStepSchema).default([]),
+  fx: z.array(Fx2dTypeSchema).default([]),
+  look_at: z.string().optional(),
+  partner: z.string().optional(),
+  time_of_day: TimeOfDaySchema.optional(),
+  sfx: z.array(z.string().min(1)).default([]),
+  inlineTags: z.array(z.string()).default([]),
+  displayText: z.string().min(1),
+  rawText: z.string().min(1),
+  lineNumber: z.number().int().positive(),
+});
+
+export const ParsedScriptSchema = z.object({
+  frontmatter: ScriptFrontmatterSchema,
+  lines: z.array(ScriptLineSchema).min(1),
+});
+
+export const WordTimingSchema = z.object({
+  w: z.string().min(1),
+  s: z.number().min(0),
+  e: z.number().min(0),
+});
+
+export const LineTimingSchema = z.object({
+  id: z.string().regex(/^L\d{3,}$/),
+  wav: z.string().min(1),
+  start: z.number().min(0),
+  end: z.number().min(0),
+  words: z.array(WordTimingSchema),
+  align: z.enum(['forced', 'proportional']),
+});
+
+export const TimingsSchema = z.object({
+  version: z.literal(1),
+  audio_sr: z.number().int().positive(),
+  total_sec: z.number().positive(),
+  lines: z.array(LineTimingSchema).min(1),
+});
+
+export const GateStateSchema = z.enum(['pass', 'fix', 'pending', 'n/a']);
+
+export const ShotGatesSchema = z.object({
+  g1: GateStateSchema,
+  g2: GateStateSchema,
+  g3: GateStateSchema,
+  g4: GateStateSchema,
+  g5: GateStateSchema,
+  g6: GateStateSchema,
+  g7: GateStateSchema,
+  g8: GateStateSchema,
+  g9: GateStateSchema,
+});
+
+export const ShotSfxCueSchema = z.object({
+  id: z.string().min(1),
+  at_frame: z.number().int().min(0),
+});
+
+export const ShotSchema = z.object({
+  shot_id: z.string().regex(/^S\d{3,}$/),
+  time: z.object({
+    start_sec: z.number().min(0),
+    end_sec: z.number().positive(),
+    start_frame: z.number().int().min(0),
+    end_frame: z.number().int().positive(),
+  }),
+  line_ids: z.array(z.string().regex(/^L\d{3,}$/)).min(1),
+  env: z.string().min(1),
+  required_visual: z.array(z.string().min(1)).min(1),
+  assets: z.array(z.string().min(1)).min(1),
+  camera_intent: CameraIntentSchema,
+  mood: MoodSchema,
+  action: ActionSchema,
+  speaker: z.string().min(1).default('narrator'),
+  partner: z.string().nullable().default(null),
+  holding_prop: z.string().nullable().default(null),
+  act: z.array(InteractionStepSchema).default([]),
+  fx: z.array(Fx2dTypeSchema).default([]),
+  look_at: z.string().nullable().default(null),
+  time_of_day: TimeOfDaySchema.optional(),
+  sfx: z.array(ShotSfxCueSchema).default([]),
+  locked: z.boolean().default(false),
+  talk_reason: z.string().optional(),
+  muted_ok: z.boolean().optional(),
+  status: z.enum(['Pending', 'Pass', 'Fix']).default('Pending'),
+  gates: ShotGatesSchema,
+  fix_note: z.string().default(''),
+  fixed_in_commit: z.string().default(''),
+});
+
+export const ShotPlanSchema = z.object({
+  version: z.literal(1),
+  slug: z.string().min(1),
+  pack: z.string().min(1),
+  format: FormatSchema,
+  highlight_id: z.string().optional(),
+  fps: z.number().int().positive(),
+  total_frames: z.number().int().positive(),
+  total_sec: z.number().positive(),
+  shots: z.array(ShotSchema).min(1),
+});
+
+export const PackEnvironmentSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  version: z.number().int().positive(),
+  palette: z.string().min(1),
+});
+
+export const PackHeroPropSchema = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+  version: z.number().int().positive(),
+  grip: z.enum(['hand_r', 'hand_l', 'both_hands', 'scene']),
+});
+
+export const PackManifestSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  status: z.enum(['draft', 'mvp', 'complete']),
+  palette: z.string().min(1),
+  lighting_preset: z.string().min(1),
+  environments: z.array(PackEnvironmentSchema).min(1),
+  hero_props: z.array(PackHeroPropSchema).min(1),
+  crowd: z.array(z.string().min(1)),
+  sfx_tags: z.array(z.string().min(1)),
+});
+
+export const AudioCatalogItemSchema = z.object({
+  id: z.string().min(1),
+  file: z.string().min(1),
+  tags: z.array(z.string().min(1)).min(1),
+  duration_sec: z.number().positive(),
+  loudness_lufs: z.number(),
+  source_url: z.string().min(1),
+  license: z.string().min(2),
+  license_proof: z.string().min(2),
+});
+
+export const AudioCatalogSchema = z.object({
+  version: z.literal(1),
+  kind: z.enum(['sfx', 'bgm']),
+  items: z.array(AudioCatalogItemSchema),
+});
+
+export const ChannelConfigSchema = z.object({
+  version: z.literal(1),
+  channelName: z.string().min(1),
+  handle: z.string().min(1),
+  hostName: z.string().min(1),
+  brandColors: z.object({
+    primary: z.string(),
+    secondary: z.string(),
+    ink: z.string(),
+    paper: z.string(),
+  }),
+  defaultHashtags: z.array(z.string()),
+  pillars: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      order: z.number().int().positive(),
+    })
+  ),
+  cadence: z.object({
+    longPerWeek: z.number().int().positive(),
+    shortsPerEpisode: z.tuple([z.number(), z.number()]),
+    shortsPerDayDefault: z.number().int().positive(),
+    shortsBufferWeeksForDouble: z.number().int().positive(),
+  }),
+});
+
+export const StudioConfigSchema = z.object({
+  version: z.literal(1),
+  fps: z.number().int().positive(),
+  resolutions: z.object({
+    long_16x9: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }),
+    short_9x16: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }),
+  }),
+  defaultQualityTier: QualityTierSchema,
+  concurrency: z.number().int().min(1).max(8),
+  glBackend: z.string().min(1),
+  tts: z.object({
+    provider: z.string().min(1),
+    fallbackProvider: z.string().min(1),
+    sampleRate: z.number().int().positive(),
+    alignmentMode: z.string().min(1),
+  }),
+  paths: z.object({
+    episodesDir: z.string(),
+    productDir: z.string(),
+    audioPublicDir: z.string(),
+    voiceEngineDir: z.string(),
+  }),
+  performanceBudget: z.object({
+    minEffectiveFps: z.number().positive(),
+    hardFloorFps: z.number().positive(),
+    maxStillSeconds: z.number().positive(),
+    maxPreview5sSeconds: z.number().positive(),
+    maxDrawCalls: z.number().int().positive(),
+  }),
+});
+
+export const QaGateSummarySchema = z.object({
+  gate: z.enum([
+    'G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9',
+    'G10', 'G11', 'G12', 'G13', 'G14', 'G15', 'G16', 'G17', 'G18', 'G19', 'G20', 'G21',
+  ]),
+  name: z.string(),
+  kind: z.enum(['auto', 'hybrid', 'manual']),
+  status: z.enum(['pass', 'fix', 'needs_review']),
+  detail: z.string(),
+});
+
+export const QaReportSchema = z.object({
+  version: z.literal(1),
+  slug: z.string(),
+  format: FormatSchema,
+  total_shots: z.number().int().nonnegative(),
+  passed_shots: z.number().int().nonnegative(),
+  fix_shots: z.number().int().nonnegative(),
+  first_pass_fix_rate: z.number().min(0).max(1),
+  measured_lufs: z.number(),
+  measured_true_peak_dbtp: z.number(),
+  gates: z.array(QaGateSummarySchema),
+  fix_list: z.array(
+    z.object({
+      shot_id: z.string(),
+      timestamp: z.string(),
+      gate: z.string(),
+      reason: z.string(),
+    })
+  ),
+  overall_pass: z.boolean(),
+});
+
+export type ParsedScript = z.infer<typeof ParsedScriptSchema>;
+export type ScriptLine = z.infer<typeof ScriptLineSchema>;
+export type ScriptFrontmatter = z.infer<typeof ScriptFrontmatterSchema>;
+export type Timings = z.infer<typeof TimingsSchema>;
+export type LineTiming = z.infer<typeof LineTimingSchema>;
+export type Shot = z.infer<typeof ShotSchema>;
+export type ShotPlan = z.infer<typeof ShotPlanSchema>;
+export type PackManifest = z.infer<typeof PackManifestSchema>;
+export type AudioCatalog = z.infer<typeof AudioCatalogSchema>;
+export type ChannelConfig = z.infer<typeof ChannelConfigSchema>;
+export type StudioConfig = z.infer<typeof StudioConfigSchema>;
+export type QaReport = z.infer<typeof QaReportSchema>;

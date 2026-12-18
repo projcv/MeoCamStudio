@@ -1,0 +1,265 @@
+{
+  "version": 1,
+  "slug": "lao-hac-pilot",
+  "pack": "storytelling",
+  "format": "short_9x16",
+  "highlight_id": "h1",
+  "fps": 30,
+  "total_frames": 1421,
+  "total_sec": 47.358,
+  "shots": [
+    {
+      "shot_id": "S001",
+      "time": {
+        "start_sec": 0,
+        "end_sec": 9.079,
+        "start_frame": 0,
+        "end_frame": 272
+      },
+      "line_ids": [
+        "L001"
+      ],
+      "env": "corridor_night",
+      "required_visual": [
+        "oil_lamp",
+        "wooden_door"
+      ],
+      "assets": [
+        "corridor_night",
+        "oil_lamp",
+        "wooden_door"
+      ],
+      "camera_intent": "establishing_wide",
+      "mood": "dramatic",
+      "action": "walk",
+      "speaker": "narrator",
+      "partner": null,
+      "holding_prop": "oil_lamp",
+      "act": [],
+      "fx": [],
+      "look_at": null,
+      "sfx": [
+        {
+          "id": "wind_night",
+          "at_frame": 0
+        },
+        {
+          "id": "footsteps_wood",
+          "at_frame": 0
+        }
+      ],
+      "locked": false,
+      "status": "Pending",
+      "gates": {
+        "g1": "pending",
+        "g2": "pending",
+        "g3": "pending",
+        "g4": "pending",
+        "g5": "pending",
+        "g6": "pending",
+        "g7": "pending",
+        "g8": "pending",
+        "g9": "pending"
+      },
+      "fix_note": "",
+      "fixed_in_commit": ""
+    },
+    {
+      "shot_id": "S002",
+      "time": {
+        "start_sec": 9.079,
+        "end_sec": 19.276,
+        "start_frame": 272,
+        "end_frame": 578
+      },
+      "line_ids": [
+        "L002"
+      ],
+      "env": "corridor_night",
+      "required_visual": [
+        "wooden_door",
+        "oil_lamp"
+      ],
+      "assets": [
+        "corridor_night",
+        "wooden_door",
+        "oil_lamp"
+      ],
+      "camera_intent": "reaction",
+      "mood": "dramatic",
+      "action": "hold",
+      "speaker": "narrator",
+      "partner": null,
+      "holding_prop": "oil_lamp",
+      "act": [],
+      "fx": [],
+      "look_at": null,
+      "sfx": [
+        {
+          "id": "door_creak",
+          "at_frame": 272
+        }
+      ],
+      "locked": false,
+      "status": "Pending",
+      "gates": {
+        "g1": "pending",
+        "g2": "pending",
+        "g3": "pending",
+        "g4": "pending",
+        "g5": "pending",
+        "g6": "pending",
+        "g7": "pending",
+        "g8": "pending",
+        "g9": "pending"
+      },
+      "fix_note": "",
+      "fixed_in_commit": ""
+    },
+    {
+      "shot_id": "S003",
+      "time": {
+        "start_sec": 19.276,
+        "end_sec": 28.254,
+        "start_frame": 578,
+        "end_frame": 848
+      },
+      "line_ids": [
+        "L003"
+      ],
+      "env": "corridor_night",
+      "required_visual": [
+        "host"
+      ],
+      "assets": [
+        "corridor_night",
+        "host"
+      ],
+      "camera_intent": "low_angle",
+      "mood": "witty",
+      "action": "wave",
+      "speaker": "narrator",
+      "partner": null,
+      "holding_prop": null,
+      "act": [],
+      "fx": [],
+      "look_at": null,
+      "sfx": [],
+      "locked": false,
+      "status": "Pending",
+      "gates": {
+        "g1": "pending",
+        "g2": "pending",
+        "g3": "pending",
+        "g4": "pending",
+        "g5": "pending",
+        "g6": "pending",
+        "g7": "pending",
+        "g8": "pending",
+        "g9": "pending"
+      },
+      "fix_note": "",
+      "fixed_in_commit": ""
+    },
+    {
+      "shot_id": "S004",
+      "time": {
+        "start_sec": 28.254,
+        "end_sec": 39.504,
+        "start_frame": 848,
+        "end_frame": 1185
+      },
+      "line_ids": [
+        "L004"
+      ],
+      "env": "corridor_night",
+      "required_visual": [
+        "oil_lamp"
+      ],
+      "assets": [
+        "corridor_night",
+        "oil_lamp"
+      ],
+      "camera_intent": "ots",
+      "mood": "dramatic",
+      "action": "point",
+      "speaker": "narrator",
+      "partner": null,
+      "holding_prop": "oil_lamp",
+      "act": [],
+      "fx": [],
+      "look_at": null,
+      "sfx": [
+        {
+          "id": "lamp_flicker",
+          "at_frame": 848
+        }
+      ],
+      "locked": false,
+      "status": "Pending",
+      "gates": {
+        "g1": "pending",
+        "g2": "pending",
+        "g3": "pending",
+        "g4": "pending",
+        "g5": "pending",
+        "g6": "pending",
+        "g7": "pending",
+        "g8": "pending",
+        "g9": "pending"
+      },
+      "fix_note": "",
+      "fixed_in_commit": ""
+    },
+    {
+      "shot_id": "S005",
+      "time": {
+        "start_sec": 39.504,
+        "end_sec": 47.358,
+        "start_frame": 1185,
+        "end_frame": 1421
+      },
+      "line_ids": [
+        "L005"
+      ],
+      "env": "corridor_night",
+      "required_visual": [
+        "wooden_door"
+      ],
+      "assets": [
+        "corridor_night",
+        "wooden_door"
+      ],
+      "camera_intent": "insert",
+      "mood": "intense",
+      "action": "shock_jump",
+      "speaker": "narrator",
+      "partner": null,
+      "holding_prop": null,
+      "act": [],
+      "fx": [],
+      "look_at": null,
+      "sfx": [
+        {
+          "id": "door_creak",
+          "at_frame": 1185
+        }
+      ],
+      "locked": false,
+      "status": "Pending",
+      "gates": {
+        "g1": "pending",
+        "g2": "pending",
+        "g3": "pending",
+        "g4": "pending",
+        "g5": "pending",
+        "g6": "pending",
+        "g7": "pending",
+        "g8": "pending",
+        "g9": "pending"
+      },
+      "fix_note": "",
+      "fixed_in_commit": ""
+    }
+  ]
+}

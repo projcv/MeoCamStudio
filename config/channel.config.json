@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "channelName": "Méo Cam Studio",
+  "handle": "@meocamstudio",
+  "hostName": "Méo Cam",
+  "brandColors": {
+    "primary": "#f97316",
+    "secondary": "#ffd84a",
+    "ink": "#1f1a18",
+    "paper": "#f8f7f2"
+  },
+  "defaultHashtags": [
+    "#MeoCamStudio",
+    "#KeChuyen3D",
+    "#HoatHinhToon",
+    "#VanHocVietNam"
+  ],
+  "pillars": [
+    { "id": "storytelling", "label": "Kể chuyện", "order": 1 },
+    { "id": "explainer", "label": "Giải thích", "order": 2 },
+    { "id": "slice_of_life", "label": "Đời thường", "order": 3 },
+    { "id": "history", "label": "Lịch sử", "order": 4 },
+    { "id": "literature", "label": "Văn học", "order": 5 }
+  ],
+  "cadence": {
+    "longPerWeek": 1,
+    "shortsPerEpisode": [4, 5],
+    "shortsPerDayDefault": 1,
+    "shortsBufferWeeksForDouble": 3
+  }
+}

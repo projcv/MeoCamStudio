@@ -1,0 +1,1438 @@
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Grid3X3, Maximize2, Smartphone } from 'lucide-react';
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Actor3DRig } from '../../studio-core/src/engine/Actor3D';
+import { evaluateActionPose } from '../../studio-core/src/engine/actions';
+import {
+  assertGrounded,
+  computeMouthOpen,
+  isActorBlinking,
+} from '../../studio-core/src/engine/actions/types';
+import { applyCameraRigFrame } from '../../studio-core/src/engine/CameraRig3D';
+import { WorkshopStage3D } from '../../studio-core/src/engine/creator/WorkshopStage3D';
+import { OcclusionFadeController } from '../../studio-core/src/engine/creator/occlusionFade';
+import {
+  applyWorkshopCamera,
+  computeCharacterWorldBox,
+  computeWorkshopCameraPose,
+  hasCharacterBoundsShifted,
+  interpolateWorkshopCameraPose,
+  type WorkshopCameraPose,
+} from '../../studio-core/src/engine/creator/workshopCamera';
+import { Fx2dLayer, type ActiveFx2dRequest } from '../../studio-core/src/engine/fx2d';
+import { evaluateInteractionSequence } from '../../studio-core/src/engine/interaction/verbs';
+import { LightingRig3D } from '../../studio-core/src/engine/LightingRig3D';
+import { buildSceneFromSpec, type BuiltSceneV2 } from '../../studio-core/src/engine/scene/SceneBuilder';
+import {
+  evaluateStylizedPostState,
+  getPaperGrainDataUrl,
+} from '../../studio-core/src/engine/style/post';
+import { resolveActorSampleFrame } from '../../studio-core/src/engine/style/quantize';
+import {
+  buildCaptionGroups,
+  getActiveCaptionAtFrame,
+  type CaptionGroup,
+} from '../../studio-core/src/engine/WordPopCaptions';
+import { getCharacterSpecById } from '../../studio-core/src/content/characters/presets';
+import { getSceneSpecById } from '../../studio-core/src/content/scenes/presets';
+import { createStorytellingProp } from '../../studio-core/src/packs/storytelling/props';
+import type { Shot, ShotPlan, Timings } from '../../studio-core/src/schemas';
+import type { Fx2dType } from '../../studio-core/src/schemas/v2';
+import type { TimeOfDay } from '../../studio-core/src/tokens/style';
+import { metersToWorld } from '../../studio-core/src/tokens/scale';
+import {
+  TOKENS,
+  type ActionType,
+  type AspectMode,
+  type CameraIntent,
+  type QualityTier,
+} from '../../studio-core/src/tokens/tokens';
+import {
+  ALL_WORKSHOP_PRESETS,
+  WORKSHOP,
+  type WorkshopPresetId,
+} from '../../studio-core/src/tokens/workshop';
+import type { CharacterPreviewState } from './CharacterCreatorDrawer';
+import type { ScenePreviewState } from './SceneStudioDrawer';
+
+export interface LookDevSettings {
+  steppedTwos: boolean;
+  lineBoil: boolean;
+  fx2d: boolean;
+  postFx: boolean;
+}
+
+export interface RenderTelemetry {
+  drawCalls: number;
+  triangles: number;
+  grounded: boolean;
+  minFootY: number;
+  isSoftwareGl: boolean;
+}
+
+export interface ContactSheetStill {
+  shotId: string;
+  env: string;
+  cameraIntent: CameraIntent;
+  action: ActionType;
+  dataUrl: string;
+}
+
+export interface StudioViewportHandle {
+  captureCurrentStill: () => string | null;
+  captureThumbnail1280x720: (headline: string, channelName: string) => string | null;
+  captureContactSheet: (plan: ShotPlan) => ContactSheetStill[];
+  resetOrbitOffset: () => void;
+}
+
+export interface StudioViewportProps {
+  plan: ShotPlan;
+  timings: Timings;
+  currentFrame: number;
+  isPlaying: boolean;
+  aspect: AspectMode;
+  qualityTier: QualityTier;
+  showSafeArea: boolean;
+  overrideAction: ActionType | null;
+  overrideCamera: CameraIntent | null;
+  lookDev: LookDevSettings;
+  inspectorMode: 'stage' | 'character' | 'scene';
+  characterPreview: CharacterPreviewState;
+  onChangeCharacterPreview?: (next: CharacterPreviewState) => void;
+  scenePreview: ScenePreviewState;
+  onFrameAdvance: (nextFrame: number) => void;
+  onTelemetryUpdate?: (telemetry: RenderTelemetry) => void;
+}
+
+function detectSoftwareWebGL(): boolean {
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param) ?? '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}
+
+function findShotForFrame(plan: ShotPlan, frame: number): Shot {
+  for (const s of plan.shots) {
+    if (frame >= s.time.start_frame && frame < s.time.end_frame) {
+      return s;
+    }
+  }
+  return plan.shots[plan.shots.length - 1] ?? plan.shots[0]!;
+}
+
+function computeYawRelativeToCameraDeg(
+  actorPos: THREE.Vector3,
+  actorFacingYawRad: number,
+  cameraPos: THREE.Vector3
+): number {
+  const angleToCam = Math.atan2(cameraPos.x - actorPos.x, cameraPos.z - actorPos.z);
+  let diff = angleToCam - actorFacingYawRad;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return THREE.MathUtils.radToDeg(diff);
+}
+
+export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportProps>(
+  function StudioViewport3D(props, ref) {
+    const mountRef = useRef<HTMLDivElement | null>(null);
+    const [contextLost, setContextLost] = useState(false);
+
+    const propsRef = useRef(props);
+    propsRef.current = props;
+
+    const captionGroupsRef = useRef<CaptionGroup[]>([]);
+    captionGroupsRef.current = buildCaptionGroups(props.timings, props.plan.fps);
+
+    const orbitRef = useRef({
+      azimuth: 0,
+      elevation: 0,
+      zoom: 1,
+      dragging: false,
+      lastX: 0,
+      lastY: 0,
+    });
+
+    const engineRef = useRef<{
+      renderer: THREE.WebGLRenderer;
+      scene: THREE.Scene;
+      camera: THREE.PerspectiveCamera;
+      isSoftwareGl: boolean;
+      renderDeterministicFrame: (frame: number, customShot?: Shot, customAspect?: AspectMode) => void;
+    } | null>(null);
+
+    const requestRenderRef = useRef<() => void>(() => {});
+
+    // Mount Three.js engine ONCE
+    useEffect(() => {
+      const container = mountRef.current;
+      if (!container) return;
+
+      const isSoftwareGl = detectSoftwareWebGL();
+      const renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: true,
+      });
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.06;
+      renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = !isSoftwareGl && propsRef.current.qualityTier === 'high';
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.domElement.style.width = '100%';
+      renderer.domElement.style.height = '100%';
+      renderer.domElement.style.display = 'block';
+      container.innerHTML = '';
+      container.appendChild(renderer.domElement);
+
+      const handleContextLost = (e: Event) => {
+        e.preventDefault();
+        setContextLost(true);
+      };
+      const handleContextRestored = () => {
+        setContextLost(false);
+        requestRenderRef.current();
+      };
+      renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
+      renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
+
+      const scene = new THREE.Scene();
+
+      // Mandatory Studio Environment Map via RoomEnvironment + PMREMGenerator
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      scene.environment = envTex;
+      pmrem.dispose();
+
+      const camera = new THREE.PerspectiveCamera(
+        40,
+        Math.max(1, container.clientWidth) / Math.max(1, container.clientHeight),
+        TOKENS.camera.near,
+        TOKENS.camera.far
+      );
+
+      const lighting = new LightingRig3D('storytelling_night', propsRef.current.qualityTier);
+      scene.add(lighting.group);
+
+      // Motivated practical lamp light (zero shadow cost, warm cozy pool)
+      const practicalLight = new THREE.PointLight('#ffb45a', 1.8, 7.5, 1.5);
+      practicalLight.castShadow = false;
+      practicalLight.visible = false;
+      scene.add(practicalLight);
+
+      // Procedural 2D FX Billboard Layer
+      const fxLayer = new Fx2dLayer();
+      scene.add(fxLayer.group);
+
+      // Dedicated isolated Studio Stage & Context Occlusion Fade controller for Character Workshop
+      const workshopStage = new WorkshopStage3D();
+      workshopStage.setVisible(false);
+      scene.add(workshopStage.group);
+      const occlusionController = new OcclusionFadeController();
+
+      // Scene cache keyed by `${sceneId}:${timeOfDay}:${seed}`
+      const sceneCache = new Map<string, BuiltSceneV2>();
+      const sceneRoot = new THREE.Group();
+      sceneRoot.name = 'v2_scene_container';
+      scene.add(sceneRoot);
+
+      const getOrBuildScene = (
+        sceneId: string,
+        timeOfDay: TimeOfDay,
+        seed: number,
+        tier: QualityTier
+      ): BuiltSceneV2 => {
+        const key = `${sceneId}:${timeOfDay}:${seed}`;
+        let built = sceneCache.get(key);
+        if (!built) {
+          const spec = getSceneSpecById(sceneId);
+          built = buildSceneFromSpec(spec, timeOfDay, seed, tier);
+          sceneRoot.add(built.group);
+          sceneCache.set(key, built);
+          if (sceneCache.size > 6) {
+            const oldestKey = sceneCache.keys().next().value;
+            if (oldestKey && oldestKey !== key) {
+              const old = sceneCache.get(oldestKey);
+              if (old) sceneRoot.remove(old.group);
+              sceneCache.delete(oldestKey);
+            }
+          }
+        }
+        return built;
+      };
+
+      // Cast Actor cache keyed by speakerId
+      const actorCache = new Map<string, Actor3DRig>();
+      const actorsRoot = new THREE.Group();
+      actorsRoot.name = 'v2_actors_container';
+      scene.add(actorsRoot);
+
+      const getOrBuildActor = (speakerId: string, tier: QualityTier): Actor3DRig => {
+        const spec = getCharacterSpecById(speakerId);
+        let rig = actorCache.get(spec.id);
+        if (!rig) {
+          rig = new Actor3DRig({
+            characterId: spec.id,
+            outfitId: spec.id,
+            variant: spec.body.type,
+            isHost: spec.archetype === 'cat_host',
+            qualityTier: tier,
+            spec,
+          });
+          rig.root.visible = false;
+          actorsRoot.add(rig.root);
+          actorCache.set(spec.id, rig);
+        }
+        return rig;
+      };
+
+      // Live custom character preview rig (rebuilt only when CharacterSpec signature changes)
+      let customPreviewRig: Actor3DRig | null = null;
+      let customPreviewSignature = '';
+      let lastWorkshopCharId = '';
+      let lastWorkshopFitTrigger = -1;
+      let lastWorkshopPreset: WorkshopPresetId | null = null;
+      let lastWorkshopBox: THREE.Box3 | null = null;
+      let workshopTransitionFrom: WorkshopCameraPose | null = null;
+      let workshopTransitionStep: number = WORKSHOP.camera.transitionFrames;
+      let lastWorkshopPose: WorkshopCameraPose | null = null;
+
+      let lastAppliedTier: QualityTier = propsRef.current.qualityTier;
+      let activeSceneKey = '';
+      const tempHeadTop = new THREE.Vector3();
+
+      const applyBuiltSceneLighting = (built: BuiltSceneV2, tier: QualityTier) => {
+        const pal = built.palette;
+        const kd = built.spec.lighting.key_dir;
+        lighting.keyLight.color.set(pal.keyColor);
+        lighting.keyLight.intensity = pal.keyIntensity;
+        lighting.keyLight.position.set(kd[0] * 10, Math.max(4, kd[1] * 10), kd[2] * 10);
+        lighting.hemiLight.color.set(pal.ambientColor);
+        lighting.hemiLight.groundColor.set(pal.floorMid);
+        lighting.hemiLight.intensity = pal.ambientIntensity;
+        lighting.rimLight.color.set(pal.rimColor);
+        lighting.rimLight.intensity = built.timeOfDay === 'night' ? 1.15 : 0.65;
+
+        scene.background = new THREE.Color(pal.bgDark);
+        scene.fog = new THREE.FogExp2(pal.fogColor, pal.fogDensity);
+
+        if (built.spec.lighting.has_practical_lamp && built.practicalLightPos && tier !== 'low') {
+          practicalLight.visible = true;
+          practicalLight.position.set(
+            built.practicalLightPos[0],
+            built.practicalLightPos[1],
+            built.practicalLightPos[2]
+          );
+          practicalLight.intensity = built.timeOfDay === 'night' ? 2.4 : 1.35;
+        } else {
+          practicalLight.visible = false;
+        }
+      };
+
+      const renderDeterministicFrame = (
+        frame: number,
+        customShot?: Shot,
+        customAspect?: AspectMode
+      ) => {
+        const p = propsRef.current;
+        const tier = p.qualityTier;
+        const mode = customShot ? 'stage' : p.inspectorMode;
+
+        if (tier !== lastAppliedTier) {
+          lastAppliedTier = tier;
+          renderer.shadowMap.enabled = !isSoftwareGl && tier === 'high';
+          lighting.setQualityTier(tier);
+          sceneCache.forEach((s) => s.setQualityTier(tier));
+          actorCache.forEach((a) => a.setQualityTier(tier));
+          if (customPreviewRig) customPreviewRig.setQualityTier(tier);
+        }
+
+        const viewportH = Math.max(1, renderer.domElement.clientHeight || 720);
+
+        // Hide all cached actors before showing mode-specific actors
+        actorCache.forEach((a) => {
+          a.root.visible = false;
+        });
+        if (customPreviewRig) customPreviewRig.root.visible = false;
+
+        if (mode === 'character') {
+          // CHARACTER WORKSHOP MODE (VW-T04): default Studio Stage + optional Context mode
+          const wp = p.characterPreview;
+          const isStudioStage = wp.workshopMode === 'studio';
+          let contextBuilt: BuiltSceneV2 | null = null;
+
+          if (isStudioStage) {
+            occlusionController.resetAll();
+            sceneRoot.visible = false;
+            lighting.group.visible = false;
+            practicalLight.visible = false;
+            workshopStage.setVisible(true);
+            workshopStage.setBackdropColor(wp.backdropHex);
+            workshopStage.setShowScaleGrid(wp.showScaleGrid);
+            scene.background = new THREE.Color(wp.backdropHex);
+            scene.fog = null;
+            activeSceneKey = '';
+          } else {
+            workshopStage.setVisible(false);
+            sceneRoot.visible = true;
+            lighting.group.visible = true;
+            contextBuilt = getOrBuildScene('old_study', 'dusk', 201, tier);
+            const key = 'old_study:dusk:201';
+            if (activeSceneKey !== key) {
+              activeSceneKey = key;
+              sceneCache.forEach((s, k) => {
+                s.group.visible = k === key;
+              });
+              applyBuiltSceneLighting(contextBuilt, tier);
+            }
+          }
+
+          const specSig = JSON.stringify(wp.spec);
+          if (!customPreviewRig || specSig !== customPreviewSignature) {
+            if (customPreviewRig) actorsRoot.remove(customPreviewRig.root);
+            customPreviewRig = new Actor3DRig({
+              characterId: wp.spec.id,
+              outfitId: wp.spec.id,
+              variant: wp.spec.body.type,
+              isHost: wp.spec.archetype === 'cat_host',
+              qualityTier: tier,
+              spec: wp.spec,
+            });
+            actorsRoot.add(customPreviewRig.root);
+            customPreviewSignature = specSig;
+          }
+
+          customPreviewRig.root.visible = true;
+          const yawRad = THREE.MathUtils.degToRad(wp.turnaroundYawDeg);
+          if (isStudioStage) {
+            customPreviewRig.root.position.set(0, 0, 0);
+            customPreviewRig.setDirectionalShadow([2.4, 5.4, 6.2]);
+          } else if (contextBuilt) {
+            const centerMark = contextBuilt.stageMarksWorld.center ?? [0, 0, 0.25];
+            customPreviewRig.root.position.set(centerMark[0], 0, centerMark[2]);
+            customPreviewRig.setDirectionalShadow(contextBuilt.spec.lighting.key_dir);
+          }
+          customPreviewRig.root.rotation.set(0, yawRad, 0);
+
+          const pose = evaluateActionPose('idle', 0, {
+            fps: p.plan.fps,
+            mood: 'neutral',
+            characterId: customPreviewRig.characterId,
+            isTalking: wp.mouthOpen > 0.12,
+            hasProp: false,
+          });
+          const squash = customPreviewRig.applyPose(pose, {
+            frame: 0,
+            fps: p.plan.fps,
+            mood: 'neutral',
+            expressionOverride: wp.expression,
+          });
+
+          // Measure current character bbox (excluding blob shadow) for auto-Fit
+          const currentBox = computeCharacterWorldBox(
+            customPreviewRig.root,
+            customPreviewRig.squashRoot
+          );
+          const presetChanged = lastWorkshopPreset !== null && lastWorkshopPreset !== wp.cameraPreset;
+          const shouldAutoFit =
+            wp.spec.id !== lastWorkshopCharId ||
+            wp.fitTrigger !== lastWorkshopFitTrigger ||
+            presetChanged ||
+            hasCharacterBoundsShifted(lastWorkshopBox, currentBox);
+
+          if (shouldAutoFit) {
+            orbitRef.current.azimuth = 0;
+            orbitRef.current.elevation = 0;
+            orbitRef.current.zoom = 1;
+            if (presetChanged && lastWorkshopPose) {
+              workshopTransitionFrom = lastWorkshopPose;
+              workshopTransitionStep = 1;
+            } else {
+              workshopTransitionFrom = null;
+              workshopTransitionStep = WORKSHOP.camera.transitionFrames;
+            }
+          }
+          lastWorkshopCharId = wp.spec.id;
+          lastWorkshopFitTrigger = wp.fitTrigger;
+          lastWorkshopPreset = wp.cameraPreset;
+          lastWorkshopBox = currentBox.clone();
+
+          const contextBounds =
+            !isStudioStage && contextBuilt
+              ? (() => {
+                  const [wM, hM, dM] = contextBuilt.spec.shell.size_m;
+                  const halfW = metersToWorld(wM) * 0.5;
+                  const hW = metersToWorld(hM);
+                  const halfD = metersToWorld(dM) * 0.5;
+                  return {
+                    minX: -halfW,
+                    maxX: halfW,
+                    minY: 0,
+                    maxY: hW,
+                    minZ: -halfD,
+                    maxZ: halfD,
+                    obstacles: contextBuilt.navObstacles,
+                  };
+                })()
+              : undefined;
+
+          const targetPose = computeWorkshopCameraPose({
+            actorRoot: customPreviewRig.root,
+            boundsRoot: customPreviewRig.squashRoot,
+            presetId: wp.cameraPreset,
+            aspect: camera.aspect,
+            orbitYawOffsetDeg: THREE.MathUtils.radToDeg(orbitRef.current.azimuth),
+            orbitPitchOffsetDeg: THREE.MathUtils.radToDeg(orbitRef.current.elevation),
+            dollyMultiplier: orbitRef.current.zoom,
+            contextBounds,
+          });
+
+          if (
+            workshopTransitionFrom &&
+            workshopTransitionStep < WORKSHOP.camera.transitionFrames
+          ) {
+            const interp = interpolateWorkshopCameraPose(
+              workshopTransitionFrom,
+              targetPose,
+              workshopTransitionStep,
+              WORKSHOP.camera.transitionFrames
+            );
+            applyWorkshopCamera(camera, interp);
+            workshopTransitionStep += 1;
+            requestRenderRef.current();
+          } else {
+            workshopTransitionFrom = null;
+            applyWorkshopCamera(camera, targetPose);
+          }
+          lastWorkshopPose = targetPose;
+
+          if (!isStudioStage && contextBuilt) {
+            const fading = occlusionController.update(
+              camera,
+              targetPose.fullBbox,
+              contextBuilt.group
+            );
+            if (fading) {
+              requestRenderRef.current();
+            }
+          }
+
+          const yawRelCam = computeYawRelativeToCameraDeg(
+            customPreviewRig.root.position,
+            yawRad,
+            camera.position
+          );
+          customPreviewRig.updateFaceExpression('neutral', false, wp.mouthOpen, {
+            frame,
+            expressionOverride: wp.expression,
+            headYawRelativeToCameraDeg: yawRelCam,
+          });
+          customPreviewRig.syncOutlineStyle({
+            frame,
+            viewportHeight: viewportH,
+            fovDeg: camera.fov,
+            lineBoilEnabled: p.lookDev.lineBoil,
+            squashScale: squash,
+          });
+
+          fxLayer.update([], frame, tier, 'char_preview');
+          renderer.render(scene, camera);
+          return;
+        }
+
+        // Restore main scene visibility and any faded occluders whenever exiting Character Workshop mode
+        occlusionController.resetAll();
+        workshopStage.setVisible(false);
+        sceneRoot.visible = true;
+        lighting.group.visible = true;
+
+        if (mode === 'scene') {
+          // SCENE STUDIO MODE: 6 scenes × day/dusk/night × seed × camera slots + scale ref Host
+          const { sceneId, timeOfDay, seed, cameraSlotId } = p.scenePreview;
+          const built = getOrBuildScene(sceneId, timeOfDay, seed, tier);
+          const key = `${sceneId}:${timeOfDay}:${seed}`;
+          if (activeSceneKey !== key) {
+            activeSceneKey = key;
+            sceneCache.forEach((s, k) => {
+              s.group.visible = k === key;
+            });
+          }
+          applyBuiltSceneLighting(built, tier);
+          built.updateAtmosphere(frame);
+
+          const scaleRefHost = getOrBuildActor('host_meocam', tier);
+          const centerMark = built.stageMarksWorld.center ?? [0, 0, 0.25];
+          scaleRefHost.root.visible = true;
+          scaleRefHost.root.position.set(centerMark[0], 0, centerMark[2]);
+          scaleRefHost.root.rotation.set(0, 0, 0);
+          scaleRefHost.setDirectionalShadow(built.spec.lighting.key_dir);
+          const pose = evaluateActionPose('idle', 0, {
+            fps: p.plan.fps,
+            mood: 'neutral',
+            characterId: 'host_meocam',
+            isTalking: false,
+            hasProp: false,
+          });
+          const squash = scaleRefHost.applyPose(pose, {
+            frame: 0,
+            fps: p.plan.fps,
+            mood: 'neutral',
+          });
+
+          const slot =
+            built.spec.camera_slots.find((c) => c.id === cameraSlotId) ??
+            built.spec.camera_slots[0]!;
+          const az = orbitRef.current.azimuth;
+          const dx = slot.position[0] - slot.target[0];
+          const dz = slot.position[2] - slot.target[2];
+          const radius = Math.hypot(dx, dz) * orbitRef.current.zoom;
+          const baseAz = Math.atan2(dx, dz) + az;
+          camera.fov = slot.fov;
+          camera.position.set(
+            slot.target[0] + Math.sin(baseAz) * radius,
+            Math.max(0.5, slot.position[1] + orbitRef.current.elevation * 1.5),
+            slot.target[2] + Math.cos(baseAz) * radius
+          );
+          camera.lookAt(slot.target[0], slot.target[1], slot.target[2]);
+          camera.updateProjectionMatrix();
+
+          scaleRefHost.updateFaceExpression('neutral', false, 0, {
+            frame,
+            headYawRelativeToCameraDeg: computeYawRelativeToCameraDeg(
+              scaleRefHost.root.position,
+              0,
+              camera.position
+            ),
+          });
+          scaleRefHost.syncOutlineStyle({
+            frame,
+            viewportHeight: viewportH,
+            fovDeg: camera.fov,
+            lineBoilEnabled: p.lookDev.lineBoil,
+            squashScale: squash,
+          });
+
+          fxLayer.update([], frame, tier, 'scene_preview');
+          renderer.render(scene, camera);
+          return;
+        }
+
+        // STAGE MODE (Episode playback & deterministic contact sheet rendering)
+        const shot = customShot ?? findShotForFrame(p.plan, frame);
+        const aspect = customAspect ?? p.aspect;
+        const sceneSpec = getSceneSpecById(shot.env);
+        const timeOfDay: TimeOfDay = shot.time_of_day ?? sceneSpec.lighting.default_time;
+        const built = getOrBuildScene(sceneSpec.id, timeOfDay, sceneSpec.seed, tier);
+        const sceneKey = `${sceneSpec.id}:${timeOfDay}:${sceneSpec.seed}`;
+
+        if (activeSceneKey !== sceneKey) {
+          activeSceneKey = sceneKey;
+          sceneCache.forEach((s, k) => {
+            s.group.visible = k === sceneKey;
+          });
+        }
+        applyBuiltSceneLighting(built, tier);
+        built.updateAtmosphere(frame);
+
+        // Stepped "on twos" quantization applied BEFORE IK & prop attachment (Section 2A.4)
+        const fastWindows =
+          shot.action === 'shock_jump'
+            ? [{ startFrame: shot.time.start_frame, endFrame: shot.time.start_frame + 7 }]
+            : undefined;
+        const actorFrame = resolveActorSampleFrame(frame, {
+          enabled: p.lookDev.steppedTwos,
+          fastWindows,
+        });
+
+        // Primary speaker rig
+        const primaryActor = getOrBuildActor(shot.speaker, tier);
+        primaryActor.root.visible = true;
+        primaryActor.setDirectionalShadow(built.spec.lighting.key_dir);
+
+        // Evaluate v2 pure interaction sequence (`act=`) if present
+        const hasActSteps = (shot.act?.length ?? 0) > 0;
+        const interactionState = hasActSteps
+          ? evaluateInteractionSequence({
+              frame: actorFrame,
+              shotStartFrame: shot.time.start_frame,
+              shotEndFrame: shot.time.end_frame,
+              steps: shot.act!,
+              stageMarks: built.stageMarksWorld,
+              propScenePositions: built.propWorldPositions,
+              obstacles: built.navObstacles,
+            })
+          : null;
+
+        const defaultCenter = built.stageMarksWorld.center ?? [0, 0, 0.25];
+        if (interactionState) {
+          primaryActor.root.position.copy(interactionState.actorPosition);
+          primaryActor.root.rotation.set(0, interactionState.actorYaw, 0);
+        } else {
+          primaryActor.root.position.set(defaultCenter[0], 0, defaultCenter[2]);
+          primaryActor.root.rotation.set(0, shot.partner ? 0.32 : 0, 0);
+        }
+
+        const effectiveProp = interactionState?.holdingPropId ?? shot.holding_prop;
+        primaryActor.setHoldingProp(effectiveProp, createStorytellingProp);
+
+        // Lip-sync active status from timings.json
+        const activeTimeSec = frame / p.plan.fps;
+        const baseOffset =
+          p.plan.format === 'short_9x16' && p.plan.shots[0]
+            ? (p.timings.lines.find((l) => l.id === p.plan.shots[0]!.line_ids[0])?.start ?? 0)
+            : 0;
+        const isTalking = p.timings.lines.some((line) => {
+          const s = line.start - baseOffset;
+          const e = line.end - baseOffset;
+          return activeTimeSec >= s && activeTimeSec <= e;
+        });
+
+        const actionToRun = customShot ? shot.action : (p.overrideAction ?? shot.action);
+        const cameraToRun = customShot ? shot.camera_intent : (p.overrideCamera ?? shot.camera_intent);
+
+        const pose = evaluateActionPose(actionToRun, actorFrame, {
+          fps: p.plan.fps,
+          mood: shot.mood,
+          characterId: primaryActor.characterId,
+          isTalking,
+          hasProp: effectiveProp !== null,
+        });
+
+        const primarySquash = primaryActor.applyPose(pose, {
+          frame: actorFrame,
+          fps: p.plan.fps,
+          mood: shot.mood,
+          rightArmOverride: interactionState?.rightArmIK ?? undefined,
+        });
+
+        // Camera Rig evaluation (smooth, NEVER stepped on twos!)
+        const shotLocalFrame = Math.max(0, frame - shot.time.start_frame);
+        const shotTotalFrames = Math.max(1, shot.time.end_frame - shot.time.start_frame);
+        applyCameraRigFrame(camera, {
+          intent: cameraToRun,
+          aspect,
+          shotLocalFrame,
+          shotTotalFrames,
+          orbitOffsetAzimuth: customShot ? 0 : orbitRef.current.azimuth,
+          orbitOffsetElevation: customShot ? 0 : orbitRef.current.elevation,
+          orbitZoomScale: customShot ? 1 : orbitRef.current.zoom,
+        });
+
+        const primaryYawRelCam = computeYawRelativeToCameraDeg(
+          primaryActor.root.position,
+          primaryActor.root.rotation.y,
+          camera.position
+        );
+        primaryActor.updateFaceExpression(
+          shot.mood,
+          isActorBlinking(primaryActor.characterId, actorFrame),
+          computeMouthOpen(actorFrame, p.plan.fps, isTalking),
+          {
+            frame: actorFrame,
+            gazeYawDeg: interactionState?.gazeYawDeg,
+            headYawRelativeToCameraDeg: primaryYawRelCam,
+          }
+        );
+        primaryActor.syncOutlineStyle({
+          frame: actorFrame,
+          viewportHeight: viewportH,
+          fovDeg: camera.fov,
+          lineBoilEnabled: p.lookDev.lineBoil,
+          squashScale: primarySquash,
+        });
+
+        // Optional Dialogue Partner Actor (2-character blocking at ~1.1 CH)
+        if (shot.partner && shot.partner !== shot.speaker) {
+          const partnerActor = getOrBuildActor(shot.partner, tier);
+          if (partnerActor !== primaryActor) {
+            const partnerMark = built.stageMarksWorld.partner ?? [1.35, 0, 0.1];
+            partnerActor.root.visible = true;
+            partnerActor.root.position.set(partnerMark[0], 0, partnerMark[2]);
+            const faceToPrimary = Math.atan2(
+              primaryActor.root.position.x - partnerMark[0],
+              primaryActor.root.position.z - partnerMark[2]
+            );
+            partnerActor.root.rotation.set(0, faceToPrimary, 0);
+            partnerActor.setDirectionalShadow(built.spec.lighting.key_dir);
+            partnerActor.setHoldingProp(null, createStorytellingProp);
+
+            const pPose = evaluateActionPose('idle', actorFrame + 18, {
+              fps: p.plan.fps,
+              mood: shot.mood,
+              characterId: partnerActor.characterId,
+              isTalking: false,
+              hasProp: false,
+            });
+            const pSquash = partnerActor.applyPose(pPose, {
+              frame: actorFrame + 18,
+              fps: p.plan.fps,
+              mood: shot.mood,
+            });
+            partnerActor.updateFaceExpression(
+              shot.mood,
+              isActorBlinking(partnerActor.characterId, actorFrame),
+              0,
+              {
+                frame: actorFrame,
+                headYawRelativeToCameraDeg: computeYawRelativeToCameraDeg(
+                  partnerActor.root.position,
+                  faceToPrimary,
+                  camera.position
+                ),
+              }
+            );
+            partnerActor.syncOutlineStyle({
+              frame: actorFrame,
+              viewportHeight: viewportH,
+              fovDeg: camera.fov,
+              lineBoilEnabled: p.lookDev.lineBoil,
+              squashScale: pSquash,
+            });
+          }
+        }
+
+        // Procedural 2D FX Billboards (explicit shot.fx + verb triggeredFx)
+        const fxRequests: ActiveFx2dRequest[] = [];
+        if (p.lookDev.fx2d) {
+          const combinedFx = Array.from(
+            new Set<Fx2dType>([
+              ...(shot.fx ?? []),
+              ...(interactionState?.triggeredFx ?? []),
+            ])
+          );
+          primaryActor.getHeadTopWorldPos(tempHeadTop);
+          combinedFx.forEach((fxType, idx) => {
+            const isGroundFx = fxType === 'dust_puff';
+            const anchor = isGroundFx
+              ? new THREE.Vector3(
+                  primaryActor.root.position.x - 0.18,
+                  0.22,
+                  primaryActor.root.position.z + 0.12
+                )
+              : new THREE.Vector3(
+                  tempHeadTop.x + (idx === 0 ? 0.36 : -0.36),
+                  tempHeadTop.y + 0.08,
+                  tempHeadTop.z
+                );
+            fxRequests.push({
+              type: fxType,
+              anchorWorldPos: anchor,
+              scale: isGroundFx ? 0.52 : 0.44,
+            });
+          });
+        }
+        fxLayer.update(fxRequests, actorFrame, tier, `${shot.shot_id}_${primaryActor.characterId}`);
+
+        renderer.render(scene, camera);
+
+        if (!customShot && p.onTelemetryUpdate) {
+          const gCheck = assertGrounded(pose);
+          p.onTelemetryUpdate({
+            drawCalls: renderer.info.render.calls,
+            triangles: renderer.info.render.triangles,
+            grounded: gCheck.grounded,
+            minFootY: gCheck.minFootY,
+            isSoftwareGl,
+          });
+        }
+      };
+
+      engineRef.current = {
+        renderer,
+        scene,
+        camera,
+        isSoftwareGl,
+        renderDeterministicFrame,
+      };
+
+      const resize = () => {
+        if (!container) return;
+        const w = Math.max(1, container.clientWidth);
+        const h = Math.max(1, container.clientHeight);
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      };
+      resize();
+      const ro = new ResizeObserver(() => {
+        resize();
+        requestRenderRef.current();
+      });
+      ro.observe(container);
+
+      let frameId = 0;
+      let disposed = false;
+      let renderBusy = false;
+      let renderDirty = false;
+      let lastPlayTimestamp = performance.now();
+
+      function afterDraw(cb: () => void) {
+        if (disposed) return;
+        const gl = renderer.getContext() as WebGL2RenderingContext;
+        if (!gl || typeof gl.fenceSync !== 'function') {
+          frameId = window.setTimeout(cb, 80);
+          return;
+        }
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        const poll = () => {
+          if (disposed) {
+            if (sync) gl.deleteSync(sync);
+            return;
+          }
+          const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+          if (state === gl.UNSIGNALED) {
+            frameId = window.setTimeout(poll, 6);
+          } else {
+            if (sync) gl.deleteSync(sync);
+            frameId = window.setTimeout(cb, 80);
+          }
+        };
+        frameId = window.setTimeout(poll, 6);
+      }
+
+      function requestRender() {
+        if (disposed) return;
+        if (renderBusy) {
+          renderDirty = true;
+          return;
+        }
+        renderBusy = true;
+        frameId = requestAnimationFrame(() => {
+          if (disposed) return;
+          renderDirty = false;
+          renderDeterministicFrame(propsRef.current.currentFrame);
+          const done = () => {
+            renderBusy = false;
+            if (renderDirty && !disposed) {
+              requestRender();
+            }
+          };
+          if (isSoftwareGl) {
+            afterDraw(done);
+          } else {
+            done();
+          }
+        });
+      }
+      requestRenderRef.current = requestRender;
+
+      function playbackTick() {
+        if (disposed) return;
+        const p = propsRef.current;
+        if (p.isPlaying && p.inspectorMode === 'stage') {
+          const now = performance.now();
+          const dtSec = Math.min(0.25, (now - lastPlayTimestamp) / 1000);
+          lastPlayTimestamp = now;
+          const deltaFrames = Math.max(1, Math.round(dtSec * p.plan.fps));
+          const nextFrame = (p.currentFrame + deltaFrames) % Math.max(1, p.plan.total_frames);
+          p.onFrameAdvance(nextFrame);
+          renderDeterministicFrame(nextFrame);
+          if (isSoftwareGl) {
+            afterDraw(playbackTick);
+          } else {
+            frameId = requestAnimationFrame(playbackTick);
+          }
+        } else {
+          lastPlayTimestamp = performance.now();
+          frameId = window.setTimeout(playbackTick, 120);
+        }
+      }
+
+      renderDeterministicFrame(propsRef.current.currentFrame);
+      frameId = window.setTimeout(playbackTick, 120);
+
+      // Pointer drag-to-orbit inspection on canvas
+      const dom = renderer.domElement;
+      const onPointerDown = (e: PointerEvent) => {
+        orbitRef.current.dragging = true;
+        orbitRef.current.lastX = e.clientX;
+        orbitRef.current.lastY = e.clientY;
+        dom.setPointerCapture(e.pointerId);
+      };
+      const onPointerMove = (e: PointerEvent) => {
+        if (!orbitRef.current.dragging) return;
+        const dx = e.clientX - orbitRef.current.lastX;
+        const dy = e.clientY - orbitRef.current.lastY;
+        orbitRef.current.lastX = e.clientX;
+        orbitRef.current.lastY = e.clientY;
+        orbitRef.current.azimuth -= dx * 0.007;
+        orbitRef.current.elevation -= dy * 0.005;
+        requestRender();
+      };
+      const onPointerUp = (e: PointerEvent) => {
+        orbitRef.current.dragging = false;
+        if (dom.hasPointerCapture(e.pointerId)) {
+          dom.releasePointerCapture(e.pointerId);
+        }
+      };
+      const onWheel = (e: WheelEvent) => {
+        e.preventDefault();
+        const isCharMode = propsRef.current.inspectorMode === 'character';
+        const minZ = isCharMode ? WORKSHOP.camera.dollyScaleRange[0] : 0.55;
+        const maxZ = isCharMode ? WORKSHOP.camera.dollyScaleRange[1] : 1.75;
+        orbitRef.current.zoom = THREE.MathUtils.clamp(
+          orbitRef.current.zoom + e.deltaY * 0.0008,
+          minZ,
+          maxZ
+        );
+        requestRender();
+      };
+      const onDoubleClick = () => {
+        orbitRef.current.azimuth = 0;
+        orbitRef.current.elevation = 0;
+        orbitRef.current.zoom = 1;
+        requestRender();
+      };
+
+      dom.addEventListener('pointerdown', onPointerDown);
+      dom.addEventListener('pointermove', onPointerMove);
+      dom.addEventListener('pointerup', onPointerUp);
+      dom.addEventListener('wheel', onWheel, { passive: false });
+      dom.addEventListener('dblclick', onDoubleClick);
+
+      return () => {
+        disposed = true;
+        cancelAnimationFrame(frameId);
+        clearTimeout(frameId);
+        ro.disconnect();
+        dom.removeEventListener('pointerdown', onPointerDown);
+        dom.removeEventListener('pointermove', onPointerMove);
+        dom.removeEventListener('pointerup', onPointerUp);
+        dom.removeEventListener('wheel', onWheel);
+        dom.removeEventListener('dblclick', onDoubleClick);
+        dom.removeEventListener('webglcontextlost', handleContextLost);
+        dom.removeEventListener('webglcontextrestored', handleContextRestored);
+        envTex.dispose();
+        renderer.dispose();
+        engineRef.current = null;
+      };
+    }, []);
+
+    // Trigger on-demand render whenever live parameters change
+    useEffect(() => {
+      if (!props.isPlaying || props.inspectorMode !== 'stage') {
+        requestRenderRef.current();
+      }
+    }, [
+      props.currentFrame,
+      props.aspect,
+      props.qualityTier,
+      props.overrideAction,
+      props.overrideCamera,
+      props.plan,
+      props.isPlaying,
+      props.lookDev,
+      props.inspectorMode,
+      props.characterPreview,
+      props.scenePreview,
+    ]);
+
+    useImperativeHandle(ref, () => ({
+      resetOrbitOffset: () => {
+        orbitRef.current.azimuth = 0;
+        orbitRef.current.elevation = 0;
+        orbitRef.current.zoom = 1;
+        requestRenderRef.current();
+      },
+      captureCurrentStill: () => {
+        const eng = engineRef.current;
+        if (!eng) return null;
+        eng.renderDeterministicFrame(propsRef.current.currentFrame);
+        return eng.renderer.domElement.toDataURL('image/png');
+      },
+      captureThumbnail1280x720: (headline: string, channelName: string) => {
+        const eng = engineRef.current;
+        if (!eng) return null;
+        const prevW = eng.renderer.domElement.clientWidth || 1280;
+        const prevH = eng.renderer.domElement.clientHeight || 720;
+        eng.camera.aspect = 16 / 9;
+        eng.camera.updateProjectionMatrix();
+        eng.renderer.setSize(1280, 720, false);
+        eng.renderDeterministicFrame(propsRef.current.currentFrame, undefined, '16x9');
+
+        const out = document.createElement('canvas');
+        out.width = 1280;
+        out.height = 720;
+        const ctx = out.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(eng.renderer.domElement, 0, 0, 1280, 720);
+          const grad = ctx.createLinearGradient(0, 380, 0, 720);
+          grad.addColorStop(0, 'rgba(18, 15, 13, 0)');
+          grad.addColorStop(0.55, 'rgba(18, 15, 13, 0.72)');
+          grad.addColorStop(1, 'rgba(18, 15, 13, 0.94)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(0, 380, 1280, 340);
+
+          ctx.fillStyle = TOKENS.colors.captionAccent;
+          ctx.font = '700 28px "Plus Jakarta Sans", sans-serif';
+          ctx.fillText(channelName.toUpperCase(), 56, 560);
+
+          ctx.font = '700 56px "Bricolage Grotesque", sans-serif';
+          const shortTitle = headline.length > 52 ? `${headline.slice(0, 50)}…` : headline;
+          ctx.lineWidth = 10;
+          ctx.strokeStyle = TOKENS.colors.outline;
+          ctx.strokeText(shortTitle, 56, 634);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText(shortTitle, 56, 634);
+        }
+
+        eng.camera.aspect = Math.max(1, prevW) / Math.max(1, prevH);
+        eng.camera.updateProjectionMatrix();
+        eng.renderer.setSize(prevW, prevH, false);
+        eng.renderDeterministicFrame(propsRef.current.currentFrame);
+
+        return out.toDataURL('image/png');
+      },
+      captureContactSheet: (targetPlan: ShotPlan) => {
+        const eng = engineRef.current;
+        if (!eng) return [];
+        const prevW = eng.renderer.domElement.clientWidth || 960;
+        const prevH = eng.renderer.domElement.clientHeight || 540;
+        const thumbW = targetPlan.format === 'short_9x16' ? 270 : 390;
+        const thumbH = targetPlan.format === 'short_9x16' ? 480 : 220;
+        const targetAspect: AspectMode = targetPlan.format === 'short_9x16' ? '9x16' : '16x9';
+
+        eng.camera.aspect = thumbW / thumbH;
+        eng.camera.updateProjectionMatrix();
+        eng.renderer.setSize(thumbW, thumbH, false);
+
+        const stills: ContactSheetStill[] = [];
+        for (const shot of targetPlan.shots) {
+          const midFrame = Math.floor((shot.time.start_frame + shot.time.end_frame) / 2);
+          eng.renderDeterministicFrame(midFrame, shot, targetAspect);
+          stills.push({
+            shotId: shot.shot_id,
+            env: shot.env,
+            cameraIntent: shot.camera_intent,
+            action: shot.action,
+            dataUrl: eng.renderer.domElement.toDataURL('image/jpeg', 0.86),
+          });
+        }
+
+        eng.camera.aspect = Math.max(1, prevW) / Math.max(1, prevH);
+        eng.camera.updateProjectionMatrix();
+        eng.renderer.setSize(prevW, prevH, false);
+        eng.renderDeterministicFrame(propsRef.current.currentFrame);
+        return stills;
+      },
+    }));
+
+    // Deterministic Paper Grain + Halation + Vignette post state
+    const paperGrainUrl = useMemo(() => getPaperGrainDataUrl(), []);
+    const postState = evaluateStylizedPostState(
+      props.currentFrame,
+      props.qualityTier,
+      props.lookDev.postFx
+    );
+
+    const baseOffsetFrames =
+      props.plan.format === 'short_9x16' && props.plan.shots[0]
+        ? Math.round(
+            (props.timings.lines.find((l) => l.id === props.plan.shots[0]!.line_ids[0])?.start ??
+              0) * props.plan.fps
+          )
+        : 0;
+    const activeCaption =
+      props.inspectorMode === 'stage'
+        ? getActiveCaptionAtFrame(captionGroupsRef.current, props.currentFrame + baseOffsetFrames)
+        : null;
+
+    const frameAspectClass =
+      props.aspect === '9x16' && props.inspectorMode === 'stage'
+        ? 'h-full aspect-[9/16] max-w-full'
+        : 'w-full max-w-[1280px] aspect-[16/9] max-h-full';
+
+    const sidePadding = props.inspectorMode !== 'stage' ? 'sm:pr-[410px]' : '';
+
+    return (
+      <div
+        className={`relative w-full h-full flex items-center justify-center bg-[#0f0d0c] overflow-hidden select-none transition-[padding] duration-200 ${sidePadding}`}
+      >
+        <div
+          className={`relative ${frameAspectClass} bg-[#161b2e] overflow-hidden border border-white/10 shadow-2xl`}
+        >
+          {/* Isolated WebGL Mount Container */}
+          <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+          {/* Deterministic Painterly Paper Grain Layer (disabled in pure Studio Workshop mode) */}
+          {!(props.inspectorMode === 'character' && props.characterPreview.workshopMode === 'studio') &&
+            postState.grainVisible &&
+            paperGrainUrl && (
+              <div
+                className="pointer-events-none absolute inset-0 z-[5] mix-blend-overlay"
+                style={{
+                  opacity: postState.grainOpacity,
+                  backgroundImage: `url(${paperGrainUrl})`,
+                  backgroundRepeat: 'repeat',
+                  backgroundPosition: `${postState.grainOffsetX}px ${postState.grainOffsetY}px`,
+                }}
+              />
+            )}
+
+          {/* Warm Halation Glow on High Tier + Subtle Painterly Vignette */}
+          {!(props.inspectorMode === 'character' && props.characterPreview.workshopMode === 'studio') &&
+            postState.vignetteOpacity > 0 && (
+              <div
+                className="pointer-events-none absolute inset-0 z-[6]"
+                style={{
+                  background: postState.halationVisible
+                    ? `radial-gradient(circle at 50% 42%, rgba(255, 198, 128, 0.08) 0%, transparent 48%, rgba(12, 10, 14, ${postState.vignetteOpacity}) 100%)`
+                    : `radial-gradient(circle at 50% 50%, transparent 56%, rgba(12, 10, 14, ${postState.vignetteOpacity}) 100%)`,
+                }}
+              />
+            )}
+
+          {/* 390px Mobile Portrait Framing Guide Overlay (Character Workshop only) */}
+          {props.inspectorMode === 'character' && props.characterPreview.showMobileFrame390 && (
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+              <div className="h-[92%] aspect-[9/16] border-2 border-dashed border-[#ffd84a]/85 rounded-sm relative shadow-[0_0_0_9999px_rgba(12,10,9,0.48)]">
+                <span className="absolute top-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 bg-[#141210]/90 text-[10px] font-mono text-[#ffd84a] whitespace-nowrap rounded border border-[#ffd84a]/40">
+                  Khung 390px (9:16)
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* Floating Character Workshop Toolbar (solid dark surface, zero backdrop-blur) */}
+          {props.inspectorMode === 'character' && props.onChangeCharacterPreview && (
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[96%] bg-[#161311]/95 border border-white/12 rounded-lg px-2.5 py-2 shadow-2xl flex flex-wrap items-center justify-center gap-2 text-[11px]">
+              {/* Mode Toggle: Studio | Context */}
+              <div className="flex items-center p-0.5 bg-[#24201c] border border-white/10 rounded">
+                {(
+                  [
+                    ['studio', 'Studio'],
+                    ['context', 'Bối cảnh'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() =>
+                      props.onChangeCharacterPreview?.({
+                        ...props.characterPreview,
+                        workshopMode: m,
+                      })
+                    }
+                    className={`px-2 py-1 rounded transition-colors whitespace-nowrap ${
+                      props.characterPreview.workshopMode === m
+                        ? 'bg-[#f97316] text-[#141210] font-semibold'
+                        : 'text-[#b8afa3] hover:text-[#f5f2eb]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="w-px h-4 bg-white/12 hidden sm:block" />
+
+              {/* 6 Camera Presets */}
+              <div className="flex items-center flex-wrap gap-1">
+                {ALL_WORKSHOP_PRESETS.map((preset) => {
+                  const active = props.characterPreview.cameraPreset === preset.id;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() =>
+                        props.onChangeCharacterPreview?.({
+                          ...props.characterPreview,
+                          cameraPreset: preset.id,
+                        })
+                      }
+                      className={`px-2 py-1 rounded border transition-colors whitespace-nowrap ${
+                        active
+                          ? 'bg-[#ffd84a]/15 border-[#ffd84a] text-[#ffd84a] font-medium'
+                          : 'bg-[#1e1a17] border-white/8 text-[#b8afa3] hover:text-[#f5f2eb]'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="w-px h-4 bg-white/12 hidden sm:block" />
+
+              {/* Fit, 390px Frame, Scale Grid, Backdrop Swatches */}
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    orbitRef.current.azimuth = 0;
+                    orbitRef.current.elevation = 0;
+                    orbitRef.current.zoom = 1;
+                    props.onChangeCharacterPreview?.({
+                      ...props.characterPreview,
+                      fitTrigger: props.characterPreview.fitTrigger + 1,
+                    });
+                  }}
+                  title="Tự căn gọn nhân vật vào khung hình (Fit)"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded border border-white/12 bg-[#24201c] text-[#f5f2eb] hover:border-[#ffd84a] hover:text-[#ffd84a] transition-colors whitespace-nowrap"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  Fit
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    props.onChangeCharacterPreview?.({
+                      ...props.characterPreview,
+                      showMobileFrame390: !props.characterPreview.showMobileFrame390,
+                    })
+                  }
+                  title="Bật/tắt khung kiểm tra di động 390px"
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded border transition-colors whitespace-nowrap ${
+                    props.characterPreview.showMobileFrame390
+                      ? 'bg-[#ffd84a]/15 border-[#ffd84a] text-[#ffd84a]'
+                      : 'bg-[#1e1a17] border-white/8 text-[#b8afa3] hover:text-[#f5f2eb]'
+                  }`}
+                >
+                  <Smartphone className="w-3 h-3" />
+                  390px
+                </button>
+
+                {props.characterPreview.workshopMode === 'studio' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        props.onChangeCharacterPreview?.({
+                          ...props.characterPreview,
+                          showScaleGrid: !props.characterPreview.showScaleGrid,
+                        })
+                      }
+                      title="Bật/tắt lưới tỷ lệ 1.0 CH, cửa 2.0m & bàn 0.75m"
+                      className={`inline-flex items-center gap-1 px-2 py-1 rounded border transition-colors whitespace-nowrap ${
+                        props.characterPreview.showScaleGrid
+                          ? 'bg-[#ffd84a]/15 border-[#ffd84a] text-[#ffd84a]'
+                          : 'bg-[#1e1a17] border-white/8 text-[#b8afa3] hover:text-[#f5f2eb]'
+                      }`}
+                    >
+                      <Grid3X3 className="w-3 h-3" />
+                      Lưới tỷ lệ
+                    </button>
+
+                    <div className="flex items-center gap-1 pl-1">
+                      {WORKSHOP.stage.backdropOptions.map((opt) => {
+                        const active = props.characterPreview.backdropHex === opt.hex;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            title={`Màu nền: ${opt.label}`}
+                            aria-label={`Màu nền ${opt.label}`}
+                            onClick={() =>
+                              props.onChangeCharacterPreview?.({
+                                ...props.characterPreview,
+                                backdropHex: opt.hex,
+                              })
+                            }
+                            style={{ backgroundColor: opt.hex }}
+                            className={`w-4 h-4 rounded-sm border transition-transform ${
+                              active
+                                ? 'border-[#ffd84a] scale-110'
+                                : 'border-white/25 hover:border-white/60'
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* WebGL Context Lost Fallback */}
+          {contextLost && (
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#141210] text-center p-6">
+              <p className="font-display text-lg font-semibold text-[#f5f2eb]">
+                WebGL tạm gián đoạn
+              </p>
+              <p className="text-sm text-[#a69d92] mt-1">
+                Đang chờ khôi phục ngữ cảnh đồ họa 3D.
+              </p>
+            </div>
+          )}
+
+          {/* 9:16 Shorts Safe Area Guide (bottom 20%, right 15%) */}
+          {props.inspectorMode === 'stage' && props.showSafeArea && props.aspect === '9x16' && (
+            <div className="pointer-events-none absolute inset-0 z-10">
+              <div
+                className="absolute bottom-0 left-0 right-0 bg-[#ef4444]/15 border-t border-dashed border-[#ef4444]/70 flex items-center justify-center"
+                style={{ height: `${TOKENS.safeArea.short9x16.bottomRatio * 100}%` }}
+              >
+                <span className="text-[11px] font-mono text-[#fca5a5]">
+                  Vùng giao diện Shorts (20% đáy)
+                </span>
+              </div>
+              <div
+                className="absolute top-0 bottom-0 right-0 bg-[#ef4444]/15 border-l border-dashed border-[#ef4444]/70 flex items-center justify-center"
+                style={{ width: `${TOKENS.safeArea.short9x16.rightRatio * 100}%` }}
+              >
+                <span className="text-[10px] font-mono text-[#fca5a5] -rotate-90 whitespace-nowrap">
+                  15% nút tương tác
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* WordPopCaptions Overlay positioned via TOKENS.caption.yRatio */}
+          {activeCaption && (
+            <div
+              className="pointer-events-none absolute left-0 right-0 z-10 flex justify-center px-6"
+              style={{
+                top: `${
+                  props.aspect === '9x16'
+                    ? Math.min(TOKENS.caption.yRatio, 0.66) * 100
+                    : TOKENS.caption.yRatio * 100
+                }%`,
+                paddingRight: props.aspect === '9x16' ? '16%' : undefined,
+              }}
+            >
+              <div className="text-center font-display font-bold tracking-tight leading-none">
+                {activeCaption.text.split(' ').map((word, idx) => (
+                  <span
+                    key={`${activeCaption.lineId}-${idx}`}
+                    className={`inline-block mx-1 ${
+                      props.aspect === '9x16' ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
+                    }`}
+                    style={{
+                      color:
+                        idx === activeCaption.accentWordIndex
+                          ? TOKENS.colors.captionAccent
+                          : TOKENS.colors.captionPrimary,
+                      textShadow:
+                        '-3px -3px 0 #120f0d, 3px -3px 0 #120f0d, -3px 3px 0 #120f0d, 3px 3px 0 #120f0d, 0 5px 12px rgba(0,0,0,0.65)',
+                    }}
+                  >
+                    {word}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+);

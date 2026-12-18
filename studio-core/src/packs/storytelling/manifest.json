@@ -1,0 +1,97 @@
+{
+  "id": "storytelling",
+  "name": "Kể chuyện (Storytelling)",
+  "status": "complete",
+  "palette": "storytelling_dusk",
+  "lighting_preset": "storytelling_dusk",
+  "environments": [
+    {
+      "id": "old_study",
+      "label": "Phòng đọc Ông Giáo",
+      "version": 2,
+      "palette": "storytelling_dusk"
+    },
+    {
+      "id": "corridor_night",
+      "label": "Hành lang đêm đèn dầu",
+      "version": 2,
+      "palette": "storytelling_night"
+    },
+    {
+      "id": "alley_fog",
+      "label": "Ngõ nhỏ sương đêm",
+      "version": 2,
+      "palette": "storytelling_night"
+    },
+    {
+      "id": "village_yard",
+      "label": "Sân làng chiều tà",
+      "version": 2,
+      "palette": "storytelling_dusk"
+    },
+    {
+      "id": "market_edge",
+      "label": "Góc chợ quê buổi sớm",
+      "version": 2,
+      "palette": "storytelling_day"
+    },
+    {
+      "id": "bedroom_old",
+      "label": "Buồng ngủ nhà xưa",
+      "version": 2,
+      "palette": "storytelling_night"
+    }
+  ],
+  "hero_props": [
+    {
+      "id": "oil_lamp",
+      "label": "Đèn dầu thủy tinh",
+      "version": 2,
+      "grip": "hand_r"
+    },
+    {
+      "id": "wooden_door",
+      "label": "Cánh cửa gỗ xưa",
+      "version": 2,
+      "grip": "scene"
+    },
+    {
+      "id": "letter",
+      "label": "Bức thư giấy dó",
+      "version": 2,
+      "grip": "hand_r"
+    },
+    {
+      "id": "bamboo_pipe",
+      "label": "Điếu cày tre",
+      "version": 2,
+      "grip": "hand_r"
+    },
+    {
+      "id": "tea_cup",
+      "label": "Chén trà men ngọc",
+      "version": 2,
+      "grip": "hand_r"
+    }
+  ],
+  "crowd": [
+    "host_meocam",
+    "lao_hac",
+    "ong_giao",
+    "ly_truong",
+    "ba_lao",
+    "be_ti",
+    "thuong_nhan",
+    "hoc_tro",
+    "dan_lang"
+  ],
+  "sfx_tags": [
+    "door_creak",
+    "wind_night",
+    "footsteps_wood",
+    "paper_rustle",
+    "lamp_flicker",
+    "tea_pour",
+    "cricket_evening"
+  ]
+}

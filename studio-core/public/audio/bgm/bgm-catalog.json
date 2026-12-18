@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "kind": "bgm",
+  "items": [
+    {
+      "id": "bgm_storytelling_lantern",
+      "file": "studio-core/public/audio/bgm/bgm_storytelling_lantern.wav",
+      "tags": ["storytelling", "dramatic", "sad", "pentatonic"],
+      "duration_sec": 120.0,
+      "loudness_lufs": -21.5,
+      "source_url": "https://meocam.local/cc0/procedural-pentatonic-lantern",
+      "license": "CC0-1.0",
+      "license_proof": "Original studio procedural pentatonic score (CC0)"
+    },
+    {
+      "id": "bgm_village_dusk",
+      "file": "studio-core/public/audio/bgm/bgm_village_dusk.wav",
+      "tags": ["storytelling", "witty", "neutral", "village_yard"],
+      "duration_sec": 96.0,
+      "loudness_lufs": -20.8,
+      "source_url": "https://meocam.local/cc0/procedural-village-dusk",
+      "license": "CC0-1.0",
+      "license_proof": "Original studio procedural acoustic motif (CC0)"
+    }
+  ]
+}

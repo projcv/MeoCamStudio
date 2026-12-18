@@ -1,0 +1,37 @@
+{
+  "capturedAtMilestone": "VW-T01",
+  "mode": "legacy_old_study_fixed_camera",
+  "camera": {
+    "fovDeg": 34,
+    "distance": 3.25,
+    "lookAtY": 1.18,
+    "presetsSupported": 0
+  },
+  "summary": {
+    "charactersAudited": 9,
+    "presetsPerCharacter": 6,
+    "studioDustHidden": false,
+    "autoFitEnabled": false,
+    "occlusionFadeEnabled": false,
+    "g22BaselinePass": false,
+    "g23BaselinePass": false,
+    "failureReasons": [
+      "No isolated studio stage (renders inside old_study dusk with 42 large orange dust spheres)",
+      "No bbox auto-fit across 9 archetypes (be_ti 0.78CH vs ly_truong 1.04CH + hat)",
+      "No 6 workshop camera presets (full, three_quarter, bust, face, hands, back)",
+      "No camera AABB collision clamping or 9-point occlusion fade in context mode",
+      "Floor/wall procedural UV repeats not calibrated to texelsPerMeter"
+    ]
+  },
+  "characters": [
+    { "id": "host_meocam", "height_ch": 1.0, "legacyFullFrac": 0.94, "legacyFaceFrac": 0.24, "passG22": false },
+    { "id": "lao_hac", "height_ch": 0.94, "legacyFullFrac": 0.88, "legacyFaceFrac": 0.22, "passG22": false },
+    { "id": "ong_giao", "height_ch": 1.02, "legacyFullFrac": 0.96, "legacyFaceFrac": 0.24, "passG22": false },
+    { "id": "ly_truong", "height_ch": 1.04, "legacyFullFrac": 0.98, "legacyFaceFrac": 0.25, "passG22": false },
+    { "id": "ba_lao", "height_ch": 0.9, "legacyFullFrac": 0.85, "legacyFaceFrac": 0.21, "passG22": false },
+    { "id": "be_ti", "height_ch": 0.78, "legacyFullFrac": 0.74, "legacyFaceFrac": 0.19, "passG22": false },
+    { "id": "thuong_nhan", "height_ch": 1.02, "legacyFullFrac": 0.96, "legacyFaceFrac": 0.24, "passG22": false },
+    { "id": "hoc_tro", "height_ch": 0.95, "legacyFullFrac": 0.89, "legacyFaceFrac": 0.22, "passG22": false },
+    { "id": "dan_lang", "height_ch": 0.98, "legacyFullFrac": 0.92, "legacyFaceFrac": 0.23, "passG22": false }
+  ]
+}

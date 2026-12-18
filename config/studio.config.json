@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "fps": 30,
+  "resolutions": {
+    "long_16x9": { "width": 1920, "height": 1080 },
+    "short_9x16": { "width": 1080, "height": 1920 }
+  },
+  "defaultQualityTier": "mid",
+  "concurrency": 2,
+  "glBackend": "angle",
+  "tts": {
+    "provider": "vieneu",
+    "fallbackProvider": "cloud_fallback",
+    "sampleRate": 48000,
+    "alignmentMode": "forced_with_proportional_fallback"
+  },
+  "paths": {
+    "episodesDir": "episodes",
+    "productDir": "product",
+    "audioPublicDir": "studio-core/public/audio",
+    "voiceEngineDir": "voice-engine"
+  },
+  "performanceBudget": {
+    "minEffectiveFps": 1.0,
+    "hardFloorFps": 0.5,
+    "maxStillSeconds": 25,
+    "maxPreview5sSeconds": 60,
+    "maxDrawCalls": 400
+  }
+}
