@@ -19,7 +19,21 @@
     "scene:check": "tsx pipeline/cli.ts scene:check",
     "char:check": "tsx pipeline/cli.ts char:check",
     "style:check": "tsx pipeline/cli.ts style:check",
-    "char:audit": "tsx scripts/char-audit.ts"
+    "char:audit": "tsx scripts/char-audit.ts",
+    "scene:audit": "tsx scripts/scene-audit.ts",
+    "scene:validate": "tsx scripts/scene-cli.ts validate",
+    "scene:still": "tsx scripts/scene-cli.ts still",
+    "scene:dress": "tsx scripts/scene-cli.ts dress",
+    "scene:marks": "tsx scripts/scene-cli.ts marks",
+    "scene:test": "vitest run studio-core/test/scene",
+    "camera:audit": "tsx scripts/camera-audit.ts",
+    "camera:solve": "tsx scripts/camera-cli.ts solve",
+    "camera:validate": "tsx scripts/camera-cli.ts validate",
+    "camera:collision": "tsx scripts/camera-cli.ts collision",
+    "camera:moves-test": "vitest run studio-core/test/camera/moves.test.ts",
+    "camera:sequence": "tsx scripts/camera-cli.ts sequence",
+    "camera:presets": "tsx scripts/camera-cli.ts presets",
+    "camera:test": "vitest run studio-core/test/camera"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

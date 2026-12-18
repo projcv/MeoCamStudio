@@ -101,3 +101,52 @@ export function applyCameraRigFrame(
   }
   camera.lookAt(_target);
 }
+
+/**
+ * K9 — Deterministic CameraRig3D evaluation directly from a `solveShot()` keyframe track.
+ * Pure function of `localFrame`: zero stateful spring lag, zero random drift.
+ */
+export function evaluateSolvedShotFrame(
+  camera: THREE.PerspectiveCamera,
+  keyframes: readonly {
+    readonly frame: number;
+    readonly C: readonly [number, number, number];
+    readonly T: readonly [number, number, number];
+    readonly fov: number;
+    readonly roll: number;
+  }[],
+  localFrame: number
+): { C: THREE.Vector3; T: THREE.Vector3; fov: number; roll: number } {
+  if (keyframes.length === 0) {
+    return {
+      C: camera.position.clone(),
+      T: new THREE.Vector3(0, 1.2, 0),
+      fov: camera.fov,
+      roll: 0,
+    };
+  }
+  const idx = Math.max(0, Math.min(keyframes.length - 1, Math.round(localFrame)));
+  const kf = keyframes[idx]!;
+  _pos.set(kf.C[0], kf.C[1], kf.C[2]);
+  _target.set(kf.T[0], kf.T[1], kf.T[2]);
+
+  camera.position.copy(_pos);
+  if (Math.abs(camera.fov - kf.fov) > 0.005) {
+    camera.fov = kf.fov;
+    camera.updateProjectionMatrix();
+  }
+  camera.up.set(0, 1, 0);
+  camera.lookAt(_target);
+  if (Math.abs(kf.roll) > 1e-4) {
+    camera.rotateZ((kf.roll * Math.PI) / 180);
+  }
+  camera.updateMatrixWorld(true);
+
+  return {
+    C: _pos.clone(),
+    T: _target.clone(),
+    fov: kf.fov,
+    roll: kf.roll,
+  };
+}
+
