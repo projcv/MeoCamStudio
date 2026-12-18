@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Camera, Check, CheckCircle2, AlertCircle, Clock, Play, X } from 'lucide-react';
 import type { QaReport } from '../../studio-core/src/schemas';
 import { CANONICAL_SCENE_IDS } from '../../studio-core/src/tokens/scene.tokens';
+import { ALL_SCENE_SPECS_V3 } from '../scene/specs';
 import { evaluateSceneGates, type SceneEvaluationSummary } from '../scene/qa/sceneGates';
 import { evaluateCameraGates, type CameraSuiteReport } from '../camera/qa/cameraGates';
 import type { ContactSheetStill } from './StudioViewport3D';
@@ -33,7 +34,7 @@ export function QaContactSheetDrawer({
   const [v3SceneId, setV3SceneId] = useState<string>(
     (CANONICAL_SCENE_IDS as readonly string[]).includes(activeSceneId)
       ? activeSceneId
-      : 'old_study'
+      : 'cafe_corner'
   );
   const [sceneAudit, setSceneAudit] = useState<SceneEvaluationSummary | null>(null);
   const [cameraAudit, setCameraAudit] = useState<CameraSuiteReport | null>(null);
@@ -170,9 +171,9 @@ export function QaContactSheetDrawer({
                   }}
                   className="bg-[#24201c] text-[#f5f2eb] border border-white/10 rounded px-2.5 py-1 text-xs focus:outline-none focus:border-[#f97316]"
                 >
-                  {CANONICAL_SCENE_IDS.map((sid) => (
-                    <option key={sid} value={sid}>
-                      {sid}
+                  {ALL_SCENE_SPECS_V3.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.titleVi} ({s.id})
                     </option>
                   ))}
                 </select>

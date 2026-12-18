@@ -39,9 +39,13 @@ import {
   type CameraIntent,
   type QualityTier,
 } from '../studio-core/src/tokens/tokens';
-import { CHARACTER_PRESETS } from '../studio-core/src/content/characters/presets';
-import { STORYTELLING_SCENES } from '../studio-core/src/content/scenes/presets';
 import { WORKSHOP } from '../studio-core/src/tokens/workshop';
+import {
+  exportCharacterSheetDataUrl,
+  EXPRESSIONS_REGISTRY,
+  HOST_DEFAULT_SPEC,
+  resolveSpec,
+} from '../studio-core/src/character';
 import {
   StudioViewport3D,
   type ContactSheetStill,
@@ -55,6 +59,7 @@ import { ExportPackageDrawer } from './components/ExportPackageDrawer';
 import {
   CharacterCreatorDrawer,
   type CharacterPreviewState,
+  type CharacterWorkshopLiveStats,
 } from './components/CharacterCreatorDrawer';
 import {
   SceneStudioDrawer,
@@ -62,6 +67,7 @@ import {
   type ScenePreviewState,
 } from './components/SceneStudioDrawer';
 import { UI_SLOT_PRESETS } from './camera/presets';
+import { getSceneSpecV3 } from './scene/specs';
 
 type ActiveDrawer = 'none' | 'character' | 'scene' | 'script' | 'qa' | 'export';
 
@@ -98,10 +104,11 @@ export default function App() {
   });
 
   const [characterPreview, setCharacterPreview] = useState<CharacterPreviewState>({
-    spec: CHARACTER_PRESETS[0]!,
-    expression: 'happy',
-    mouthOpen: 0,
+    spec: HOST_DEFAULT_SPEC,
+    referenceArchetypeId: HOST_DEFAULT_SPEC.archetype,
+    actionMode: 'idle',
     turnaroundYawDeg: 0,
+    autoSweepActive: false,
     workshopMode: WORKSHOP.defaultMode,
     cameraPreset: 'full',
     showMobileFrame390: false,
@@ -109,9 +116,11 @@ export default function App() {
     backdropHex: WORKSHOP.stage.backdrop,
     fitTrigger: 0,
   });
+  const [characterLiveStats, setCharacterLiveStats] =
+    useState<CharacterWorkshopLiveStats | null>(null);
 
   const [scenePreview, setScenePreview] = useState<ScenePreviewState>({
-    sceneId: STORYTELLING_SCENES[0]!.id,
+    sceneId: 'cafe_corner',
     timeOfDay: 'day',
     seed: 245,
     cameraPresetId: UI_SLOT_PRESETS[0]!.id,
@@ -334,6 +343,28 @@ export default function App() {
     }
   };
 
+  const handleCaptureCharacterSheet = () => {
+    const sheet = exportCharacterSheetDataUrl(characterPreview.spec);
+    downloadDataUrl(
+      `sheet_${characterPreview.spec.id}_${sheet.signature.slice(0, 8)}.png`,
+      sheet.dataUrl
+    );
+  };
+
+  const handleExportCharacterSpecJson = () => {
+    const resolved = resolveSpec(characterPreview.spec);
+    const payload = {
+      specRevision: characterPreview.spec.specRevision,
+      signature: resolved.specSignature,
+      spec: resolved.spec,
+      resolved,
+    };
+    downloadTextFile(
+      `${characterPreview.spec.id}.character.json`,
+      JSON.stringify(payload, null, 2)
+    );
+  };
+
   const handleGenerateContactSheet = () => {
     setIsPlaying(false);
     setIsCapturingSheet(true);
@@ -455,15 +486,30 @@ export default function App() {
               <span aria-hidden="true" className="text-[#787066]">
                 ·
               </span>
-              <span>Biểu cảm: {characterPreview.expression}</span>
+              <span>
+                {EXPRESSIONS_REGISTRY.getOrThrow(characterPreview.spec.expression).label} /{' '}
+                {characterPreview.spec.viseme}
+              </span>
               <span aria-hidden="true" className="text-[#787066]">
                 ·
               </span>
               <span>Xoay {characterPreview.turnaroundYawDeg}°</span>
+              {characterLiveStats && (
+                <>
+                  <span aria-hidden="true" className="text-[#787066]">
+                    ·
+                  </span>
+                  <span className="font-mono text-[#a89f94]">
+                    SIG {characterLiveStats.signature.slice(0, 8)} · {characterLiveStats.drawCalls} DC
+                  </span>
+                </>
+              )}
             </>
           ) : (
             <>
-              <span className="font-mono font-semibold text-[#ffd84a]">{scenePreview.sceneId}</span>
+              <span className="font-semibold text-[#ffd84a]">
+                {getSceneSpecV3(scenePreview.sceneId).titleVi}
+              </span>
               <span aria-hidden="true" className="text-[#787066]">
                 ·
               </span>
@@ -499,6 +545,7 @@ export default function App() {
           inspectorMode={inspectorMode}
           characterPreview={characterPreview}
           onChangeCharacterPreview={setCharacterPreview}
+          onCharacterWorkshopStats={setCharacterLiveStats}
           scenePreview={scenePreview}
           onChangeScenePreview={setScenePreview}
           onSceneCameraStatus={setSceneCameraStatus}
@@ -780,12 +827,12 @@ export default function App() {
       {/* Studio Drawers */}
       {activeDrawer === 'character' && (
         <CharacterCreatorDrawer
+          open={activeDrawer === 'character'}
           preview={characterPreview}
+          liveStats={characterLiveStats}
           onChangePreview={setCharacterPreview}
-          onExportSpecJson={(spec) =>
-            downloadTextFile(`${spec.id}.character.json`, JSON.stringify(spec, null, 2))
-          }
-          onCaptureCharacterSheet={handleExportStill}
+          onExportSpecJson={handleExportCharacterSpecJson}
+          onCaptureCharacterSheet={handleCaptureCharacterSheet}
           onClose={() => setActiveDrawer('none')}
         />
       )}

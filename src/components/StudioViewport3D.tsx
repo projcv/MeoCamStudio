@@ -70,7 +70,16 @@ import { buildShotSpecFromPreset } from '../camera/presets';
 import { solveShot } from '../camera/solveShot';
 import { applySolvedShotAtFrame } from '../engine/CameraRig3D';
 import { StudioOrbitModeBar } from '../studio/StudioOrbit';
-import type { CharacterPreviewState } from './CharacterCreatorDrawer';
+import {
+  assertCharacterGrounded,
+  buildCharacter,
+  resolveSpec,
+  type BuiltCharacter,
+} from '../../studio-core/src/character';
+import type {
+  CharacterPreviewState,
+  CharacterWorkshopLiveStats,
+} from './CharacterCreatorDrawer';
 import type { SceneCameraLiveStatus, ScenePreviewState } from './SceneStudioDrawer';
 
 export interface LookDevSettings {
@@ -117,6 +126,7 @@ export interface StudioViewportProps {
   inspectorMode: 'stage' | 'character' | 'scene';
   characterPreview: CharacterPreviewState;
   onChangeCharacterPreview?: (next: CharacterPreviewState) => void;
+  onCharacterWorkshopStats?: (stats: CharacterWorkshopLiveStats) => void;
   scenePreview: ScenePreviewState;
   onChangeScenePreview?: (next: ScenePreviewState) => void;
   onSceneCameraStatus?: (status: SceneCameraLiveStatus) => void;
@@ -354,9 +364,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         return rig;
       };
 
-      // Live custom character preview rig (rebuilt only when CharacterSpec signature changes)
-      let customPreviewRig: Actor3DRig | null = null;
-      let customPreviewSignature = '';
+      // Live single-source-of-truth Character Workshop built rig (disposed on every spec change)
+      let customWorkshopBuilt: BuiltCharacter | null = null;
+      let customWorkshopSignature = '';
+      let workshopAnimFrame = 0;
       let lastWorkshopCharId = '';
       let lastWorkshopFitTrigger = -1;
       let lastWorkshopPreset: WorkshopPresetId | null = null;
@@ -412,7 +423,6 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           lighting.setQualityTier(tier);
           sceneCache.forEach((s) => s.setQualityTier(tier));
           actorCache.forEach((a) => a.setQualityTier(tier));
-          if (customPreviewRig) customPreviewRig.setQualityTier(tier);
         }
 
         const viewportH = Math.max(1, renderer.domElement.clientHeight || 720);
@@ -422,14 +432,14 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           a.root.visible = false;
           a.root.scale.set(1, 1, 1);
         });
-        if (customPreviewRig) {
-          customPreviewRig.root.visible = false;
-          customPreviewRig.root.scale.set(1, 1, 1);
+        if (customWorkshopBuilt) {
+          customWorkshopBuilt.root.visible = false;
+          customWorkshopBuilt.root.scale.set(1, 1, 1);
         }
         sceneV3Root.visible = false;
 
         if (mode === 'character') {
-          // CHARACTER WORKSHOP MODE (VW-T04): default Studio Stage + optional Context mode
+          // CHARACTER WORKSHOP MODE (C10): single-source-of-truth buildCharacter(wp.spec) + strict dispose()
           const wp = p.characterPreview;
           const isStudioStage = wp.workshopMode === 'studio';
           let contextBuilt: BuiltSceneV2 | null = null;
@@ -460,52 +470,41 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             }
           }
 
-          const specSig = JSON.stringify(wp.spec);
-          if (!customPreviewRig || specSig !== customPreviewSignature) {
-            if (customPreviewRig) actorsRoot.remove(customPreviewRig.root);
-            customPreviewRig = new Actor3DRig({
-              characterId: wp.spec.id,
-              outfitId: wp.spec.id,
-              variant: wp.spec.body.type,
-              isHost: wp.spec.archetype === 'cat_host',
-              qualityTier: tier,
-              spec: wp.spec,
+          const specSig = resolveSpec(wp.spec).specSignature;
+          if (!customWorkshopBuilt || specSig !== customWorkshopSignature) {
+            if (customWorkshopBuilt) {
+              actorsRoot.remove(customWorkshopBuilt.root);
+              customWorkshopBuilt.dispose();
+              customWorkshopBuilt = null;
+            }
+            customWorkshopBuilt = buildCharacter(wp.spec);
+            actorsRoot.add(customWorkshopBuilt.root);
+            customWorkshopSignature = specSig;
+            const gCheck = assertCharacterGrounded(customWorkshopBuilt.animParts);
+            p.onCharacterWorkshopStats?.({
+              signature: customWorkshopBuilt.signature,
+              drawCalls: customWorkshopBuilt.stats.drawCalls,
+              vertexCount: customWorkshopBuilt.stats.vertexCount,
+              grounded: gCheck.grounded,
+              minFootY: gCheck.lowestFootY,
             });
-            actorsRoot.add(customPreviewRig.root);
-            customPreviewSignature = specSig;
           }
 
-          customPreviewRig.root.visible = true;
+          customWorkshopBuilt.root.visible = true;
           const yawRad = THREE.MathUtils.degToRad(wp.turnaroundYawDeg);
           if (isStudioStage) {
-            customPreviewRig.root.position.set(0, 0, 0);
-            customPreviewRig.setDirectionalShadow([2.4, 5.4, 6.2]);
+            customWorkshopBuilt.root.position.set(0, 0, 0);
           } else if (contextBuilt) {
             const centerMark = contextBuilt.stageMarksWorld.center ?? [0, 0, 0.25];
-            customPreviewRig.root.position.set(centerMark[0], 0, centerMark[2]);
-            customPreviewRig.setDirectionalShadow(contextBuilt.spec.lighting.key_dir);
+            customWorkshopBuilt.root.position.set(centerMark[0], 0, centerMark[2]);
           }
-          customPreviewRig.root.rotation.set(0, yawRad, 0);
+          customWorkshopBuilt.root.rotation.set(0, yawRad, 0);
 
-          const pose = evaluateActionPose('idle', 0, {
-            fps: p.plan.fps,
-            mood: 'neutral',
-            characterId: customPreviewRig.characterId,
-            isTalking: wp.mouthOpen > 0.12,
-            hasProp: false,
-          });
-          const squash = customPreviewRig.applyPose(pose, {
-            frame: 0,
-            fps: p.plan.fps,
-            mood: 'neutral',
-            expressionOverride: wp.expression,
-          });
+          const activeAnimFrame = wp.actionMode === 'idle' ? 0 : workshopAnimFrame;
+          customWorkshopBuilt.applyAction(activeAnimFrame, wp.actionMode, 0.25);
 
-          // Measure current character bbox (excluding blob shadow) for auto-Fit
-          const currentBox = computeCharacterWorldBox(
-            customPreviewRig.root,
-            customPreviewRig.squashRoot
-          );
+          // Measure current character bbox (excluding ground shadow & outlines) for auto-Fit
+          const currentBox = computeCharacterWorldBox(customWorkshopBuilt.root);
           const presetChanged = lastWorkshopPreset !== null && lastWorkshopPreset !== wp.cameraPreset;
           const shouldAutoFit =
             wp.spec.id !== lastWorkshopCharId ||
@@ -550,8 +549,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               : undefined;
 
           const targetPose = computeWorkshopCameraPose({
-            actorRoot: customPreviewRig.root,
-            boundsRoot: customPreviewRig.squashRoot,
+            actorRoot: customWorkshopBuilt.root,
             presetId: wp.cameraPreset,
             aspect: camera.aspect,
             orbitYawOffsetDeg: THREE.MathUtils.radToDeg(orbitRef.current.azimuth),
@@ -590,26 +588,17 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             }
           }
 
-          const yawRelCam = computeYawRelativeToCameraDeg(
-            customPreviewRig.root.position,
-            yawRad,
-            camera.position
-          );
-          customPreviewRig.updateFaceExpression('neutral', false, wp.mouthOpen, {
-            frame,
-            expressionOverride: wp.expression,
-            headYawRelativeToCameraDeg: yawRelCam,
-          });
-          customPreviewRig.syncOutlineStyle({
-            frame,
-            viewportHeight: viewportH,
-            fovDeg: camera.fov,
-            lineBoilEnabled: p.lookDev.lineBoil,
-            squashScale: squash,
-          });
-
           fxLayer.update([], frame, tier, 'char_preview');
           renderer.render(scene, camera);
+
+          const grounding = assertCharacterGrounded(customWorkshopBuilt.animParts);
+          p.onTelemetryUpdate?.({
+            drawCalls: renderer.info.render.calls,
+            triangles: renderer.info.render.triangles,
+            grounded: grounding.grounded,
+            minFootY: grounding.lowestFootY,
+            isSoftwareGl,
+          });
           return;
         }
 
@@ -1161,6 +1150,13 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           } else {
             frameId = requestAnimationFrame(playbackTick);
           }
+        } else if (
+          p.inspectorMode === 'character' &&
+          p.characterPreview.actionMode !== 'idle'
+        ) {
+          workshopAnimFrame = (workshopAnimFrame + 1) % 240;
+          renderDeterministicFrame(p.currentFrame);
+          frameId = window.setTimeout(playbackTick, 45);
         } else {
           lastPlayTimestamp = performance.now();
           frameId = window.setTimeout(playbackTick, 120);
@@ -1231,6 +1227,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         dom.removeEventListener('dblclick', onDoubleClick);
         dom.removeEventListener('webglcontextlost', handleContextLost);
         dom.removeEventListener('webglcontextrestored', handleContextRestored);
+        if (customWorkshopBuilt) {
+          actorsRoot.remove(customWorkshopBuilt.root);
+          customWorkshopBuilt.dispose();
+          customWorkshopBuilt = null;
+        }
         sceneV3Cache.forEach((v3) => v3.dispose());
         sceneV3Cache.clear();
         envTex.dispose();

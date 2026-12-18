@@ -5,18 +5,46 @@
  */
 
 export const CANONICAL_SCENE_IDS = [
+  'cafe_corner',
+  'podcast_studio',
+  'classroom_vn',
+  'modern_office',
+  'night_street_neon',
+  'riverside_dock',
+  'forest_clearing',
+  'temple_courtyard',
   'old_study',
-  'corridor_night',
-  'alley_fog',
   'village_yard',
   'market_edge',
+  'alley_fog',
+  'corridor_night',
   'bedroom_old',
 ] as const;
 
 export type CanonicalSceneId = (typeof CANONICAL_SCENE_IDS)[number];
 
+export type SceneCategoryId = 'urban' | 'workspace' | 'nature' | 'heritage';
+
+export const SCENE_CATEGORIES: readonly {
+  readonly id: SceneCategoryId;
+  readonly labelVi: string;
+}[] = [
+  { id: 'urban', labelVi: 'Phố thị & Đời sống' },
+  { id: 'workspace', labelVi: 'Studio & Công sở' },
+  { id: 'nature', labelVi: 'Thiên nhiên & Phiêu lưu' },
+  { id: 'heritage', labelVi: 'Cổ điển & Dân gian' },
+] as const;
+
 /** Allowed plan aliases -> canonical scene IDs (Rule 5: unknown IDs MUST throw, never silent fallback) */
 export const SCENE_ID_ALIASES: Readonly<Record<string, CanonicalSceneId>> = {
+  cafe_corner: 'cafe_corner',
+  podcast_studio: 'podcast_studio',
+  classroom_vn: 'classroom_vn',
+  modern_office: 'modern_office',
+  night_street_neon: 'night_street_neon',
+  riverside_dock: 'riverside_dock',
+  forest_clearing: 'forest_clearing',
+  temple_courtyard: 'temple_courtyard',
   old_study: 'old_study',
   corridor_night: 'corridor_night',
   alley_fog: 'alley_fog',
@@ -65,6 +93,14 @@ export const SCENE_TOKENS = {
 
   /** Target real dimensions per canonical scene (B1 table, ±10% tolerance) */
   sceneTargets: {
+    cafe_corner: { w: 5.8, h: 3.1, peakH: 3.3, d: 4.8 },
+    podcast_studio: { w: 5.0, h: 3.0, peakH: 3.15, d: 4.2 },
+    classroom_vn: { w: 6.4, h: 3.2, peakH: 3.4, d: 5.2 },
+    modern_office: { w: 6.2, h: 3.1, peakH: 3.3, d: 5.0 },
+    night_street_neon: { w: 5.4, h: 4.6, peakH: 5.4, d: 16.0 },
+    riverside_dock: { w: 14.0, h: 3.6, peakH: 4.8, d: 14.0 },
+    forest_clearing: { w: 15.0, h: 4.8, peakH: 6.2, d: 15.0 },
+    temple_courtyard: { w: 14.0, h: 4.2, peakH: 5.6, d: 14.0 },
     old_study: { w: 4.5, h: 3.0, peakH: 3.4, d: 3.8 },
     corridor_night: { w: 1.6, h: 2.8, peakH: 2.95, d: 9.0 },
     alley_fog: { w: 2.6, h: 3.6, peakH: 4.2, d: 16.0 },

@@ -1,0 +1,162 @@
+{
+  "specRevision": 1,
+  "id": "host_meocam",
+  "signature": "f50ea40e2eac13ce",
+  "specSignature": "f9293d31c3a8a819",
+  "stats": {
+    "drawCalls": 31,
+    "vertexCount": 13173,
+    "triangleCount": 9328,
+    "uniqueTextures": 1,
+    "bboxMin": [
+      -0.64,
+      0.023,
+      -0.575
+    ],
+    "bboxMax": [
+      0.634,
+      3.131,
+      0.555
+    ],
+    "faceSurfaceErrorMaxH": 0.002
+  },
+  "anchors": {
+    "head": {
+      "center": [
+        0,
+        2.405,
+        0
+      ],
+      "crown": [
+        0,
+        2.905,
+        0
+      ],
+      "forehead": [
+        0,
+        2.665,
+        0.408
+      ],
+      "earL": [
+        -0.484,
+        2.635,
+        0
+      ],
+      "earR": [
+        0.484,
+        2.635,
+        0
+      ],
+      "faceFront": [
+        0,
+        2.38,
+        0.48
+      ],
+      "chin": [
+        0,
+        1.985,
+        0.2688
+      ],
+      "radiusX": 0.55,
+      "radiusY": 0.5,
+      "radiusZ": 0.48
+    },
+    "body": {
+      "pelvisY": 0.765,
+      "neckBase": [
+        0,
+        1.985,
+        0
+      ],
+      "shoulderL": [
+        -0.4132,
+        1.7898,
+        0
+      ],
+      "shoulderR": [
+        0.4132,
+        1.7898,
+        0
+      ],
+      "waist": [
+        0,
+        1.314,
+        0.2924
+      ],
+      "hip": [
+        0,
+        0.8626,
+        0.3068
+      ],
+      "hem": [
+        0,
+        0.765,
+        0
+      ],
+      "torsoHeight": 1.22,
+      "maxTorsoRadius": 0.3899,
+      "leanRad": 0
+    },
+    "hand": {
+      "L": [
+        -0.5532,
+        1.3114,
+        0.06
+      ],
+      "R": [
+        0.5532,
+        1.3114,
+        0.06
+      ]
+    },
+    "foot": {
+      "L": [
+        -0.16,
+        0,
+        0.05
+      ],
+      "R": [
+        0.16,
+        0,
+        0.05
+      ],
+      "soleHeight": 0.115
+    },
+    "ground": {
+      "y0": 0
+    }
+  },
+  "resolvedSpec": {
+    "specRevision": 1,
+    "id": "host_meocam",
+    "name": "Host Méo Cam",
+    "seed": 101,
+    "archetype": "host_meocam",
+    "roleNote": "Host kể chuyện chính — mũ len tai mèo, khăn cam, ghi-lê navy sọc cam",
+    "pack": "storytelling",
+    "bodyType": "standard",
+    "heightScale": 1,
+    "headShape": "round_cat",
+    "eyeStyle": "big_round",
+    "brow": "thick_flat",
+    "headwear": "wool_cap_cat",
+    "outfit": "vest_scarf_host",
+    "footwear": "boots_brown",
+    "hands": "mitten",
+    "accessories": [
+      "scarf_wool"
+    ],
+    "catFeatures": {
+      "ears": "in_headwear",
+      "whiskers": true
+    },
+    "palette": {
+      "skin": "#f8f7f2",
+      "main": "#2d3748",
+      "secondary": "#1e293b",
+      "accent": "#f97316"
+    },
+    "expression": "happy",
+    "viseme": "rest"
+  }
+}

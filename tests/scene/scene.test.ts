@@ -8,7 +8,7 @@ import { buildSceneV3 } from '../../src/scene/buildScene';
 import { evaluateSceneGates } from '../../src/scene/qa/sceneGates';
 
 describe('B8 — Scene V3 Closed-Shell & World Exterior Gate Suite (B-G1…B-G9)', () => {
-  it('validates all 6 SceneSpecV3 definitions within ±10% real dimensions and rejects unknown scene IDs (Rule 5)', () => {
+  it(`validates all ${CANONICAL_SCENE_IDS.length} SceneSpecV3 definitions within ±10% real dimensions and rejects unknown scene IDs (Rule 5)`, () => {
     for (const spec of ALL_SCENE_SPECS_V3) {
       const res = validateSceneSpecV3(spec);
       expect(res.valid, `${spec.id}: ${res.errors.join('; ')}`).toBe(true);
@@ -35,7 +35,7 @@ describe('B8 — Scene V3 Closed-Shell & World Exterior Gate Suite (B-G1…B-G9)
     built.dispose();
   });
 
-  it('passes all 9 Scene QA Gates (B-G1…B-G9) across all 6 canonical scenes and writes scene-report.md', () => {
+  it(`passes all 9 Scene QA Gates (B-G1…B-G9) across all ${CANONICAL_SCENE_IDS.length} canonical scenes and writes scene-report.md`, () => {
     const rows: string[] = [
       '# B8 — Scene V3 Automated QA Report (B-G1…B-G9)',
       '',
@@ -71,5 +71,5 @@ describe('B8 — Scene V3 Closed-Shell & World Exterior Gate Suite (B-G1…B-G9)
 
     fs.mkdirSync(path.resolve('docs/scene-camera'), { recursive: true });
     fs.writeFileSync(path.resolve('docs/scene-camera/scene-report.md'), rows.join('\n') + '\n', 'utf8');
-  });
+  }, 60_000);
 });

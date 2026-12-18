@@ -1,237 +1,215 @@
 /**
- * C0 DIAGNOSTIC SCRIPT — char:audit
- * Tests every single option exposed in the current Character Workshop UI against
- * the baseline character and reports signature change, silhouette XOR %, and color diff %.
+ * CHARACTER OPTION AUDIT SCRIPT — `npm run char:audit`
+ * Verifies EVERY option across ALL 11 visual slots against the pure `buildCharacter(spec)` pipeline.
+ * Reports signature change, silhouette XOR %, and region pixel diff %, exiting non-zero on ANY dead option.
  */
 
-import { Actor3DRig } from '../studio-core/src/engine/Actor3D';
-import { CHARACTER_PRESETS } from '../studio-core/src/content/characters/presets';
-import type { CharacterSpec } from '../studio-core/src/schemas/v2';
 import {
+  ACCESSORIES_REGISTRY,
+  BODY_TYPES_REGISTRY,
+  BROWS_REGISTRY,
+  CHARACTER_TOKENS,
+  DEFAULT_CHARACTER_SPEC,
+  EYE_STYLES_REGISTRY,
+  EXPRESSIONS_REGISTRY,
+  FOOTWEAR_REGISTRY,
+  HANDS_REGISTRY,
+  HEAD_SHAPES_REGISTRY,
+  HEADWEAR_REGISTRY,
+  OUTFITS_REGISTRY,
+  SKIN_TONES_REGISTRY,
+  VISEMES_REGISTRY,
   RASTER_PRESETS,
+  buildCharacter,
   colorDiffPct,
-  computeObjectSignature,
   maxMultiViewXorPct,
   renderColorBuffer,
-} from '../studio-core/src/character/testkit';
+  xorPct,
+  renderSilhouette,
+  type CharacterWorkshopSpec,
+} from '../studio-core/src/character';
 
 interface AuditRow {
   slot: string;
   option: string;
-  baseline: string;
   sigChanged: boolean;
-  frontXorPct: number;
   maxXorPct: number;
-  regionColorDiffPct: number;
-  status: 'OK' | 'WEAK' | 'DEAD';
-  note: string;
+  regionDiffPct: number;
+  thresholdLabel: string;
+  status: 'PASS' | 'FAIL' | 'DEAD';
 }
 
-function buildLegacyActor(spec: CharacterSpec): Actor3DRig {
-  return new Actor3DRig({
-    characterId: spec.id,
-    outfitId: spec.id,
-    variant: spec.body.type,
-    isHost: spec.archetype === 'cat_host',
-    qualityTier: 'mid',
-    spec,
-  });
-}
+function runAudit(): void {
+  const baseSpec: CharacterWorkshopSpec = { ...DEFAULT_CHARACTER_SPEC };
+  const base = buildCharacter(baseSpec);
+  const baseFace = renderColorBuffer(base.root, RASTER_PRESETS.faceClose);
+  const baseTorso = renderColorBuffer(base.root, RASTER_PRESETS.torsoClose);
+  const baseFeet = renderSilhouette(base.root, RASTER_PRESETS.feetClose);
 
-function runLegacyAudit(): AuditRow[] {
-  // Baseline = Dân Làng (non-host standard) AND Host for host-specific options
-  const baseSpec: CharacterSpec = {
-    ...CHARACTER_PRESETS[0]!, // Host Méo Cam (default in CharacterCreatorDrawer!)
-  };
-  const baseActor = buildLegacyActor(baseSpec);
-  const baseSig = computeObjectSignature(baseActor.root);
-  const baseFaceRgb = renderColorBuffer(baseActor.root, RASTER_PRESETS.faceClose);
-  const baseTorsoRgb = renderColorBuffer(baseActor.root, RASTER_PRESETS.torsoClose);
+  // Separate bare-head baseline for headShape so hair doesn't mask head shape contour
+  const bareHeadSpec: CharacterWorkshopSpec = { ...baseSpec, headwear: 'none' };
+  const bareHeadBase = buildCharacter(bareHeadSpec);
 
   const rows: AuditRow[] = [];
 
-  const testSlot = (
+  const record = (
     slot: string,
-    baselineVal: string,
-    options: readonly string[],
-    mutate: (spec: CharacterSpec, opt: string) => CharacterSpec,
-    region: 'body' | 'face' | 'torso',
-    minXor: number
+    option: string,
+    nextSpec: CharacterWorkshopSpec,
+    mode: 'full_xor' | 'head_xor' | 'outfit' | 'face' | 'feet' | 'hands' | 'skin',
+    threshold: number,
+    altThreshold?: number
   ) => {
-    for (const opt of options) {
-      if (opt === baselineVal) continue;
-      const nextSpec = mutate(baseSpec, opt);
-      const nextActor = buildLegacyActor(nextSpec);
-      const nextSig = computeObjectSignature(nextActor.root);
-      const sigChanged = nextSig.signature !== baseSig.signature;
-      const xor = maxMultiViewXorPct(baseActor.root, nextActor.root);
-      const regionDiff =
-        region === 'face'
-          ? colorDiffPct(baseFaceRgb, renderColorBuffer(nextActor.root, RASTER_PRESETS.faceClose))
-          : region === 'torso'
-            ? colorDiffPct(baseTorsoRgb, renderColorBuffer(nextActor.root, RASTER_PRESETS.torsoClose))
-            : xor.maxXor;
+    const refChar = mode === 'head_xor' ? bareHeadBase : base;
+    const next = buildCharacter(nextSpec);
+    const sigChanged = next.signature !== refChar.signature;
 
-      let status: 'OK' | 'WEAK' | 'DEAD' = 'OK';
-      let note = '';
-      if (!sigChanged && xor.maxXor === 0 && regionDiff === 0) {
-        status = 'DEAD';
-        note = '0% change in geometry, material, silhouette, and pixels';
-      } else if (region === 'face' ? regionDiff < 3 : xor.maxXor < minXor && regionDiff < 5) {
-        status = 'WEAK';
-        note = `Below threshold (xor=${xor.maxXor}%, colorDiff=${regionDiff}%)`;
-      }
+    let maxXor = 0;
+    let regionDiff = 0;
 
-      rows.push({
-        slot,
-        option: opt,
-        baseline: baselineVal,
-        sigChanged,
-        frontXorPct: xor.frontXor,
-        maxXorPct: xor.maxXor,
-        regionColorDiffPct: regionDiff,
-        status,
-        note,
-      });
+    if (mode === 'face' || mode === 'skin') {
+      const nextFace = renderColorBuffer(next.root, RASTER_PRESETS.faceClose);
+      regionDiff = colorDiffPct(baseFace, nextFace);
+      maxXor = 0;
+    } else if (mode === 'feet') {
+      const full = maxMultiViewXorPct(refChar.root, next.root);
+      const feetXor = xorPct(baseFeet, renderSilhouette(next.root, RASTER_PRESETS.feetClose));
+      maxXor = Math.max(full.maxXor, feetXor);
+      regionDiff = feetXor;
+    } else if (mode === 'outfit') {
+      const full = maxMultiViewXorPct(refChar.root, next.root);
+      const nextTorso = renderColorBuffer(next.root, RASTER_PRESETS.torsoClose);
+      maxXor = full.maxXor;
+      regionDiff = colorDiffPct(baseTorso, nextTorso);
+    } else {
+      const full = maxMultiViewXorPct(refChar.root, next.root);
+      maxXor = full.maxXor;
+      regionDiff = full.maxXor;
     }
+
+    const passed =
+      sigChanged &&
+      (mode === 'face' || mode === 'skin'
+        ? regionDiff >= threshold
+        : mode === 'outfit'
+          ? maxXor >= threshold || regionDiff >= (altThreshold ?? 5.0)
+          : maxXor >= threshold);
+
+    const isDead = !sigChanged || (maxXor === 0 && regionDiff === 0);
+
+    rows.push({
+      slot,
+      option,
+      sigChanged,
+      maxXorPct: maxXor,
+      regionDiffPct: regionDiff,
+      thresholdLabel:
+        mode === 'outfit'
+          ? `xor>=${threshold}% || diff>=${altThreshold}%`
+          : mode === 'face' || mode === 'skin'
+            ? `faceDiff>=${threshold}%`
+            : `xor>=${threshold}%`,
+      status: passed ? 'PASS' : isDead ? 'DEAD' : 'FAIL',
+    });
+
+    next.dispose();
   };
 
-  testSlot(
-    'body.type',
-    baseSpec.body.type,
-    ['standard', 'elder', 'belly_chief', 'woman_tuthan'],
-    (s, opt) => ({ ...s, body: { ...s.body, type: opt as CharacterSpec['body']['type'] } }),
-    'body',
-    4.0
-  );
+  for (const id of BODY_TYPES_REGISTRY.ids()) {
+    if (id === baseSpec.bodyType) continue;
+    record('bodyType', id, { ...baseSpec, bodyType: id }, 'full_xor', CHARACTER_TOKENS.gates.c1XorPct.bodyType);
+  }
 
-  testSlot(
-    'head.shape',
-    baseSpec.head.shape,
-    ['round_cat', 'oval_soft', 'square_jaw', 'elder_narrow', 'round_child'],
-    (s, opt) => ({ ...s, head: { ...s.head, shape: opt as CharacterSpec['head']['shape'] } }),
-    'body',
-    1.5
-  );
+  for (const id of HEAD_SHAPES_REGISTRY.ids()) {
+    if (id === bareHeadSpec.headShape) continue;
+    record('headShape', id, { ...bareHeadSpec, headShape: id }, 'head_xor', CHARACTER_TOKENS.gates.c1XorPct.headShape);
+  }
 
-  testSlot(
-    'face.eyes',
-    baseSpec.face.eyes,
-    ['oval_big', 'oval', 'dot', 'sleepy', 'glasses_round', 'cat_sharp'],
-    (s, opt) => ({ ...s, face: { ...s.face, eyes: opt as CharacterSpec['face']['eyes'] } }),
-    'face',
-    0
-  );
+  for (const id of EYE_STYLES_REGISTRY.ids()) {
+    if (id === baseSpec.eyeStyle) continue;
+    record('eyeStyle', id, { ...baseSpec, eyeStyle: id }, 'face', CHARACTER_TOKENS.gates.c2FacePixelDiffPct.eyeStyle);
+  }
 
-  testSlot(
-    'hair_or_hat.id',
-    baseSpec.hair_or_hat.id,
-    [
-      'beanie_orange',
-      'khan_dong',
-      'conical_hat',
-      'bun_elder',
-      'scholar_cap',
-      'bowl_cut',
-      'merchant_hat',
-      'side_part',
-      'braids',
-      'none',
-    ],
-    (s, opt) => ({
-      ...s,
-      hair_or_hat: { ...s.hair_or_hat, id: opt as CharacterSpec['hair_or_hat']['id'] },
-    }),
-    'body',
-    2.0
-  );
+  for (const id of BROWS_REGISTRY.ids()) {
+    if (id === baseSpec.brow) continue;
+    record('brow', id, { ...baseSpec, brow: id }, 'face', CHARACTER_TOKENS.gates.c2FacePixelDiffPct.brow);
+  }
 
-  testSlot(
-    'outfit.top',
-    baseSpec.outfit.top,
-    ['jacket_stripes', 'ao_ba_ba', 'ao_dai_scholar', 'tunic_merchant', 'vest_village'],
-    (s, opt) => ({
-      ...s,
-      outfit: { ...s.outfit, top: opt as CharacterSpec['outfit']['top'] },
-    }),
-    'torso',
-    3.0
-  );
+  for (const id of EXPRESSIONS_REGISTRY.ids()) {
+    if (id === baseSpec.expression) continue;
+    record('expression', id, { ...baseSpec, expression: id }, 'face', CHARACTER_TOKENS.gates.c2FacePixelDiffPct.expression);
+  }
 
-  testSlot(
-    'outfit.bottom',
-    baseSpec.outfit.bottom,
-    ['pants_dark', 'pants_brown', 'skirt_traditional'],
-    (s, opt) => ({
-      ...s,
-      outfit: { ...s.outfit, bottom: opt as CharacterSpec['outfit']['bottom'] },
-    }),
-    'body',
-    3.0
-  );
+  for (const id of VISEMES_REGISTRY.ids()) {
+    if (id === baseSpec.viseme) continue;
+    record('viseme', id, { ...baseSpec, viseme: id }, 'face', CHARACTER_TOKENS.gates.c2FacePixelDiffPct.viseme);
+  }
 
-  testSlot(
-    'accessories',
-    'none',
-    ['satchel_back', 'scroll_tube', 'fan_waist', 'glasses'],
-    (s, opt) => ({
-      ...s,
-      accessories: [opt as CharacterSpec['accessories'][number]],
-    }),
-    'body',
-    0.8
-  );
+  for (const id of HEADWEAR_REGISTRY.ids()) {
+    if (id === baseSpec.headwear) continue;
+    const spec: CharacterWorkshopSpec =
+      id === 'wool_cap_cat'
+        ? { ...baseSpec, headwear: id, catFeatures: { ears: 'in_headwear', whiskers: true } }
+        : { ...baseSpec, headwear: id };
+    record('headwear', id, spec, 'full_xor', CHARACTER_TOKENS.gates.c1XorPct.headwear);
+  }
 
-  // Pairwise duplicate checks (same-slot options that produce identical signatures!)
-  const dupeChecks: Array<{ slot: string; a: string; b: string; specA: CharacterSpec; specB: CharacterSpec }> = [
-    {
-      slot: 'hair_or_hat.id',
-      a: 'bowl_cut',
-      b: 'side_part',
-      specA: { ...baseSpec, hair_or_hat: { ...baseSpec.hair_or_hat, id: 'bowl_cut' } },
-      specB: { ...baseSpec, hair_or_hat: { ...baseSpec.hair_or_hat, id: 'side_part' } },
-    },
-    {
-      slot: 'hair_or_hat.id',
-      a: 'braids',
-      b: 'none',
-      specA: { ...baseSpec, hair_or_hat: { ...baseSpec.hair_or_hat, id: 'braids' } },
-      specB: { ...baseSpec, hair_or_hat: { ...baseSpec.hair_or_hat, id: 'none' } },
-    },
-    {
-      slot: 'face.eyes',
-      a: 'oval',
-      b: 'cat_sharp',
-      specA: { ...baseSpec, face: { ...baseSpec.face, eyes: 'oval' } },
-      specB: { ...baseSpec, face: { ...baseSpec.face, eyes: 'cat_sharp' } },
-    },
-  ];
+  for (const id of OUTFITS_REGISTRY.ids()) {
+    if (id === baseSpec.outfit) continue;
+    record(
+      'outfit',
+      id,
+      { ...baseSpec, outfit: id },
+      'outfit',
+      CHARACTER_TOKENS.gates.c1XorPct.outfitXor,
+      CHARACTER_TOKENS.gates.c1XorPct.outfitTorsoPixelDiff
+    );
+  }
 
-  console.log('\n=== C0 LEGACY CHARACTER OPTION AUDIT ===');
+  for (const id of FOOTWEAR_REGISTRY.ids()) {
+    if (id === baseSpec.footwear) continue;
+    record('footwear', id, { ...baseSpec, footwear: id }, 'feet', CHARACTER_TOKENS.gates.c1XorPct.footwear);
+  }
+
+  for (const id of HANDS_REGISTRY.ids()) {
+    if (id === baseSpec.hands) continue;
+    record('hands', id, { ...baseSpec, hands: id }, 'hands', CHARACTER_TOKENS.gates.c1XorPct.hands);
+  }
+
+  for (const id of ACCESSORIES_REGISTRY.ids()) {
+    record('accessories', id, { ...baseSpec, accessories: [id] }, 'full_xor', CHARACTER_TOKENS.gates.c1XorPct.accessories);
+  }
+
+  for (const id of SKIN_TONES_REGISTRY.ids()) {
+    const hex = SKIN_TONES_REGISTRY.getOrThrow(id).params.hex;
+    if (hex.toLowerCase() === baseSpec.palette.skin.toLowerCase()) continue;
+    record('skinTone', id, { ...baseSpec, palette: { ...baseSpec.palette, skin: hex } }, 'skin', 3.0);
+  }
+
+  base.dispose();
+  bareHeadBase.dispose();
+
+  console.log('\n=== CHARACTER WORKSHOP OPTION EFFECT AUDIT (buildCharacter V2) ===');
   console.log(
-    `${'SLOT'.padEnd(16)} | ${'OPTION'.padEnd(18)} | ${'SIG?'.padEnd(5)} | ${'FRONT XOR'.padEnd(9)} | ${'MAX XOR'.padEnd(8)} | ${'DIFF%'.padEnd(7)} | STATUS`
+    `${'SLOT'.padEnd(13)} | ${'OPTION'.padEnd(23)} | ${'SIG'.padEnd(4)} | ${'XOR%'.padEnd(7)} | ${'DIFF%'.padEnd(7)} | ${'GATE'.padEnd(24)} | STATUS`
   );
-  console.log('-'.repeat(86));
+  console.log('-'.repeat(96));
   for (const r of rows) {
     console.log(
-      `${r.slot.padEnd(16)} | ${r.option.padEnd(18)} | ${String(r.sigChanged).padEnd(5)} | ${`${r.frontXorPct}%`.padEnd(9)} | ${`${r.maxXorPct}%`.padEnd(8)} | ${`${r.regionColorDiffPct}%`.padEnd(7)} | ${r.status}${r.note ? ` (${r.note})` : ''}`
+      `${r.slot.padEnd(13)} | ${r.option.padEnd(23)} | ${(r.sigChanged ? 'YES' : 'NO').padEnd(4)} | ${`${r.maxXorPct}%`.padEnd(7)} | ${`${r.regionDiffPct}%`.padEnd(7)} | ${r.thresholdLabel.padEnd(24)} | ${r.status}`
     );
   }
 
-  console.log('\n=== PAIRWISE DUPLICATE CHECKS ===');
-  for (const dc of dupeChecks) {
-    const sigA = computeObjectSignature(buildLegacyActor(dc.specA).root).signature;
-    const sigB = computeObjectSignature(buildLegacyActor(dc.specB).root).signature;
-    const same = sigA === sigB;
-    console.log(
-      `${dc.slot}: ${dc.a} vs ${dc.b} => ${same ? 'IDENTICAL (DEAD DUPLICATE!)' : 'DISTINCT'} (${sigA.slice(0, 8)} vs ${sigB.slice(0, 8)})`
-    );
-  }
+  const dead = rows.filter((r) => r.status === 'DEAD');
+  const failed = rows.filter((r) => r.status === 'FAIL');
+  const passed = rows.filter((r) => r.status === 'PASS');
 
-  const deadCount = rows.filter((r) => r.status === 'DEAD').length;
-  const weakCount = rows.filter((r) => r.status === 'WEAK').length;
-  console.log(`\nSummary: total=${rows.length}, OK=${rows.length - deadCount - weakCount}, WEAK=${weakCount}, DEAD=${deadCount}`);
-  return rows;
+  console.log(
+    `\nSummary: total=${rows.length}, PASS=${passed.length}, FAIL=${failed.length}, DEAD=${dead.length}`
+  );
+  if (dead.length > 0 || failed.length > 0) {
+    process.exitCode = 1;
+  }
 }
 
-runLegacyAudit();
+runAudit();

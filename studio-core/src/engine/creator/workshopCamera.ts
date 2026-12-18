@@ -63,7 +63,14 @@ export function computeCharacterWorldBox(
 
   target.traverse((obj) => {
     if (obj instanceof THREE.Mesh && obj.visible) {
-      if (obj.name.includes('blob_shadow') || obj.name.endsWith('_hull')) return;
+      if (
+        obj.name.includes('blob_shadow') ||
+        obj.name.includes('ground_shadow') ||
+        obj.name.endsWith('_hull') ||
+        obj.name.endsWith('_outline')
+      ) {
+        return;
+      }
       meshBox.setFromObject(obj);
       if (!meshBox.isEmpty()) {
         box.union(meshBox);

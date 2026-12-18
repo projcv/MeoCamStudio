@@ -4,6 +4,8 @@ export const OLD_BEDROOM_SPEC: SceneSpecV3 = {
   id: 'bedroom_old',
   aliasIds: ['old_bedroom'],
   titleVi: 'Buồng ngủ nhà xưa',
+  category: 'heritage',
+  summaryVi: 'Giường gỗ màn khung, rương gỗ chốt đồng, bàn đèn dầu đầu giường và cửa sổ song gỗ nhìn ra vườn.',
   kind: 'interior',
   dimsReal: { w: 3.4, h: 2.8, peakH: 3.1, d: 3.2 },
   shell: {
@@ -134,6 +136,7 @@ export const OLD_BEDROOM_SPEC: SceneSpecV3 = {
     { id: 'bed_vol', min: [-1.25, 0.55, -1.18], max: [1.28, 2.35, 1.22] },
   ],
   exterior: {
+    biome: 'village',
     groundExtentM: 240,
     groundMaterial: 'dirt_cobble',
     layersM: [8, 20, 50, 120],

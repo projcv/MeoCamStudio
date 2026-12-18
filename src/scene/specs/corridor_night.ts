@@ -4,6 +4,8 @@ export const CORRIDOR_NIGHT_SPEC: SceneSpecV3 = {
   id: 'corridor_night',
   aliasIds: [],
   titleVi: 'Hành lang đêm đèn dầu',
+  category: 'heritage',
+  summaryVi: 'Hành lang gạch đỏ hẹp kéo sâu, mái xà gỗ, đèn dầu treo tường, cửa phòng hé mở và cổng vòm hướng sân.',
   kind: 'interior',
   dimsReal: { w: 1.65, h: 2.8, peakH: 2.95, d: 9.0 },
   shell: {
@@ -169,6 +171,7 @@ export const CORRIDOR_NIGHT_SPEC: SceneSpecV3 = {
     { id: 'corridor_vol', min: [-0.46, 0.55, -4.05], max: [0.46, 2.35, 4.05] },
   ],
   exterior: {
+    biome: 'village',
     groundExtentM: 240,
     groundMaterial: 'dirt_cobble',
     layersM: [8, 20, 50, 120],

@@ -17,6 +17,14 @@ export const TextureKindV3Schema = z.enum([
   'roof_tiles_vn',
   'cloth_awning',
   'rug_woven',
+  'terrazzo_tile',
+  'concrete_modern',
+  'acoustic_slat',
+  'asphalt_road',
+  'water_ripples',
+  'forest_moss',
+  'stone_courtyard',
+  'classroom_tile',
 ]);
 export type TextureKindV3 = z.infer<typeof TextureKindV3Schema>;
 
@@ -26,8 +34,30 @@ export type TimeOfDayV3 = z.infer<typeof TimeOfDayV3Schema>;
 export const WallSideSchema = z.enum(['north', 'south', 'east', 'west']);
 export type WallSide = z.infer<typeof WallSideSchema>;
 
-export const SceneKindSchema = z.enum(['interior', 'alley', 'yard', 'market']);
+export const SceneKindSchema = z.enum([
+  'interior',
+  'alley',
+  'yard',
+  'market',
+  'street',
+  'waterfront',
+  'forest',
+  'temple',
+]);
 export type SceneKind = z.infer<typeof SceneKindSchema>;
+
+export const ExteriorBiomeSchema = z.enum([
+  'village',
+  'city_skyline',
+  'riverside',
+  'forest',
+  'campus',
+  'temple_hills',
+]);
+export type ExteriorBiome = z.infer<typeof ExteriorBiomeSchema>;
+
+export const SceneCategorySchema = z.enum(['urban', 'workspace', 'nature', 'heritage']);
+export type SceneCategory = z.infer<typeof SceneCategorySchema>;
 
 export const WallSpecSchema = z.object({
   id: WallSideSchema,
@@ -56,7 +86,13 @@ export const OpeningSpecSchema = z.object({
 export type OpeningSpec = z.infer<typeof OpeningSpecSchema>;
 
 export const RoofSpecSchema = z.object({
-  kind: z.enum(['exposed_timber_gable', 'beamed_corridor', 'open_sky']),
+  kind: z.enum([
+    'exposed_timber_gable',
+    'beamed_corridor',
+    'modern_flat_beams',
+    'acoustic_baffle',
+    'open_sky',
+  ]),
   beamCount: z.number().int().min(0).max(16),
   columnBayCount: z.number().int().min(0).max(12),
 });
@@ -149,6 +185,8 @@ export const SceneSpecV3Schema = z.object({
   id: z.enum(CANONICAL_SCENE_IDS),
   aliasIds: z.array(z.string()).default([]),
   titleVi: z.string().min(1),
+  category: SceneCategorySchema.default('heritage'),
+  summaryVi: z.string().default(''),
   kind: SceneKindSchema,
   dimsReal: z.object({
     w: z.number().positive(),
@@ -168,6 +206,7 @@ export const SceneSpecV3Schema = z.object({
   stageMarks: z.array(StageMarkSpecSchema).min(3),
   camVolume: z.array(CamVolumeBoxSchema).min(1),
   exterior: z.object({
+    biome: ExteriorBiomeSchema.default('village'),
     groundExtentM: z.number().min(200),
     groundMaterial: TextureKindV3Schema,
     layersM: z.tuple([z.number(), z.number(), z.number(), z.number()]),

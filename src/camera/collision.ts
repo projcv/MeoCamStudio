@@ -215,8 +215,8 @@ export function resolveCameraCollision(input: CollisionInput): CollisionResoluti
   for (let frac = 1.0; frac >= 0.72; frac -= 0.07) {
     const dTry = Math.max(0.55, input.baseDistanceM * frac);
     if (dTry < minFramingPreservingDist) break;
-    const rawPos = add3(input.focusPoint, scale3(rayFromFocus, dTry));
-    const candPos = input.spec.kind === 'interior' ? clampToCamVolume(input.spec, rawPos) : rawPos;
+    const candPos = add3(input.focusPoint, scale3(rayFromFocus, dTry));
+    if (input.spec.kind === 'interior' && !isInsideCamVolume(input.spec, candPos)) continue;
     const actualDist = dist3(candPos, input.focusPoint);
     if (actualDist < minFramingPreservingDist) continue;
     if (!checkAxisSideOk(candPos, input.axisConstraint)) continue;

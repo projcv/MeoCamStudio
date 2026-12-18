@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Camera,
   CheckCircle2,
@@ -13,7 +14,11 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { LensKind, ShotScale } from '../../studio-core/src/tokens/camera.tokens';
-import type { TimeOfDayV3 } from '../scene/SceneSpec';
+import {
+  SCENE_CATEGORIES,
+  type SceneCategoryId,
+} from '../../studio-core/src/tokens/scene.tokens';
+import type { ExteriorBiome, SceneKind, TimeOfDayV3 } from '../scene/SceneSpec';
 import { ALL_SCENE_SPECS_V3, getSceneSpecV3 } from '../scene/specs';
 import type { StudioViewMode } from '../scene/camVolume';
 import { CAMERA_PRESETS, UI_SLOT_PRESETS } from '../camera/presets';
@@ -73,6 +78,26 @@ const TIME_OPTIONS: readonly { id: TimeOfDayV3; label: string; icon: typeof Sun 
   { id: 'night', label: 'Ban đêm', icon: Moon },
 ];
 
+const SCENE_KIND_LABEL: Readonly<Record<SceneKind, string>> = {
+  interior: 'Nội thất',
+  street: 'Phố đêm',
+  waterfront: 'Ven sông',
+  forest: 'Rừng thông',
+  temple: 'Sân đình',
+  yard: 'Sân vườn',
+  market: 'Chợ phố',
+  alley: 'Ngõ nhỏ',
+};
+
+const BIOME_LABEL: Readonly<Record<ExteriorBiome, string>> = {
+  city_skyline: 'Chân trời đô thị',
+  riverside: 'Bờ sông & Đồi xa',
+  forest: 'Rừng thông núi cao',
+  campus: 'Khuôn viên trường',
+  temple_hills: 'Đồi thông cổ tự',
+  village: 'Làng quê & Đồng xa',
+};
+
 const SCALE_OPTIONS: readonly ShotScale[] = ['EWS', 'WS', 'MWS', 'MS', 'MCU', 'CU', 'ECU'];
 const LENS_OPTIONS: readonly { id: LensKind; label: string }[] = [
   { id: 'wide', label: 'Wide (rộng)' },
@@ -91,7 +116,12 @@ export function SceneStudioDrawer({
   onResetOrbit,
   onClose,
 }: SceneStudioDrawerProps) {
+  const [activeCategory, setActiveCategory] = useState<'all' | SceneCategoryId>('all');
   const spec = getSceneSpecV3(preview.sceneId);
+  const filteredScenes =
+    activeCategory === 'all'
+      ? ALL_SCENE_SPECS_V3
+      : ALL_SCENE_SPECS_V3.filter((s) => s.category === activeCategory);
 
   const handleSelectScene = (nextSceneId: string) => {
     const nextSpec = getSceneSpecV3(nextSceneId);
@@ -117,7 +147,7 @@ export function SceneStudioDrawer({
             Xưởng Bối Cảnh & Máy Quay V3
           </h2>
           <p className="text-[11px] text-[#9c9286] tabular-nums">
-            6 bối cảnh vỏ kín · 16 góc máy giải khung 16:9 & 9:16
+            {ALL_SCENE_SPECS_V3.length} bối cảnh đa thể loại · 16 góc máy 16:9 & 9:16
           </p>
         </div>
         <button
@@ -131,11 +161,48 @@ export function SceneStudioDrawer({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto px-5 py-4 space-y-5 text-xs">
-        {/* 6 Canonical V3 Scenes */}
-        <section className="space-y-2">
-          <span className="font-medium text-[#d6cec2] block">Chọn bối cảnh (6 không gian V3)</span>
+        {/* Category filter & 14 Canonical V3 Scenes */}
+        <section className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="font-medium text-[#d6cec2]">
+              Chọn bối cảnh ({filteredScenes.length}/{ALL_SCENE_SPECS_V3.length})
+            </span>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setActiveCategory('all')}
+              className={`px-2 py-1 rounded text-[11px] border transition-colors ${
+                activeCategory === 'all'
+                  ? 'bg-[#ffd84a]/15 border-[#ffd84a] text-[#ffd84a] font-medium'
+                  : 'bg-[#1e1a17] border-white/8 text-[#9c9286] hover:text-[#f5f2eb]'
+              }`}
+            >
+              Tất cả ({ALL_SCENE_SPECS_V3.length})
+            </button>
+            {SCENE_CATEGORIES.map((cat) => {
+              const count = ALL_SCENE_SPECS_V3.filter((s) => s.category === cat.id).length;
+              const active = activeCategory === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setActiveCategory(cat.id)}
+                  className={`px-2 py-1 rounded text-[11px] border transition-colors ${
+                    active
+                      ? 'bg-[#ffd84a]/15 border-[#ffd84a] text-[#ffd84a] font-medium'
+                      : 'bg-[#1e1a17] border-white/8 text-[#9c9286] hover:text-[#f5f2eb]'
+                  }`}
+                >
+                  {cat.labelVi} ({count})
+                </button>
+              );
+            })}
+          </div>
+
           <div className="grid grid-cols-2 gap-2">
-            {ALL_SCENE_SPECS_V3.map((s) => {
+            {filteredScenes.map((s) => {
               const active = s.id === spec.id;
               return (
                 <button
@@ -150,13 +217,18 @@ export function SceneStudioDrawer({
                 >
                   <div className="font-medium truncate">{s.titleVi}</div>
                   <div className="text-[10px] font-mono text-[#9c9286] mt-0.5 tabular-nums">
-                    {s.kind === 'interior' ? 'Nội thất vỏ kín' : 'Ngoại cảnh mở'} · {s.dimsReal.w}×
-                    {s.dimsReal.d}m
+                    {SCENE_KIND_LABEL[s.kind]} · {s.dimsReal.w}×{s.dimsReal.d}m
                   </div>
                 </button>
               );
             })}
           </div>
+
+          {spec.summaryVi && (
+            <p className="text-[11px] leading-relaxed text-[#a89f94] bg-[#1c1815] border border-white/8 rounded px-3 py-2">
+              {spec.summaryVi}
+            </p>
+          )}
         </section>
 
         {/* Studio Orbit Mode + Aspect + Grid */}
@@ -505,6 +577,10 @@ export function SceneStudioDrawer({
           <div className="flex justify-between">
             <span className="text-[#8f857a]">Lỗ mở cửa/cửa sổ</span>
             <span className="font-mono text-[#f5f2eb]">{spec.shell.openings.length} ô mở</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-[#8f857a]">Ngoại cảnh & Chân trời</span>
+            <span className="text-[#f5f2eb]">{BIOME_LABEL[spec.exterior.biome]}</span>
           </div>
           <div className="flex justify-between">
             <span className="text-[#8f857a]">Vật thể bối cảnh</span>

@@ -4,6 +4,8 @@ export const ALLEY_FOG_SPEC: SceneSpecV3 = {
   id: 'alley_fog',
   aliasIds: [],
   titleVi: 'Ngõ nhỏ sương đêm',
+  category: 'heritage',
+  summaryVi: 'Con ngõ uốn nhẹ tường gạch rêu, mái ngói rủ bóng, cột đèn phố cũ, cổng gỗ và khung cửa sổ tầng trên.',
   kind: 'alley',
   dimsReal: { w: 2.6, h: 3.6, peakH: 4.2, d: 16.0 },
   shell: {
@@ -98,6 +100,7 @@ export const ALLEY_FOG_SPEC: SceneSpecV3 = {
     { id: 'alley_vol', min: [-0.72, 0.55, -6.2], max: [0.72, 2.9, 6.2] },
   ],
   exterior: {
+    biome: 'village',
     groundExtentM: 240,
     groundMaterial: 'dirt_cobble',
     layersM: [10, 24, 55, 120],

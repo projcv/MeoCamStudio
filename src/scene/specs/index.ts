@@ -4,6 +4,14 @@ import {
   type CanonicalSceneId,
 } from '../../../studio-core/src/tokens/scene.tokens';
 import type { SceneSpecV3 } from '../SceneSpec';
+import { CAFE_CORNER_SPEC } from './cafe_corner';
+import { PODCAST_STUDIO_SPEC } from './podcast_studio';
+import { CLASSROOM_VN_SPEC } from './classroom_vn';
+import { MODERN_OFFICE_SPEC } from './modern_office';
+import { NIGHT_STREET_NEON_SPEC } from './night_street_neon';
+import { RIVERSIDE_DOCK_SPEC } from './riverside_dock';
+import { FOREST_CLEARING_SPEC } from './forest_clearing';
+import { TEMPLE_COURTYARD_SPEC } from './temple_courtyard';
 import { OLD_STUDY_SPEC } from './old_study';
 import { CORRIDOR_NIGHT_SPEC } from './corridor_night';
 import { ALLEY_FOG_SPEC } from './alley_fog';
@@ -12,6 +20,14 @@ import { MARKET_DAWN_SPEC } from './market_dawn';
 import { OLD_BEDROOM_SPEC } from './old_bedroom';
 
 export const SCENE_SPECS_V3: Readonly<Record<CanonicalSceneId, SceneSpecV3>> = {
+  cafe_corner: CAFE_CORNER_SPEC,
+  podcast_studio: PODCAST_STUDIO_SPEC,
+  classroom_vn: CLASSROOM_VN_SPEC,
+  modern_office: MODERN_OFFICE_SPEC,
+  night_street_neon: NIGHT_STREET_NEON_SPEC,
+  riverside_dock: RIVERSIDE_DOCK_SPEC,
+  forest_clearing: FOREST_CLEARING_SPEC,
+  temple_courtyard: TEMPLE_COURTYARD_SPEC,
   old_study: OLD_STUDY_SPEC,
   corridor_night: CORRIDOR_NIGHT_SPEC,
   alley_fog: ALLEY_FOG_SPEC,
@@ -31,6 +47,14 @@ export function getSceneSpecV3(sceneId: string): SceneSpecV3 {
 }
 
 export {
+  CAFE_CORNER_SPEC,
+  PODCAST_STUDIO_SPEC,
+  CLASSROOM_VN_SPEC,
+  MODERN_OFFICE_SPEC,
+  NIGHT_STREET_NEON_SPEC,
+  RIVERSIDE_DOCK_SPEC,
+  FOREST_CLEARING_SPEC,
+  TEMPLE_COURTYARD_SPEC,
   OLD_STUDY_SPEC,
   CORRIDOR_NIGHT_SPEC,
   ALLEY_FOG_SPEC,

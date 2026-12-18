@@ -128,12 +128,20 @@ export function buildSceneV3(
       shell.updateDollhouseFade(camPos, enabled);
     },
     dispose() {
+      const disposedGeoms = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
       root.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
-          obj.geometry?.dispose();
+          if (obj.geometry && !disposedGeoms.has(obj.geometry)) {
+            disposedGeoms.add(obj.geometry);
+            obj.geometry.dispose();
+          }
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           for (const m of mats) {
-            if (m && typeof m.dispose === 'function') m.dispose();
+            if (m && typeof m.dispose === 'function' && !disposedMats.has(m)) {
+              disposedMats.add(m);
+              m.dispose();
+            }
           }
         }
       });

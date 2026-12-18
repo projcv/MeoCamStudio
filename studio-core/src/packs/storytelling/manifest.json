@@ -7,7 +7,7 @@
   "environments": [
     {
       "id": "old_study",
-      "label": "Phòng đọc Ông Giáo",
+      "label": "Thư phòng cổ điển",
       "version": 2,
       "palette": "storytelling_dusk"
     },

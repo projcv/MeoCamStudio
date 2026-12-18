@@ -112,3 +112,123 @@ export function createExposedInteriorRoof(params: {
 
   return g;
 }
+
+/**
+ * Modern Architectural Ceiling — Clean segmented ceiling deck with structural beams,
+ * acoustic timber baffles (for podcast/studio) or suspended linear light bars (for office/classroom/café).
+ */
+export function createModernInteriorCeiling(params: {
+  kind: 'modern_flat_beams' | 'acoustic_baffle';
+  widthM: number;
+  depthM: number;
+  ceilingHeightM: number;
+  beamCount: number;
+  ceilingHex: string;
+  beamHex: string;
+  accentHex: string;
+  glowHex: string;
+  seed: number;
+}): THREE.Group {
+  const {
+    kind,
+    widthM,
+    depthM,
+    ceilingHeightM,
+    beamCount,
+    ceilingHex,
+    beamHex,
+    accentHex,
+    glowHex,
+    seed,
+  } = params;
+
+  const g = new THREE.Group();
+  g.name = `modern_ceiling_${kind}`;
+
+  const ceilTex = getCrispSceneTexture('concrete_modern', ceilingHex, seed + 53);
+  const ceilMat = createStyleToonMaterial({ color: ceilingHex, map: ceilTex, layer: 'back' });
+  ceilMat.side = THREE.DoubleSide;
+  const beamMat = createStyleToonMaterial({ color: beamHex, layer: 'back' });
+  const accentMat = createStyleToonMaterial({ color: accentHex, layer: 'back' });
+  const glowMat = createStyleToonMaterial({
+    color: glowHex,
+    emissive: glowHex,
+    emissiveIntensity: 0.72,
+    layer: 'mid',
+  });
+
+  // Segmented ceiling planes (kept <= 2.2m per panel so B-G2 stays clean)
+  const xSegs = Math.max(2, Math.ceil(widthM / 2.2));
+  const zSegs = Math.max(2, Math.ceil(depthM / 2.2));
+  const segW = widthM / xSegs;
+  const segD = depthM / zSegs;
+  for (let ix = 0; ix < xSegs; ix++) {
+    for (let iz = 0; iz < zSegs; iz++) {
+      const geo = new THREE.PlaneGeometry(segW + 0.02, segD + 0.02);
+      applyWorldMeterPlaneUVs(geo, segW, segD, TEXTURE_CYCLE_METERS.concrete_modern, ix * segW, iz * segD);
+      const p = new THREE.Mesh(geo, ceilMat);
+      p.rotation.x = Math.PI * 0.5;
+      p.position.set(
+        -widthM * 0.5 + (ix + 0.5) * segW,
+        ceilingHeightM,
+        -depthM * 0.5 + (iz + 0.5) * segD
+      );
+      p.name = `modern_ceil_${ix}_${iz}`;
+      p.userData.wallId = 'roof';
+      g.add(p);
+    }
+  }
+
+  const nBeams = Math.max(2, beamCount);
+  for (let i = 0; i < nBeams; i++) {
+    const t = nBeams === 1 ? 0.5 : (i + 0.5) / nBeams;
+    const z = -depthM * 0.5 + t * depthM;
+    const beamH = kind === 'acoustic_baffle' ? 0.18 : 0.14;
+    const beamD = kind === 'acoustic_baffle' ? 0.07 : 0.15;
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(widthM - 0.12, beamH, beamD), beamMat);
+    beam.position.set(0, ceilingHeightM - beamH * 0.5, z);
+    beam.name = `modern_beam_${i}`;
+    g.add(beam);
+
+    // Suspended LED light bar or studio acoustic accent strip between beams
+    if (i < nBeams - 1 || nBeams <= 3) {
+      const barW = Math.min(widthM * 0.58, 2.4);
+      const fixtureZ = kind === 'acoustic_baffle' ? z : z + (depthM / nBeams) * 0.45;
+      if (Math.abs(fixtureZ) < depthM * 0.44) {
+        const housing = new THREE.Mesh(new THREE.BoxGeometry(barW, 0.045, 0.09), accentMat);
+        housing.position.set(0, ceilingHeightM - 0.24, fixtureZ);
+        housing.name = `ceil_light_housing_${i}`;
+        g.add(housing);
+
+        const strip = new THREE.Mesh(new THREE.BoxGeometry(barW - 0.06, 0.02, 0.06), glowMat);
+        strip.position.set(0, ceilingHeightM - 0.27, fixtureZ);
+        strip.name = `ceil_light_strip_${i}`;
+        g.add(strip);
+
+        for (const sx of [-1, 1]) {
+          const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.22, 6), accentMat);
+          rod.position.set(sx * (barW * 0.38), ceilingHeightM - 0.12, fixtureZ);
+          g.add(rod);
+        }
+      }
+    }
+  }
+
+  // Acoustic studio ceiling baffles running lengthwise for rich studio geometry
+  if (kind === 'acoustic_baffle') {
+    const slats = 6;
+    for (let s = 0; s < slats; s++) {
+      const sx = -widthM * 0.36 + (s / (slats - 1)) * (widthM * 0.72);
+      const baffle = new THREE.Mesh(
+        new THREE.BoxGeometry(0.055, 0.12, depthM * 0.86),
+        s % 2 === 0 ? beamMat : accentMat
+      );
+      baffle.position.set(sx, ceilingHeightM - 0.08, 0);
+      baffle.name = `acoustic_ceil_baffle_${s}`;
+      g.add(baffle);
+    }
+  }
+
+  return g;
+}
+

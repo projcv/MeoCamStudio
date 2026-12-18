@@ -61,7 +61,7 @@ describe('K10 — Camera V3 Full Gate Suite (K-G1…K-G12)', () => {
     expect(renderSampleHash()).toBe(renderSampleHash());
   });
 
-  it('passes all 12 Camera QA Gates (K-G1…K-G12) across 6 scenes × 16 presets × 2 aspects and writes camera-report.md', () => {
+  it('passes all 12 Camera QA Gates (K-G1…K-G12) across all canonical scenes × 16 presets × 2 aspects and writes camera-report.md', () => {
     const report = evaluateCameraGates({ seed: 245 });
     const failed = report.gates.filter((g) => !g.passed);
 
@@ -81,7 +81,7 @@ describe('K10 — Camera V3 Full Gate Suite (K-G1…K-G12)', () => {
     }
     md.push(
       '',
-      '## Preset × Scene × Aspect Matrix (6 × 16 × 2 = 192 cells)',
+      `## Preset × Scene × Aspect Matrix (${report.matrix.length} cells)`,
       '',
       '| Scene | Preset | Aspect | FOV | Clearance | Collision Step | K-G1..5 & K-G12 |',
       '|---|---|---|---:|---:|---|---|'
@@ -98,5 +98,5 @@ describe('K10 — Camera V3 Full Gate Suite (K-G1…K-G12)', () => {
       failed,
       `Failed Camera Gates: ${failed.map((f) => `${f.id}(${f.value}: ${f.detail})`).join(' | ')}`
     ).toHaveLength(0);
-  });
+  }, 60_000);
 });

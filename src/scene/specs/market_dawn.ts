@@ -4,6 +4,8 @@ export const MARKET_DAWN_SPEC: SceneSpecV3 = {
   id: 'market_edge',
   aliasIds: ['market_dawn'],
   titleVi: 'Góc chợ quê buổi sớm',
+  category: 'heritage',
+  summaryVi: 'Hai dãy sạp hàng bạt sọc, thúng mủng bày nông sản, đèn lồng chợ sớm và lối đi đá sỏi xuyên dãy quán.',
   kind: 'market',
   dimsReal: { w: 4.8, h: 3.4, peakH: 4.1, d: 14.0 },
   shell: {
@@ -109,6 +111,7 @@ export const MARKET_DAWN_SPEC: SceneSpecV3 = {
     { id: 'market_vol', min: [-1.25, 0.55, -5.5], max: [1.25, 3.1, 5.5] },
   ],
   exterior: {
+    biome: 'village',
     groundExtentM: 250,
     groundMaterial: 'dirt_cobble',
     layersM: [12, 26, 56, 125],

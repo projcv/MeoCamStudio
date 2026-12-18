@@ -8,7 +8,7 @@ import { SceneSpecSchema, type SceneSpec } from '../../schemas/v2';
 export const STORYTELLING_SCENES: readonly SceneSpec[] = [
   SceneSpecSchema.parse({
     id: 'old_study',
-    label: 'Phòng đọc Ông Giáo',
+    label: 'Thư phòng cổ điển',
     type: 'interior_room',
     pack: 'storytelling',
     seed: 201,

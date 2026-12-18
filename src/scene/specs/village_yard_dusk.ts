@@ -4,6 +4,8 @@ export const VILLAGE_YARD_DUSK_SPEC: SceneSpecV3 = {
   id: 'village_yard',
   aliasIds: ['village_yard_dusk'],
   titleVi: 'Sân làng chiều tà',
+  category: 'heritage',
+  summaryVi: 'Sân gạch Bát Tràng trước nhà ba gian ngói đỏ, giếng đá cổ, cây đa tỏa bóng, bàn trà thấp và hàng rào tre.',
   kind: 'yard',
   dimsReal: { w: 16.0, h: 3.2, peakH: 4.4, d: 15.0 },
   shell: {
@@ -109,6 +111,7 @@ export const VILLAGE_YARD_DUSK_SPEC: SceneSpecV3 = {
     { id: 'yard_vol', min: [-6.2, 0.55, -2.4], max: [6.2, 4.2, 6.2] },
   ],
   exterior: {
+    biome: 'village',
     groundExtentM: 260,
     groundMaterial: 'dirt_cobble',
     layersM: [12, 26, 58, 125],

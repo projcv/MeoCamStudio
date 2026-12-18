@@ -3,7 +3,9 @@ import type { SceneSpecV3 } from '../SceneSpec';
 export const OLD_STUDY_SPEC: SceneSpecV3 = {
   id: 'old_study',
   aliasIds: [],
-  titleVi: 'Phòng đọc Ông Giáo',
+  titleVi: 'Thư phòng cổ điển',
+  category: 'heritage',
+  summaryVi: 'Bàn viết gỗ cổ, đèn dầu đồng, tủ sách cao, phản gỗ và liễn thư pháp dưới mái vì kèo gỗ truyền thống.',
   kind: 'interior',
   dimsReal: { w: 4.5, h: 3.0, peakH: 3.4, d: 3.8 },
   shell: {
@@ -180,6 +182,7 @@ export const OLD_STUDY_SPEC: SceneSpecV3 = {
     { id: 'study_main_vol', min: [-1.85, 0.55, -1.45], max: [1.85, 2.55, 1.52] },
   ],
   exterior: {
+    biome: 'village',
     groundExtentM: 240,
     groundMaterial: 'dirt_cobble',
     layersM: [8, 20, 50, 120],
