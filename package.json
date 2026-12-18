@@ -25,15 +25,15 @@
     "scene:still": "tsx scripts/scene-cli.ts still",
     "scene:dress": "tsx scripts/scene-cli.ts dress",
     "scene:marks": "tsx scripts/scene-cli.ts marks",
-    "scene:test": "vitest run studio-core/test/scene",
+    "scene:test": "vitest run tests/scene/scene.test.ts",
     "camera:audit": "tsx scripts/camera-audit.ts",
     "camera:solve": "tsx scripts/camera-cli.ts solve",
     "camera:validate": "tsx scripts/camera-cli.ts validate",
     "camera:collision": "tsx scripts/camera-cli.ts collision",
-    "camera:moves-test": "vitest run studio-core/test/camera/moves.test.ts",
+    "camera:moves-test": "tsx scripts/camera-cli.ts moves-test",
     "camera:sequence": "tsx scripts/camera-cli.ts sequence",
     "camera:presets": "tsx scripts/camera-cli.ts presets",
-    "camera:test": "vitest run studio-core/test/camera"
+    "camera:test": "vitest run tests/camera/camera.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

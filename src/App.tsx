@@ -56,7 +56,12 @@ import {
   CharacterCreatorDrawer,
   type CharacterPreviewState,
 } from './components/CharacterCreatorDrawer';
-import { SceneStudioDrawer, type ScenePreviewState } from './components/SceneStudioDrawer';
+import {
+  SceneStudioDrawer,
+  type SceneCameraLiveStatus,
+  type ScenePreviewState,
+} from './components/SceneStudioDrawer';
+import { UI_SLOT_PRESETS } from './camera/presets';
 
 type ActiveDrawer = 'none' | 'character' | 'scene' | 'script' | 'qa' | 'export';
 
@@ -107,10 +112,20 @@ export default function App() {
 
   const [scenePreview, setScenePreview] = useState<ScenePreviewState>({
     sceneId: STORYTELLING_SCENES[0]!.id,
-    timeOfDay: STORYTELLING_SCENES[0]!.lighting.default_time,
-    seed: STORYTELLING_SCENES[0]!.seed,
-    cameraSlotId: STORYTELLING_SCENES[0]!.camera_slots[0]!.id,
+    timeOfDay: 'day',
+    seed: 245,
+    cameraPresetId: UI_SLOT_PRESETS[0]!.id,
+    viewMode: 'Shot',
+    activeMarkId: 'center',
+    trackSubject: true,
+    aspect: '16:9',
+    showGridOverlay: true,
+    scaleOverride: null,
+    lensOverride: null,
+    azimuthOffsetDeg: 0,
+    elevationOffsetDeg: 0,
   });
+  const [sceneCameraStatus, setSceneCameraStatus] = useState<SceneCameraLiveStatus | null>(null);
 
   const [overrideAction, setOverrideAction] = useState<ActionType | null>(null);
   const [overrideCamera, setOverrideCamera] = useState<CameraIntent | null>(null);
@@ -452,7 +467,15 @@ export default function App() {
               <span aria-hidden="true" className="text-[#787066]">
                 ·
               </span>
-              <span>Thời điểm: {scenePreview.timeOfDay}</span>
+              <span>{scenePreview.timeOfDay}</span>
+              <span aria-hidden="true" className="text-[#787066]">
+                ·
+              </span>
+              <span>{scenePreview.viewMode}</span>
+              <span aria-hidden="true" className="text-[#787066]">
+                ·
+              </span>
+              <span className="font-mono">{scenePreview.aspect}</span>
               <span aria-hidden="true" className="text-[#787066]">
                 ·
               </span>
@@ -477,6 +500,8 @@ export default function App() {
           characterPreview={characterPreview}
           onChangeCharacterPreview={setCharacterPreview}
           scenePreview={scenePreview}
+          onChangeScenePreview={setScenePreview}
+          onSceneCameraStatus={setSceneCameraStatus}
           onFrameAdvance={handleFrameAdvance}
           onTelemetryUpdate={setTelemetry}
         />
@@ -768,8 +793,10 @@ export default function App() {
       {activeDrawer === 'scene' && (
         <SceneStudioDrawer
           preview={scenePreview}
+          liveStatus={sceneCameraStatus}
           onChangePreview={setScenePreview}
           onCaptureSceneStill={handleExportStill}
+          onResetOrbit={() => viewportRef.current?.resetOrbitOffset()}
           onClose={() => setActiveDrawer('none')}
         />
       )}
@@ -799,6 +826,7 @@ export default function App() {
       {activeDrawer === 'qa' && (
         <QaContactSheetDrawer
           report={qaResult.report}
+          activeSceneId={scenePreview.sceneId}
           stills={contactStills}
           isCapturingSheet={isCapturingSheet}
           onGenerateContactSheet={handleGenerateContactSheet}

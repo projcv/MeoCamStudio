@@ -60,8 +60,18 @@ import {
   WORKSHOP,
   type WorkshopPresetId,
 } from '../../studio-core/src/tokens/workshop';
+import {
+  actorNativeUnitsToMetersScale,
+  type Vec3,
+} from '../../studio-core/src/world/coords';
+import { buildSceneV3, type BuiltSceneV3 } from '../scene/buildScene';
+import { clampFreeLookAngles, clampToCamVolume } from '../scene/camVolume';
+import { buildShotSpecFromPreset } from '../camera/presets';
+import { solveShot } from '../camera/solveShot';
+import { applySolvedShotAtFrame } from '../engine/CameraRig3D';
+import { StudioOrbitModeBar } from '../studio/StudioOrbit';
 import type { CharacterPreviewState } from './CharacterCreatorDrawer';
-import type { ScenePreviewState } from './SceneStudioDrawer';
+import type { SceneCameraLiveStatus, ScenePreviewState } from './SceneStudioDrawer';
 
 export interface LookDevSettings {
   steppedTwos: boolean;
@@ -108,6 +118,8 @@ export interface StudioViewportProps {
   characterPreview: CharacterPreviewState;
   onChangeCharacterPreview?: (next: CharacterPreviewState) => void;
   scenePreview: ScenePreviewState;
+  onChangeScenePreview?: (next: ScenePreviewState) => void;
+  onSceneCameraStatus?: (status: SceneCameraLiveStatus) => void;
   onFrameAdvance: (nextFrame: number) => void;
   onTelemetryUpdate?: (telemetry: RenderTelemetry) => void;
 }
@@ -277,6 +289,46 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         return built;
       };
 
+      // Scene V3 cache keyed by `${sceneId}:${seed}` (live setTimeOfDay needs ZERO geometry rebuild!)
+      const sceneV3Cache = new Map<string, BuiltSceneV3>();
+      const sceneV3Root = new THREE.Group();
+      sceneV3Root.name = 'v3_scene_container';
+      sceneV3Root.visible = false;
+      scene.add(sceneV3Root);
+      let activeSceneV3Key = '';
+      let lastSceneLiveSig = '';
+
+      const getOrBuildSceneV3 = (
+        sceneId: string,
+        seed: number,
+        timeOfDay: ScenePreviewState['timeOfDay'],
+        tier: QualityTier
+      ): BuiltSceneV3 => {
+        const key = `${sceneId}:${seed}`;
+        let built = sceneV3Cache.get(key);
+        if (!built) {
+          built = buildSceneV3(sceneId, {
+            seed,
+            timeOfDay,
+            enableShadows: !isSoftwareGl && tier === 'high',
+          });
+          sceneV3Root.add(built.root);
+          sceneV3Cache.set(key, built);
+          if (sceneV3Cache.size > 4) {
+            const oldestKey = sceneV3Cache.keys().next().value;
+            if (oldestKey && oldestKey !== key) {
+              const old = sceneV3Cache.get(oldestKey);
+              if (old) {
+                sceneV3Root.remove(old.root);
+                old.dispose();
+              }
+              sceneV3Cache.delete(oldestKey);
+            }
+          }
+        }
+        return built;
+      };
+
       // Cast Actor cache keyed by speakerId
       const actorCache = new Map<string, Actor3DRig>();
       const actorsRoot = new THREE.Group();
@@ -365,11 +417,16 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
 
         const viewportH = Math.max(1, renderer.domElement.clientHeight || 720);
 
-        // Hide all cached actors before showing mode-specific actors
+        // Hide all cached actors and restore default native scale before mode-specific setup
         actorCache.forEach((a) => {
           a.root.visible = false;
+          a.root.scale.set(1, 1, 1);
         });
-        if (customPreviewRig) customPreviewRig.root.visible = false;
+        if (customPreviewRig) {
+          customPreviewRig.root.visible = false;
+          customPreviewRig.root.scale.set(1, 1, 1);
+        }
+        sceneV3Root.visible = false;
 
         if (mode === 'character') {
           // CHARACTER WORKSHOP MODE (VW-T04): default Studio Stage + optional Context mode
@@ -563,25 +620,52 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         lighting.group.visible = true;
 
         if (mode === 'scene') {
-          // SCENE STUDIO MODE: 6 scenes × day/dusk/night × seed × camera slots + scale ref Host
-          const { sceneId, timeOfDay, seed, cameraSlotId } = p.scenePreview;
-          const built = getOrBuildScene(sceneId, timeOfDay, seed, tier);
-          const key = `${sceneId}:${timeOfDay}:${seed}`;
-          if (activeSceneKey !== key) {
-            activeSceneKey = key;
-            sceneCache.forEach((s, k) => {
-              s.group.visible = k === key;
+          // SCENE STUDIO V3 MODE: Closed-shell V3 scene + Camera V3 solver + Shot/FreeLook/Dollhouse
+          const sp = p.scenePreview;
+          sceneRoot.visible = false;
+          lighting.group.visible = false;
+          practicalLight.visible = false;
+          sceneV3Root.visible = true;
+
+          const builtV3 = getOrBuildSceneV3(sp.sceneId, sp.seed, sp.timeOfDay, tier);
+          const v3Key = `${sp.sceneId}:${sp.seed}`;
+          if (activeSceneV3Key !== v3Key) {
+            activeSceneV3Key = v3Key;
+            sceneV3Cache.forEach((s, k) => {
+              s.root.visible = k === v3Key;
             });
           }
-          applyBuiltSceneLighting(built, tier);
-          built.updateAtmosphere(frame);
+          // Live time-of-day switch without geometry rebuild
+          const lightState = builtV3.setTimeOfDay(sp.timeOfDay, scene);
 
+          // Build & solve ShotSpec from active preset (independently solved for 16:9 or 9:16)
+          const shotSpec = buildShotSpecFromPreset({
+            presetId: sp.cameraPresetId,
+            sceneId: builtV3.spec.id,
+            time: sp.timeOfDay,
+            activeMarkId: sp.trackSubject ? sp.activeMarkId : undefined,
+            scaleOverride: sp.scaleOverride ?? undefined,
+            lensOverride: sp.lensOverride ?? undefined,
+          });
+          const solved = solveShot(shotSpec, {
+            aspect: sp.aspect,
+            sceneSpec: builtV3.spec,
+            sceneRoot: builtV3.root,
+          });
+
+          // Place real-meter scaled Actor3DRig mannequin(s) at stageMark(s)
+          const meterScale = actorNativeUnitsToMetersScale();
+          const primarySubjSpec = shotSpec.subjects[0]!;
+          const primaryMark =
+            builtV3.spec.stageMarks.find((m) => m.id === primarySubjSpec.mark) ??
+            builtV3.spec.stageMarks[0]!;
           const scaleRefHost = getOrBuildActor('host_meocam', tier);
-          const centerMark = built.stageMarksWorld.center ?? [0, 0, 0.25];
           scaleRefHost.root.visible = true;
-          scaleRefHost.root.position.set(centerMark[0], 0, centerMark[2]);
-          scaleRefHost.root.rotation.set(0, 0, 0);
-          scaleRefHost.setDirectionalShadow(built.spec.lighting.key_dir);
+          scaleRefHost.root.scale.setScalar(meterScale);
+          scaleRefHost.root.position.set(primaryMark.pos[0], 0, primaryMark.pos[1]);
+          const hostYawRad = primaryMark.yaw;
+          scaleRefHost.root.rotation.set(0, hostYawRad, 0);
+          scaleRefHost.setDirectionalShadow(lightState.keyDir);
           const pose = evaluateActionPose('idle', 0, {
             fps: p.plan.fps,
             mood: 'neutral',
@@ -595,28 +679,103 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             mood: 'neutral',
           });
 
-          const slot =
-            built.spec.camera_slots.find((c) => c.id === cameraSlotId) ??
-            built.spec.camera_slots[0]!;
-          const az = orbitRef.current.azimuth;
-          const dx = slot.position[0] - slot.target[0];
-          const dz = slot.position[2] - slot.target[2];
-          const radius = Math.hypot(dx, dz) * orbitRef.current.zoom;
-          const baseAz = Math.atan2(dx, dz) + az;
-          camera.fov = slot.fov;
-          camera.position.set(
-            slot.target[0] + Math.sin(baseAz) * radius,
-            Math.max(0.5, slot.position[1] + orbitRef.current.elevation * 1.5),
-            slot.target[2] + Math.cos(baseAz) * radius
-          );
-          camera.lookAt(slot.target[0], slot.target[1], slot.target[2]);
-          camera.updateProjectionMatrix();
+          // Optional partner actor for OTS / two-shot presets
+          const partnerSubjSpec = shotSpec.subjects[1];
+          let partnerRig: Actor3DRig | null = null;
+          let partnerYawRad = 0;
+          let partnerSquash = new THREE.Vector3(1, 1, 1);
+          if (partnerSubjSpec) {
+            const pMark = builtV3.spec.stageMarks.find((m) => m.id === partnerSubjSpec.mark);
+            if (pMark) {
+              partnerRig = getOrBuildActor('lao_hac', tier);
+              partnerRig.root.visible = true;
+              partnerRig.root.scale.setScalar(meterScale);
+              partnerRig.root.position.set(pMark.pos[0], 0, pMark.pos[1]);
+              partnerYawRad = pMark.yaw;
+              partnerRig.root.rotation.set(0, partnerYawRad, 0);
+              partnerRig.setDirectionalShadow(lightState.keyDir);
+              const pPose = evaluateActionPose('idle', 14, {
+                fps: p.plan.fps,
+                mood: 'neutral',
+                characterId: 'lao_hac',
+                isTalking: false,
+                hasProp: false,
+              });
+              partnerSquash = partnerRig.applyPose(pPose, {
+                frame: 14,
+                fps: p.plan.fps,
+                mood: 'neutral',
+              });
+            }
+          }
+
+          // Apply Studio view mode: Shot | FreeLook | Dollhouse
+          if (sp.viewMode === 'Shot') {
+            builtV3.updateDollhouseFade([0, 1.5, 2], false);
+            applySolvedShotAtFrame({
+              camera,
+              solved,
+              localFrame: 0,
+              setCutawayWalls: (walls) => builtV3.setCutawayWalls(walls),
+            });
+          } else if (sp.viewMode === 'FreeLook') {
+            builtV3.setCutawayWalls([]);
+            builtV3.updateDollhouseFade([0, 1.5, 2], false);
+            const focusMark =
+              builtV3.spec.stageMarks.find((m) => m.id === sp.activeMarkId) ?? primaryMark;
+            const pivot: Vec3 = [focusMark.pos[0], 1.32, focusMark.pos[1]];
+            const baseKf = solved.keyframes[0]!;
+            const dx0 = baseKf.pos[0] - pivot[0];
+            const dz0 = baseKf.pos[2] - pivot[2];
+            const baseAzRad = Math.atan2(dx0, dz0);
+            const baseDist = Math.max(0.9, Math.hypot(dx0, dz0));
+            const clamped = clampFreeLookAngles(
+              THREE.MathUtils.radToDeg(orbitRef.current.azimuth),
+              THREE.MathUtils.radToDeg(orbitRef.current.elevation)
+            );
+            const azRad = baseAzRad + THREE.MathUtils.degToRad(clamped.yawDeg);
+            const pitchRad = THREE.MathUtils.degToRad(clamped.pitchDeg);
+            const radius = baseDist * orbitRef.current.zoom;
+            const rawPos: Vec3 = [
+              pivot[0] + Math.sin(azRad) * Math.cos(pitchRad) * radius,
+              pivot[1] + Math.sin(pitchRad) * radius + 0.16,
+              pivot[2] + Math.cos(azRad) * Math.cos(pitchRad) * radius,
+            ];
+            const safePos = clampToCamVolume(builtV3.spec, rawPos);
+            camera.fov = Math.max(32, Math.min(54, baseKf.fov));
+            camera.position.set(safePos[0], safePos[1], safePos[2]);
+            camera.up.set(0, 1, 0);
+            camera.lookAt(pivot[0], pivot[1], pivot[2]);
+            camera.updateProjectionMatrix();
+          } else {
+            // Dollhouse 360° exterior inspection with facing-wall fade + live world backdrop
+            builtV3.setCutawayWalls([]);
+            const baseOrbitR = Math.max(builtV3.spec.dimsReal.w, builtV3.spec.dimsReal.d) * 0.88 + 2.6;
+            const radius = baseOrbitR * orbitRef.current.zoom;
+            const azRad = Math.PI * 0.25 + orbitRef.current.azimuth;
+            const pitchRad = THREE.MathUtils.clamp(
+              0.42 + orbitRef.current.elevation,
+              0.14,
+              1.15
+            );
+            const camPos: Vec3 = [
+              Math.sin(azRad) * Math.cos(pitchRad) * radius,
+              1.0 + Math.sin(pitchRad) * radius,
+              Math.cos(azRad) * Math.cos(pitchRad) * radius,
+            ];
+            builtV3.updateDollhouseFade(camPos, true);
+            camera.fov = 44;
+            camera.position.set(camPos[0], camPos[1], camPos[2]);
+            camera.up.set(0, 1, 0);
+            camera.lookAt(0, 1.0, 0);
+            camera.updateProjectionMatrix();
+          }
 
           scaleRefHost.updateFaceExpression('neutral', false, 0, {
             frame,
             headYawRelativeToCameraDeg: computeYawRelativeToCameraDeg(
               scaleRefHost.root.position,
-              0,
+              hostYawRad,
               camera.position
             ),
           });
@@ -627,6 +786,59 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             lineBoilEnabled: p.lookDev.lineBoil,
             squashScale: squash,
           });
+          if (partnerRig) {
+            partnerRig.updateFaceExpression('neutral', false, 0, {
+              frame,
+              headYawRelativeToCameraDeg: computeYawRelativeToCameraDeg(
+                partnerRig.root.position,
+                partnerYawRad,
+                camera.position
+              ),
+            });
+            partnerRig.syncOutlineStyle({
+              frame,
+              viewportHeight: viewportH,
+              fovDeg: camera.fov,
+              lineBoilEnabled: p.lookDev.lineBoil,
+              squashScale: partnerSquash,
+            });
+          }
+
+          if (p.onSceneCameraStatus) {
+            const liveSig = `${builtV3.spec.id}:${sp.cameraPresetId}:${sp.aspect}:${sp.activeMarkId}:${sp.trackSubject}:${sp.scaleOverride ?? ''}:${sp.lensOverride ?? ''}:${solved.keyframeHash}`;
+            if (liveSig !== lastSceneLiveSig) {
+              lastSceneLiveSig = liveSig;
+              const f = solved.framing;
+              const kg4 = solved.collision.passed && solved.collision.minClearanceM >= 0.348;
+              p.onSceneCameraStatus({
+                presetId: sp.cameraPresetId,
+                aspect: sp.aspect,
+                scale: shotSpec.scale,
+                fov: solved.fov,
+                eyeScreenY: f.eyeScreenY,
+                headroomFrac: f.headroomFrac,
+                subjectFillFrac: f.subjectFillFrac,
+                faceVisibilityPct: f.faceVisibilityPct,
+                minClearanceM: solved.collision.minClearanceM,
+                collisionStep: solved.collision.stepTaken,
+                cutawayWalls: solved.cutawayWalls,
+                kg1: f.kg1SafeAndHeadPassed,
+                kg2: f.kg2EyeAndHeadroomPassed,
+                kg3: f.kg3FillPassed,
+                kg4,
+                kg5: f.kg5FaceVisibilityPassed,
+                kg12: f.kg12FovPassed,
+                allPassed:
+                  f.kg1SafeAndHeadPassed &&
+                  f.kg2EyeAndHeadroomPassed &&
+                  f.kg3FillPassed &&
+                  kg4 &&
+                  f.kg5FaceVisibilityPassed &&
+                  f.kg12FovPassed,
+                issues: f.issues,
+              });
+            }
+          }
 
           fxLayer.update([], frame, tier, 'scene_preview');
           renderer.render(scene, camera);
@@ -1019,6 +1231,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         dom.removeEventListener('dblclick', onDoubleClick);
         dom.removeEventListener('webglcontextlost', handleContextLost);
         dom.removeEventListener('webglcontextrestored', handleContextRestored);
+        sceneV3Cache.forEach((v3) => v3.dispose());
+        sceneV3Cache.clear();
         envTex.dispose();
         renderer.dispose();
         engineRef.current = null;
@@ -1154,10 +1368,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         ? getActiveCaptionAtFrame(captionGroupsRef.current, props.currentFrame + baseOffsetFrames)
         : null;
 
-    const frameAspectClass =
-      props.aspect === '9x16' && props.inspectorMode === 'stage'
-        ? 'h-full aspect-[9/16] max-w-full'
-        : 'w-full max-w-[1280px] aspect-[16/9] max-h-full';
+    const isPortraitFrame =
+      (props.aspect === '9x16' && props.inspectorMode === 'stage') ||
+      (props.inspectorMode === 'scene' && props.scenePreview.aspect === '9:16');
+    const frameAspectClass = isPortraitFrame
+      ? 'h-full aspect-[9/16] max-w-full'
+      : 'w-full max-w-[1280px] aspect-[16/9] max-h-full';
 
     const sidePadding = props.inspectorMode !== 'stage' ? 'sm:pr-[410px]' : '';
 
@@ -1207,6 +1423,40 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
                   Khung 390px (9:16)
                 </span>
               </div>
+            </div>
+          )}
+
+          {/* Scene V3 Composition Overlay: Rule of Thirds + 10% Safe Area + Eye-line band */}
+          {props.inspectorMode === 'scene' && props.scenePreview.showGridOverlay && (
+            <div className="pointer-events-none absolute inset-0 z-10">
+              {/* Rule of Thirds grid */}
+              <div className="absolute left-1/3 top-0 bottom-0 w-px bg-white/15" />
+              <div className="absolute left-2/3 top-0 bottom-0 w-px bg-white/15" />
+              <div className="absolute top-1/3 left-0 right-0 h-px bg-white/15" />
+              <div className="absolute top-2/3 left-0 right-0 h-px bg-white/15" />
+              {/* Eye-line target band (28% - 40%) */}
+              <div className="absolute left-0 right-0 top-[28%] h-[12%] border-y border-dashed border-[#38bdf8]/35 bg-[#38bdf8]/5" />
+              {/* 10% Safe Area rectangle */}
+              <div className="absolute inset-[10%] border border-dashed border-[#ffd84a]/50" />
+              {/* Centered 9:16 portrait crop guide when viewing 16:9 */}
+              {props.scenePreview.aspect === '16:9' && (
+                <div className="absolute inset-y-0 left-1/2 -translate-x-1/2 aspect-[9/16] border-x border-dashed border-[#f97316]/45" />
+              )}
+            </div>
+          )}
+
+          {/* Scene V3 Floating Studio Orbit Bar (solid dark surface, zero backdrop-blur) */}
+          {props.inspectorMode === 'scene' && props.onChangeScenePreview && (
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2">
+              <StudioOrbitModeBar
+                mode={props.scenePreview.viewMode}
+                onChange={(mode) => {
+                  orbitRef.current.azimuth = 0;
+                  orbitRef.current.elevation = 0;
+                  orbitRef.current.zoom = 1;
+                  props.onChangeScenePreview?.({ ...props.scenePreview, viewMode: mode });
+                }}
+              />
             </div>
           )}
 

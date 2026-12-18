@@ -1,295 +1,339 @@
 /**
- * CAMERA CLI (Section 7)
- * Supports:
- *   - npm run camera:solve <shot.json>       -> Solve ShotSpec JSON & print { C, T, fov, cutaway, keyframeHash }
- *   - npm run camera:validate [scene|all]    -> Validate framing & collision across all 6 scenes x 4 UI slots x (16:9 + 9:16) + camera-report.md
- *   - npm run camera:collision [scene|all]   -> Stress test collision & cutaway fallback across all 6 scenes x marks x angles
- *   - npm run camera:sequence [demo]         -> Compile & validate Dev-CameraLogicDemo 12-shot dialogue + determinism check
- *   - npm run camera:presets                 -> Validate all 16 presets x 6 scenes x (16:9 + 9:16)
+ * K3–K10 CAMERA V3 CLI (`solve`, `validate`, `collision`, `moves-test`, `sequence`, `presets`)
+ * Supports all Section 7 commands:
+ *   npm run camera:solve -- <shot.json | --scene old_study --scale MCU --aspect 16:9>
+ *   npm run camera:validate -- <scene|all>
+ *   npm run camera:collision -- <scene|all>
+ *   npm run camera:moves-test
+ *   npm run camera:sequence -- <dev-camera-logic-demo|episode>
+ *   npm run camera:presets
  */
 
-import fs from 'node:fs';
-import path from 'node:path';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as THREE from 'three';
+import { CANONICAL_SCENE_IDS } from '../studio-core/src/tokens/scene.tokens';
+import { CAMERA_TOKENS, type ShotScale } from '../studio-core/src/tokens/camera.tokens';
 import {
-  CANONICAL_SCENE_IDS,
-  resolveCanonicalSceneId,
-  type CanonicalSceneId,
-} from '../studio-core/src/scene/scene.tokens';
-import { buildSceneV3 } from '../studio-core/src/scene/build/buildSceneV3';
-import { solveShot } from '../studio-core/src/camera/solveShot';
+  composeContactSheet,
+  encodeRgbaToPng,
+  rasterizeScene,
+} from '../studio-core/src/world/rasterizer';
+import { buildSceneV3 } from '../src/scene/buildScene';
+import { getSceneSpecV3 } from '../src/scene/specs';
+import { solveShot, type AspectPreset } from '../src/camera/solveShot';
+import { CAMERA_PRESETS, buildShotSpecFromPreset } from '../src/camera/presets';
+import { runAllMovesAudit } from '../src/camera/qa/cameraGates';
+import { createScaledActorMannequin } from '../src/camera/subjects';
 import {
-  ALL_CAMERA_PRESET_IDS,
-  UI_SLOT_PRESET_IDS,
-  buildPresetShotSpec,
-} from '../studio-core/src/camera/presets';
-import {
-  DEV_CAMERA_LOGIC_DEMO,
-  compileShotSequence,
-  renderSequenceSampleHashes,
-} from '../studio-core/src/engine/ShotRunner';
-import type { ShotSpecInput } from '../studio-core/src/camera/ShotSpec';
+  DEV_CAMERA_LOGIC_DEMO_SPECS,
+  solveSequenceSchedule,
+} from '../src/engine/ShotRunner';
+import { applySolvedShotAtFrame } from '../src/engine/CameraRig3D';
+
+function parseArg(args: string[], flag: string): string | undefined {
+  const idx = args.indexOf(flag);
+  return idx >= 0 ? args[idx + 1] : undefined;
+}
 
 function cmdSolve(args: string[]): void {
-  const filePath = args[0];
-  let shotInput: ShotSpecInput;
-  if (filePath && fs.existsSync(filePath)) {
-    shotInput = JSON.parse(fs.readFileSync(filePath, 'utf8')) as ShotSpecInput;
+  const first = args[0];
+  let shotSpec;
+  const aspect = (parseArg(args, '--aspect') ?? '16:9') as AspectPreset;
+
+  if (first && !first.startsWith('--') && fs.existsSync(first)) {
+    shotSpec = JSON.parse(fs.readFileSync(first, 'utf8'));
   } else {
-    // Default sample shot if no file passed
-    shotInput = buildPresetShotSpec({
-      presetId: 'desk_medium',
-      sceneId: 'old_study',
-      aspect: '16:9',
-      time: 'dusk',
+    const sceneId = parseArg(args, '--scene') ?? 'old_study';
+    const scale = (parseArg(args, '--scale') ?? 'MCU') as ShotScale;
+    shotSpec = buildShotSpecFromPreset({
+      presetId: 'slot_desk_medium',
+      sceneId,
+      scaleOverride: scale,
     });
   }
 
-  const solved = solveShot(shotInput);
+  const built = buildSceneV3(shotSpec.scene, { seed: 245, timeOfDay: shotSpec.time ?? 'day', enableShadows: false });
+  const sol1 = solveShot(shotSpec, { aspect, sceneSpec: built.spec, sceneRoot: built.root });
+  const sol2 = solveShot(shotSpec, { aspect, sceneSpec: built.spec, sceneRoot: built.root });
+  built.dispose();
+
   console.log(
     JSON.stringify(
       {
-        shot_id: solved.spec.shot_id,
-        scene: solved.spec.scene,
-        aspect: solved.spec.constraints.aspect,
-        C: [Number(solved.C.x.toFixed(3)), Number(solved.C.y.toFixed(3)), Number(solved.C.z.toFixed(3))],
-        T: [Number(solved.T.x.toFixed(3)), Number(solved.T.y.toFixed(3)), Number(solved.T.z.toFixed(3))],
-        fov: solved.fov,
-        cutaway: solved.cutaway,
-        fallback: solved.collision.fallbackApplied,
-        minClearanceM: solved.collision.minClearanceM,
-        faceVisiblePct: solved.framing.minFaceVisiblePct,
-        keyframeHash: solved.keyframeHash,
-        pass: solved.pass,
-        errors: solved.errors,
+        shotId: sol1.shotId,
+        sceneId: sol1.sceneId,
+        aspect: sol1.aspectLabel,
+        C: sol1.C,
+        T: sol1.T,
+        fov: sol1.fov,
+        cutawayWalls: sol1.cutawayWalls,
+        collisionStep: sol1.collision.stepTaken,
+        minClearanceM: sol1.collision.minClearanceM,
+        framingPassed: sol1.framing.passed,
+        eyeScreenY: sol1.framing.eyeScreenY,
+        headroomFrac: sol1.framing.headroomFrac,
+        subjectFillFrac: sol1.framing.subjectFillFrac,
+        targetFillFrac: sol1.framing.targetFillFrac,
+        faceVisibilityPct: sol1.framing.faceVisibilityPct,
+        leadRoomDelta: sol1.framing.leadRoomDeltaFrac,
+        keyframeHash: sol1.keyframeHash,
+        deterministic: sol1.keyframeHash === sol2.keyframeHash,
+        issues: sol1.framing.issues,
       },
       null,
       2
     )
   );
-  if (!solved.pass) process.exitCode = 1;
+  if (!sol1.framing.passed || !sol1.collision.passed || sol1.keyframeHash !== sol2.keyframeHash) {
+    process.exit(1);
+  }
 }
 
 function cmdValidate(args: string[]): void {
   const target = args[0] ?? 'all';
-  const scenes: readonly CanonicalSceneId[] =
-    target === 'all' ? CANONICAL_SCENE_IDS : [resolveCanonicalSceneId(target)];
+  const sceneIds = target === 'all' ? [...CANONICAL_SCENE_IDS] : [getSceneSpecV3(target).id];
+  let fails = 0;
 
-  const rows: {
-    sceneId: CanonicalSceneId;
-    presetId: string;
-    aspect: '16:9' | '9:16';
-    clearanceM: number;
-    facePct: number;
-    eyeY: number;
-    headroom: number;
-    fallback: string;
-    pass: boolean;
-    errors: readonly string[];
-  }[] = [];
-
-  for (const sceneId of scenes) {
-    const built = buildSceneV3(sceneId);
-    for (const aspect of ['16:9', '9:16'] as const) {
-      for (const presetId of UI_SLOT_PRESET_IDS) {
-        const spec = buildPresetShotSpec({ presetId, sceneId, aspect });
-        const solved = solveShot(spec, { builtScene: built });
-        rows.push({
-          sceneId,
-          presetId,
-          aspect,
-          clearanceM: solved.collision.minClearanceM,
-          facePct: solved.framing.minFaceVisiblePct,
-          eyeY: solved.framing.meanEyeY,
-          headroom: solved.framing.meanHeadroom,
-          fallback: solved.collision.fallbackApplied,
-          pass: solved.pass,
-          errors: solved.errors,
-        });
+  for (const sid of sceneIds) {
+    const built = buildSceneV3(sid, { seed: 245, timeOfDay: 'day', enableShadows: false });
+    for (const preset of CAMERA_PRESETS) {
+      const sp = buildShotSpecFromPreset({ presetId: preset.id, sceneId: sid });
+      for (const aspect of ['16:9', '9:16'] as const) {
+        const sol = solveShot(sp, { aspect, sceneSpec: built.spec, sceneRoot: built.root });
+        const ok = sol.framing.passed && sol.collision.passed;
+        if (!ok) {
+          fails++;
+          console.error(
+            `[camera:validate] FAIL ${sid}/${preset.id}(${aspect}): ${sol.framing.issues.join('; ')} ${sol.collision.suggestion ?? ''}`
+          );
+        }
       }
     }
     built.dispose();
+    console.log(`[camera:validate] ${sid}: checked ${CAMERA_PRESETS.length * 2} shots.`);
   }
-
-  const passed = rows.filter((r) => r.pass).length;
-  console.log(`[camera:validate] ${passed}/${rows.length} UI slot shots passed (16:9 + 9:16)`);
-  for (const r of rows) {
-    if (!r.pass) {
-      console.error(`  FAIL ${r.sceneId}/${r.presetId} (${r.aspect}): ${r.errors.join(' | ')}`);
-    }
+  if (fails > 0) {
+    console.error(`[camera:validate] Total failures: ${fails}`);
+    process.exit(1);
   }
-
-  // Write camera-report.md when running on all scenes
-  if (target === 'all') {
-    const seq169 = compileShotSequence('Dev-CameraLogicDemo', DEV_CAMERA_LOGIC_DEMO, '16:9');
-    const seq916 = compileShotSequence('Dev-CameraLogicDemo', DEV_CAMERA_LOGIC_DEMO, '9:16');
-    const run1 = renderSequenceSampleHashes(seq169, 120, 68);
-    const run2 = renderSequenceSampleHashes(seq169, 120, 68);
-    const deterministic = run1.combinedHash === run2.combinedHash;
-
-    const reportDir = path.resolve(process.cwd(), 'docs/scene-camera');
-    fs.mkdirSync(reportDir, { recursive: true });
-    const md: string[] = [];
-    md.push('# BAO CAO MAY QUAY V3 — SHOT SOLVER, PRESETS & SEQUENCE (K-G1..K-G12)');
-    md.push('');
-    md.push(`- **4 UI Slots × 6 scenes × (16:9 + 9:16):** ${passed}/${rows.length} PASS`);
-    md.push(`- **Dev-CameraLogicDemo (12 shots, 16:9):** shots=${seq169.allShotsPass ? 'PASS' : 'FAIL'}, sequence=${seq169.sequenceValidation.pass ? 'PASS' : 'FAIL'}, hash=\`${seq169.sequenceHash}\``);
-    md.push(`- **Dev-CameraLogicDemo (12 shots, 9:16):** shots=${seq916.allShotsPass ? 'PASS' : 'FAIL'}, sequence=${seq916.sequenceValidation.pass ? 'PASS' : 'FAIL'}, hash=\`${seq916.sequenceHash}\``);
-    md.push(`- **Determinism (K-G12, 2 runs pixel hash):** ${deterministic ? 'PASS' : 'FAIL'} (\`${run1.combinedHash}\` === \`${run2.combinedHash}\`)`);
-    md.push('');
-    md.push('## Bang do 6 canh × 4 UI slots × (16:9 & 9:16)');
-    md.push('');
-    md.push('| Scene | Slot | Aspect | Clearance (m) | Face Vis% | EyeY | Headroom | Fallback | Status |');
-    md.push('|---|---|---|---:|---:|---:|---:|---|---|');
-    for (const r of rows) {
-      md.push(
-        `| \`${r.sceneId}\` | \`${r.presetId}\` | ${r.aspect} | ${r.clearanceM.toFixed(2)} | ${r.facePct.toFixed(0)}% | ${r.eyeY.toFixed(2)} | ${r.headroom.toFixed(2)} | ${r.fallback} | ${r.pass ? 'PASS' : 'FAIL'} |`
-      );
-    }
-    md.push('');
-    fs.writeFileSync(path.join(reportDir, 'camera-report.md'), md.join('\n'), 'utf8');
-    console.log(`[camera:validate] Report written to ${path.join(reportDir, 'camera-report.md')}`);
-  }
-
-  if (passed < rows.length) process.exitCode = 1;
+  console.log(`[camera:validate] ALL ${sceneIds.length * CAMERA_PRESETS.length * 2} shots PASSED.`);
 }
 
 function cmdCollision(args: string[]): void {
   const target = args[0] ?? 'all';
-  const scenes: readonly CanonicalSceneId[] =
-    target === 'all' ? CANONICAL_SCENE_IDS : [resolveCanonicalSceneId(target)];
+  const sceneIds = target === 'all' ? [...CANONICAL_SCENE_IDS] : [getSceneSpecV3(target).id];
+  let unresolved = 0;
 
-  let total = 0;
-  let passed = 0;
-  const fallbackStats: Record<string, number> = {};
+  for (const sid of sceneIds) {
+    const built = buildSceneV3(sid, { seed: 245, timeOfDay: 'day', enableShadows: false });
+    const stepCounts: Record<string, number> = {};
+    let tested = 0;
 
-  for (const sceneId of scenes) {
-    const built = buildSceneV3(sceneId);
     for (const mark of built.spec.stageMarks) {
-      for (const az of [-60, -25, 0, 25, 60]) {
-        for (const scale of ['WS', 'MS', 'CU'] as const) {
-          total++;
-          const solved = solveShot(
-            {
-              shot_id: `col_${sceneId}_${mark.id}_${az}_${scale}`,
-              scene: sceneId,
-              subjects: [{ id: 'lead', mark: mark.id }],
-              focus: { type: 'subject', primary: 'lead' },
-              scale,
-              angle: { azimuth: az, elevation: 4, dutch: 0 },
-              constraints: { allowCutaway: true, stayInCamVolume: true, respectRule180: false, respectRule30: false },
-            },
-            { builtScene: built }
-          );
-          fallbackStats[solved.collision.fallbackApplied] =
-            (fallbackStats[solved.collision.fallbackApplied] ?? 0) + 1;
-          if (solved.collision.pass && solved.collision.minClearanceM >= 0.35 - 1e-3) {
-            passed++;
-          } else {
+      for (const scale of ['WS', 'MS', 'MCU', 'CU'] as const) {
+        for (const az of [-60, -25, 25, 60]) {
+          tested++;
+          const sp = buildShotSpecFromPreset({
+            presetId: 'slot_desk_medium',
+            sceneId: sid,
+            activeMarkId: mark.id,
+            scaleOverride: scale,
+            azimuthRelOverride: az,
+          });
+          const sol = solveShot(sp, { aspect: '16:9', sceneSpec: built.spec, sceneRoot: built.root });
+          stepCounts[sol.collision.stepTaken] = (stepCounts[sol.collision.stepTaken] ?? 0) + 1;
+          if (!sol.collision.passed || sol.collision.minClearanceM < CAMERA_TOKENS.collision.cameraRadiusM - 0.002) {
+            unresolved++;
             console.error(
-              `  FAIL ${sceneId}/${mark.id}/az=${az}/${scale}: ${solved.collision.error}`
+              `[camera:collision] UNRESOLVED ${sid}/${mark.id}/${scale}/az=${az}: clr=${sol.collision.minClearanceM}m ${sol.collision.suggestion ?? ''}`
             );
           }
         }
       }
     }
     built.dispose();
+    console.log(
+      `[camera:collision] ${sid}: tested=${tested}, unresolved=${unresolved}, steps=${JSON.stringify(stepCounts)}`
+    );
   }
+  if (unresolved > 0) process.exit(1);
+}
 
-  console.log(
-    `[camera:collision] ${passed}/${total} collision-free (>=0.35m clearance) | fallbacks=${JSON.stringify(fallbackStats)}`
-  );
-  if (passed < total) process.exitCode = 1;
+function cmdMovesTest(): void {
+  const audit = runAllMovesAudit();
+  for (const r of audit.results) {
+    console.log(
+      `[camera:moves-test] ${r.moveType.padEnd(16)} ${r.passed ? 'PASS' : 'FAIL'} | v=${r.maxLinearVelMps}m/s a=${r.maxLinearAccelMps2}m/s² j=${r.maxLinearJerkMps3}m/s³ | ω=${r.maxAngularVelDps}°/s α=${r.maxAngularAccelDps2}°/s² jω=${r.maxAngularJerkDps3}°/s³${r.issues.length ? ' -> ' + r.issues.join('; ') : ''}`
+    );
+  }
+  if (!audit.passed) process.exit(1);
 }
 
 function cmdSequence(): void {
-  const seq169 = compileShotSequence('Dev-CameraLogicDemo', DEV_CAMERA_LOGIC_DEMO, '16:9');
-  const seq916 = compileShotSequence('Dev-CameraLogicDemo', DEV_CAMERA_LOGIC_DEMO, '9:16');
-  const run1 = renderSequenceSampleHashes(seq169, 120, 68);
-  const run2 = renderSequenceSampleHashes(seq169, 120, 68);
-  const deterministic = run1.combinedHash === run2.combinedHash;
+  const bundleA = solveSequenceSchedule(DEV_CAMERA_LOGIC_DEMO_SPECS, { aspect: '16:9', seed: 245 });
+  const bundleB = solveSequenceSchedule(DEV_CAMERA_LOGIC_DEMO_SPECS, { aspect: '16:9', seed: 245 });
+  const det = bundleA.sequenceHash === bundleB.sequenceHash;
 
   console.log(
-    `[camera:sequence] Dev-CameraLogicDemo (${seq169.segments.length} shots, ${seq169.totalFrames} frames):`
+    `[camera:sequence] Dev-CameraLogicDemo: ${bundleA.schedule.length} shots, ${bundleA.totalFrames} frames, hash=${bundleA.sequenceHash} (${det ? 'DETERMINISTIC' : 'DRIFT'}), violations=${bundleA.audit.violations.length}`
   );
-  console.log(
-    `  16:9 -> shotsPass=${seq169.allShotsPass} seqPass=${seq169.sequenceValidation.pass} hash=${seq169.sequenceHash}`
-  );
-  console.log(
-    `  9:16 -> shotsPass=${seq916.allShotsPass} seqPass=${seq916.sequenceValidation.pass} hash=${seq916.sequenceHash}`
-  );
-  console.log(`  determinism (K-G12) -> ${deterministic} (${run1.combinedHash})`);
+  for (const p of bundleA.audit.pairs) {
+    console.log(
+      `  ${p.prevShotId} -> ${p.nextShotId} | sameScene=${p.sameScene} | Δangle=${p.angleChangeDeg}° | Δscale=${p.scaleStepDiff} | axis=${p.axisSidePrev}->${p.axisSideNext} | out=${p.transitionOut} | ${p.violations.length === 0 ? 'OK' : p.violations.map((v) => v.message).join('; ')}`
+    );
+  }
 
-  for (const seg of seq169.segments) {
-    if (!seg.solved.pass) {
-      console.error(`  SHOT FAIL 16:9 ${seg.solved.spec.shot_id}: ${seg.solved.errors.join(' | ')}`);
+  // Render deterministic contact sheet of all 12 shots to product/camera/dev_camera_logic_demo.png
+  fs.mkdirSync(path.resolve('product/camera'), { recursive: true });
+  const tw = 240;
+  const th = 135;
+  const tiles: { rgba: Uint8Array; width: number; height: number }[] = [];
+  const cam = new THREE.PerspectiveCamera(40, tw / th, CAMERA_TOKENS.near, CAMERA_TOKENS.far);
+  const frameHashes: string[] = [];
+
+  for (const item of bundleA.schedule) {
+    const built = buildSceneV3(item.spec.scene, {
+      seed: 245,
+      timeOfDay: item.spec.time,
+      enableShadows: false,
+    });
+    for (const s of item.spec.subjects) {
+      const m = createScaledActorMannequin(built.spec, s);
+      built.root.add(m.group);
     }
-  }
-  for (const seg of seq916.segments) {
-    if (!seg.solved.pass) {
-      console.error(`  SHOT FAIL 9:16 ${seg.solved.spec.shot_id}: ${seg.solved.errors.join(' | ')}`);
-    }
-  }
-  for (const v of seq169.sequenceValidation.violations) {
-    console.error(`  SEQ VIOLATION 16:9 [${v.gate}] ${v.shotId}: ${v.message}`);
-  }
-  for (const v of seq916.sequenceValidation.violations) {
-    console.error(`  SEQ VIOLATION 9:16 [${v.gate}] ${v.shotId}: ${v.message}`);
+    const midFrame = Math.floor(item.spec.duration_f * 0.5);
+    applySolvedShotAtFrame({
+      camera: cam,
+      solved: item.solved,
+      localFrame: midFrame,
+      setCutawayWalls: (w) => built.setCutawayWalls(w),
+    });
+    const ls = built.getLightingState();
+    const rast = rasterizeScene(built.root, cam, {
+      width: tw,
+      height: th,
+      clearColorHex: ls.clearColorHex,
+      keyDir: ls.keyDir,
+      fogColorHex: ls.fogColorHex,
+      fogNear: ls.fogNear,
+      fogFar: ls.fogFar,
+    });
+    frameHashes.push(rast.metrics.frameHash);
+    tiles.push({ rgba: rast.rgba, width: tw, height: th });
+    built.dispose();
   }
 
-  if (
-    !seq169.allShotsPass ||
-    !seq169.sequenceValidation.pass ||
-    !seq916.allShotsPass ||
-    !seq916.sequenceValidation.pass ||
-    !deterministic
-  ) {
-    process.exitCode = 1;
+  const sheet = composeContactSheet(tiles, 4);
+  fs.writeFileSync(
+    path.resolve('product/camera/dev_camera_logic_demo.png'),
+    encodeRgbaToPng(sheet.rgba, sheet.width, sheet.height)
+  );
+  console.log(
+    `[camera:sequence] Exported product/camera/dev_camera_logic_demo.png (frameHashes=${frameHashes.slice(0, 4).join(',')}...)`
+  );
+
+  if (!bundleA.audit.passed || !det) {
+    for (const v of bundleA.audit.violations) {
+      console.error(`  VIOLATION [${v.rule}] ${v.pair}: ${v.message}`);
+    }
+    process.exit(1);
   }
 }
 
 function cmdPresets(): void {
+  fs.mkdirSync(path.resolve('product/camera'), { recursive: true });
   let total = 0;
   let passed = 0;
 
-  for (const sceneId of CANONICAL_SCENE_IDS) {
-    const built = buildSceneV3(sceneId);
-    for (const aspect of ['16:9', '9:16'] as const) {
-      for (const presetId of ALL_CAMERA_PRESET_IDS) {
+  for (const sid of CANONICAL_SCENE_IDS) {
+    const built = buildSceneV3(sid, { seed: 245, timeOfDay: 'day', enableShadows: false });
+    const tiles16: { rgba: Uint8Array; width: number; height: number }[] = [];
+    const cam16 = new THREE.PerspectiveCamera(40, 16 / 9, CAMERA_TOKENS.near, CAMERA_TOKENS.far);
+    const ls = built.getLightingState();
+
+    for (const preset of CAMERA_PRESETS) {
+      const sp = buildShotSpecFromPreset({ presetId: preset.id, sceneId: sid });
+      for (const aspect of ['16:9', '9:16'] as const) {
         total++;
-        const spec = buildPresetShotSpec({ presetId, sceneId, aspect });
-        const solved = solveShot(spec, { builtScene: built });
-        if (solved.pass) {
+        const sol = solveShot(sp, { aspect, sceneSpec: built.spec, sceneRoot: built.root });
+        const ok = sol.framing.passed && sol.collision.passed;
+        if (ok) {
           passed++;
         } else {
           console.error(
-            `  FAIL preset ${sceneId}/${presetId} (${aspect}): ${solved.errors.join(' | ')}`
+            `[camera:presets] FAIL ${sid}/${preset.id}(${aspect}): ${sol.framing.issues.join('; ')} ${sol.collision.suggestion ?? ''}`
           );
         }
+
+        if (aspect === '16:9' && preset.isUiSlot) {
+          const tmpActors: THREE.Group[] = [];
+          for (const s of sp.subjects) {
+            const m = createScaledActorMannequin(built.spec, s);
+            built.root.add(m.group);
+            tmpActors.push(m.group);
+          }
+          applySolvedShotAtFrame({
+            camera: cam16,
+            solved: sol,
+            localFrame: 0,
+            setCutawayWalls: (w) => built.setCutawayWalls(w),
+          });
+          const rast = rasterizeScene(built.root, cam16, {
+            width: 240,
+            height: 135,
+            clearColorHex: ls.clearColorHex,
+            keyDir: ls.keyDir,
+            fogColorHex: ls.fogColorHex,
+            fogNear: ls.fogNear,
+            fogFar: ls.fogFar,
+          });
+          tiles16.push({ rgba: rast.rgba, width: 240, height: 135 });
+          for (const a of tmpActors) built.root.remove(a);
+          built.setCutawayWalls([]);
+        }
       }
+    }
+
+    if (tiles16.length > 0) {
+      const sheet = composeContactSheet(tiles16, 4);
+      fs.writeFileSync(
+        path.resolve('product/camera', `slots_${sid}_16x9.png`),
+        encodeRgbaToPng(sheet.rgba, sheet.width, sheet.height)
+      );
     }
     built.dispose();
   }
 
   console.log(
-    `[camera:presets] ${passed}/${total} preset solves passed (${ALL_CAMERA_PRESET_IDS.length} presets x ${CANONICAL_SCENE_IDS.length} scenes x 2 aspects)`
+    `[camera:presets] Evaluated ${total} preset cells (6 scenes × ${CAMERA_PRESETS.length} presets × 2 aspects): ${passed}/${total} PASSED.`
   );
-  if (passed < total) process.exitCode = 1;
+  if (passed < total) process.exit(1);
 }
 
-const isCli =
-  typeof process !== 'undefined' &&
-  process.argv[1] &&
-  path.basename(process.argv[1]).includes('camera-cli');
-
-if (isCli) {
-  const [cmd, ...rest] = process.argv.slice(2);
-  if (cmd === 'solve') cmdSolve(rest);
-  else if (cmd === 'validate') cmdValidate(rest);
-  else if (cmd === 'collision') cmdCollision(rest);
-  else if (cmd === 'sequence') cmdSequence();
-  else if (cmd === 'presets') cmdPresets();
-  else {
-    console.error(`Unknown camera-cli command "${cmd}". Expected: solve | validate | collision | sequence | presets`);
-    process.exitCode = 1;
-  }
+const [, , subcmd, ...rest] = process.argv;
+switch (subcmd) {
+  case 'solve':
+    cmdSolve(rest);
+    break;
+  case 'validate':
+    cmdValidate(rest);
+    break;
+  case 'collision':
+    cmdCollision(rest);
+    break;
+  case 'moves-test':
+    cmdMovesTest();
+    break;
+  case 'sequence':
+    cmdSequence();
+    break;
+  case 'presets':
+    cmdPresets();
+    break;
+  default:
+    console.error(
+      `Unknown subcommand "${subcmd ?? ''}". Expected: solve | validate | collision | moves-test | sequence | presets`
+    );
+    process.exit(1);
 }

@@ -383,7 +383,7 @@ export function fromLegacyCharacterSpec(legacy: LegacyCharacterSpec): CharacterW
     brow: browMap[legacy.face.brows],
     headwear: hatMap[legacy.hair_or_hat.id],
     outfit: outfitMap[legacy.outfit.top],
-    footwear: isHost ? 'boots_brown' : (legacy.archetype === 'elder_man' || legacy.archetype === 'elder_woman') ? 'sandals' : 'cloth_shoes',
+    footwear: isHost ? 'boots_brown' : legacy.archetype === 'elder' ? 'sandals' : 'cloth_shoes',
     hands: 'mitten',
     accessories,
     catFeatures: {

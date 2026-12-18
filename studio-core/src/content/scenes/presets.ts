@@ -483,5 +483,17 @@ export const STORYTELLING_SCENES: readonly SceneSpec[] = [
 ];
 
 export function getSceneSpecById(sceneId: string): SceneSpec {
-  return STORYTELLING_SCENES.find((s) => s.id === sceneId) ?? STORYTELLING_SCENES[0];
+  const aliasMap: Record<string, string> = {
+    village_yard_dusk: 'village_yard',
+    market_dawn: 'market_edge',
+    old_bedroom: 'bedroom_old',
+  };
+  const resolved = aliasMap[sceneId] ?? sceneId;
+  const found = STORYTELLING_SCENES.find((s) => s.id === resolved);
+  if (!found) {
+    throw new Error(
+      `[ScenePresets] Unknown sceneId "${sceneId}". Available: ${STORYTELLING_SCENES.map((s) => s.id).join(', ')}`
+    );
+  }
+  return found;
 }

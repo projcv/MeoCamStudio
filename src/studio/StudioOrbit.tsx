@@ -1,0 +1,53 @@
+/**
+ * B7 — STUDIO ORBIT MODE BAR & CAMERA CONTROLLER HELPER
+ * Provides the 3 Studio viewing modes:
+ * - Shot: locked to active solved ShotSpec camera
+ * - FreeLook: bounded inside `camVolume`, yaw ±70°, pitch -15°..+25°, pivot at selected stageMark
+ * - Dollhouse: 360° exterior inspection with facing-wall fade (`updateDollhouseFade`) + live world backdrop
+ */
+
+import React from 'react';
+import { Camera, Eye, Box } from 'lucide-react';
+import type { StudioViewMode } from '../scene/camVolume';
+
+export interface StudioOrbitModeBarProps {
+  readonly mode: StudioViewMode;
+  readonly onChange: (mode: StudioViewMode) => void;
+}
+
+const MODES: readonly { id: StudioViewMode; label: string; hint: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'Shot', label: 'Shot', hint: 'Khóa theo solver khung hình', icon: Camera },
+  { id: 'FreeLook', label: 'FreeLook', hint: 'Xoay tự do trong camVolume (±70°)', icon: Eye },
+  { id: 'Dollhouse', label: 'Dollhouse', hint: 'Xem mô hình 360° ẩn tường chắn', icon: Box },
+];
+
+export const StudioOrbitModeBar: React.FC<StudioOrbitModeBarProps> = ({ mode, onChange }) => {
+  return (
+    <div
+      className="inline-flex items-center gap-1 rounded-lg border border-[#3a332b] bg-[#1a1714] p-1"
+      role="group"
+      aria-label="Chế độ xem Studio"
+    >
+      {MODES.map((m) => {
+        const Icon = m.icon;
+        const active = mode === m.id;
+        return (
+          <button
+            key={m.id}
+            type="button"
+            title={m.hint}
+            onClick={() => onChange(m.id)}
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+              active
+                ? 'bg-[#f97316] text-[#141210]'
+                : 'text-[#d6cfc2] hover:bg-[#2a2520] hover:text-[#f5f2eb]'
+            }`}
+          >
+            <Icon className="h-3.5 w-3.5" />
+            <span>{m.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
