@@ -159,19 +159,51 @@ const CAMERA_GUIDE_DETAILS: Readonly<
 const ACTION_DEFINITIONS: Readonly<
   Record<ActionType, { meaningVi: string; moods: readonly MoodType[] }>
 > = {
-  idle: { meaningVi: 'Đứng thở tự nhiên, quan sát nhẹ', moods: ['dramatic', 'sad', 'witty', 'neutral'] },
-  talk: { meaningVi: 'Đứng trò chuyện, tay cử chỉ tự nhiên theo lời thoại', moods: ['dramatic', 'intense', 'sad', 'witty', 'neutral'] },
-  walk: { meaningVi: 'Bước đi bộ ổn định (dùng cùng walk_to/sit/stand_up)', moods: ['dramatic', 'intense', 'sad', 'witty', 'neutral'] },
-  push_cart: { meaningVi: 'Gồng người đẩy xe/hàng nặng hoặc tiến lên mạnh mẽ', moods: ['intense'] },
-  eat: { meaningVi: 'Đưa thức ăn lên miệng thưởng thức', moods: ['witty', 'neutral'] },
-  shock_jump: { meaningVi: 'Giật mình bật nhảy bất ngờ / hoảng hốt', moods: ['dramatic', 'intense'] },
-  wave: { meaningVi: 'Vẫy tay chào thân thiện hoặc gọi người khác', moods: ['witty', 'neutral'] },
-  laugh_bounce: { meaningVi: 'Cười vui nhún nhảy nhịp nhàng', moods: ['witty'] },
-  point: { meaningVi: 'Giơ tay chỉ dứt khoát về phía mục tiêu / nhấn mạnh', moods: ['dramatic', 'intense', 'witty', 'neutral'] },
-  cry: { meaningVi: 'Cúi đầu gạt nước mắt, vai run xúc động', moods: ['sad'] },
-  neutral: { meaningVi: 'Tư thế điềm tĩnh, trung tính, lắng nghe', moods: ['dramatic', 'sad', 'neutral'] },
-  hold: { meaningVi: 'Cầm giữ đạo cụ ngang ngực (chén trà, thư, đèn dầu...)', moods: ['dramatic', 'intense', 'sad', 'witty', 'neutral'] },
-  carry: { meaningVi: 'Mang vác đạo cụ/vật nặng trên tay khi di chuyển', moods: ['dramatic', 'intense', 'neutral'] },
+  // Legacy 13 core actions (100% backward compatible)
+  idle: { meaningVi: 'Đứng thở tự nhiên, quan sát nhẹ', moods: ['dramatic', 'sad', 'witty', 'neutral', 'happy', 'warm', 'mysterious', 'surprised'] },
+  talk: { meaningVi: 'Đứng trò chuyện, tay cử chỉ tự nhiên theo lời thoại', moods: ['dramatic', 'intense', 'sad', 'witty', 'neutral', 'happy', 'scared', 'angry', 'warm', 'mysterious', 'surprised'] },
+  walk: { meaningVi: 'Bước đi bộ ổn định (dùng cùng walk_to/sit/stand_up)', moods: ['dramatic', 'intense', 'sad', 'witty', 'neutral', 'happy', 'scared', 'angry', 'warm', 'mysterious', 'surprised'] },
+  push_cart: { meaningVi: 'Gồng người đẩy xe/hàng nặng hoặc tiến lên mạnh mẽ', moods: ['intense', 'angry'] },
+  eat: { meaningVi: 'Đưa thức ăn lên miệng thưởng thức', moods: ['witty', 'neutral', 'happy', 'warm'] },
+  shock_jump: { meaningVi: 'Giật mình bật nhảy bất ngờ / hoảng hốt', moods: ['dramatic', 'intense', 'scared', 'surprised'] },
+  wave: { meaningVi: 'Vẫy tay chào thân thiện hoặc gọi người khác', moods: ['witty', 'neutral', 'happy', 'warm'] },
+  laugh_bounce: { meaningVi: 'Cười vui nhún nhảy nhịp nhàng', moods: ['witty', 'happy'] },
+  point: { meaningVi: 'Giơ tay chỉ dứt khoát về phía mục tiêu / nhấn mạnh', moods: ['dramatic', 'intense', 'witty', 'neutral', 'happy', 'angry', 'mysterious', 'surprised'] },
+  cry: { meaningVi: 'Cúi đầu gạt nước mắt, vai run xúc động', moods: ['sad', 'scared'] },
+  neutral: { meaningVi: 'Tư thế điềm tĩnh, trung tính, lắng nghe', moods: ['dramatic', 'sad', 'neutral', 'warm', 'mysterious'] },
+  hold: { meaningVi: 'Cầm giữ đạo cụ ngang ngực (chén trà, thư, đèn dầu...)', moods: ['dramatic', 'intense', 'sad', 'witty', 'neutral', 'happy', 'scared', 'angry', 'warm', 'mysterious', 'surprised'] },
+  carry: { meaningVi: 'Mang vác đạo cụ/vật nặng trên tay khi di chuyển', moods: ['dramatic', 'intense', 'neutral', 'happy', 'warm'] },
+  // Phase 1 Locomotion & Posture (11 actions)
+  run: { meaningVi: 'Chạy nhanh về phía trước với nhịp tay và bước dài', moods: ['intense', 'dramatic', 'happy', 'scared', 'angry'] },
+  jump: { meaningVi: 'Bật nhảy năng động lên không trung rồi tiếp đất', moods: ['happy', 'witty', 'intense', 'surprised'] },
+  crouch: { meaningVi: 'Ngồi xổm thấp xuống quan sát hoặc tránh nguy hiểm', moods: ['scared', 'mysterious', 'intense', 'neutral'] },
+  crawl: { meaningVi: 'Bò sát mặt đất thận trọng tránh chướng ngại', moods: ['scared', 'mysterious', 'intense'] },
+  walk_back: { meaningVi: 'Bước lùi chậm lại phòng thủ hoặc né tránh', moods: ['scared', 'surprised', 'mysterious', 'dramatic'] },
+  kneel: { meaningVi: 'Quỳ một gối trang trọng, cúi chào hoặc chăm sóc gần mặt đất', moods: ['sad', 'warm', 'dramatic', 'neutral'] },
+  lie_down: { meaningVi: 'Nằm nghỉ trên sàn/giường với nhịp thở đều', moods: ['sad', 'neutral', 'warm'] },
+  bow: { meaningVi: 'Cúi gập người chào lễ phép hoặc cảm ơn', moods: ['neutral', 'warm', 'sad', 'dramatic'] },
+  stand: { meaningVi: 'Đứng thẳng ngay ngắn vững chãi tại chỗ', moods: ['neutral', 'warm', 'dramatic', 'mysterious'] },
+  sit: { meaningVi: 'Ngồi gọn gàng giữ thăng bằng trên ghế/bậc', moods: ['neutral', 'warm', 'sad', 'happy', 'witty', 'mysterious'] },
+  stand_up: { meaningVi: 'Đứng bật dậy từ tư thế ngồi/quỳ', moods: ['neutral', 'dramatic', 'intense', 'happy', 'angry', 'surprised'] },
+  // Phase 1 Expressive Gestures (7 actions)
+  nod: { meaningVi: 'Gật đầu đồng tình nhịp nhàng', moods: ['neutral', 'warm', 'happy', 'sad', 'mysterious'] },
+  clap: { meaningVi: 'Vỗ tay cổ vũ nhiệt tình trước ngực', moods: ['happy', 'witty', 'warm'] },
+  hug: { meaningVi: 'Mở rộng hai tay ôm ấm áp', moods: ['warm', 'happy', 'sad'] },
+  laugh: { meaningVi: 'Cười sảng khoái ngả vai vui vẻ', moods: ['happy', 'witty', 'warm'] },
+  dance: { meaningVi: 'Nhún nhảy xoay vai theo nhịp nhạc vui tươi', moods: ['happy', 'witty', 'warm'] },
+  celebrate: { meaningVi: 'Giơ hai tay ăn mừng chiến thắng đầy phấn khích', moods: ['happy', 'witty', 'warm', 'intense'] },
+  shrug: { meaningVi: 'Nhún vai mở hai tay bày tỏ bối rối/không biết', moods: ['witty', 'neutral', 'surprised'] },
+  // Phase 1 Labor & Prop Manipulation (10 actions)
+  push: { meaningVi: 'Tì hai tay đẩy vật thể về phía trước', moods: ['intense', 'angry', 'neutral'] },
+  pull: { meaningVi: 'Nắm kéo vật thể lùi về phía mình', moods: ['intense', 'angry', 'neutral'] },
+  throw: { meaningVi: 'Vung tay ném đạo cụ theo quỹ đạo parabol', moods: ['intense', 'happy', 'witty', 'angry'] },
+  catch: { meaningVi: 'Đưa hai tay đón bắt vật đang bay tới', moods: ['happy', 'witty', 'surprised', 'intense'] },
+  sweep: { meaningVi: 'Cầm chổi quét dọn qua lại đều đặn', moods: ['neutral', 'warm', 'sad'] },
+  dig: { meaningVi: 'Cầm cuốc/xẻng đào đất bằng hai tay', moods: ['intense', 'neutral', 'dramatic'] },
+  cut: { meaningVi: 'Cắt/thái nguyên liệu gọn gàng trước mặt', moods: ['neutral', 'warm', 'intense'] },
+  write: { meaningVi: 'Cúi nhẹ cầm bút viết/ghi chép đều tay', moods: ['neutral', 'warm', 'mysterious', 'dramatic'] },
+  photograph: { meaningVi: 'Nâng máy ảnh ngang mắt căn khung chụp', moods: ['happy', 'witty', 'neutral', 'mysterious'] },
+  play: { meaningVi: 'Tương tác vui chơi năng động nhịp nhàng', moods: ['happy', 'witty', 'warm'] },
 };
 
 const MOOD_FX_CAMERA_GUIDE: ReadonlyArray<{
@@ -209,6 +241,42 @@ const MOOD_FX_CAMERA_GUIDE: ReadonlyArray<{
     recommendedFx: ['sweat_drop', 'zzz'],
     recommendedCams: ['reaction', 'reveal_pullback', 'high_angle'],
     noteVi: 'Trầm lắng, chia ly, hoài niệm, đồng cảm sâu sắc',
+  },
+  {
+    mood: 'happy',
+    recommendedFx: ['sparkle', 'heart'],
+    recommendedCams: ['reaction', 'readable_action', 'orbit'],
+    noteVi: 'Vui vẻ, hân hoan, chúc mừng, năng lượng tích cực',
+  },
+  {
+    mood: 'scared',
+    recommendedFx: ['sweat_drop', 'exclaim', 'speed_lines'],
+    recommendedCams: ['low_angle', 'reaction', 'high_angle'],
+    noteVi: 'Lo sợ, hoảng hốt, tránh né nguy hiểm',
+  },
+  {
+    mood: 'angry',
+    recommendedFx: ['anger_vein', 'impact_star', 'exclaim'],
+    recommendedCams: ['low_angle', 'reaction', 'ots'],
+    noteVi: 'Phẫn nộ, phản đối mạnh mẽ, tranh cãi cao trào',
+  },
+  {
+    mood: 'warm',
+    recommendedFx: ['heart', 'smoke_curl', 'sparkle'],
+    recommendedCams: ['reaction', 'ots', 'readable_action'],
+    noteVi: 'Ấm áp, thân tình, gia đình, quan tâm chăm sóc',
+  },
+  {
+    mood: 'mysterious',
+    recommendedFx: ['question', 'smoke_curl'],
+    recommendedCams: ['reveal_pullback', 'insert', 'low_angle'],
+    noteVi: 'Bí ẩn, điều tra, rình mò, hé mở manh mối',
+  },
+  {
+    mood: 'surprised',
+    recommendedFx: ['exclaim', 'question', 'impact_star'],
+    recommendedCams: ['reaction', 'insert', 'orbit'],
+    noteVi: 'Ngỡ ngàng, phát hiện đột ngột, bước ngoặt bất ngờ',
   },
 ];
 
@@ -425,22 +493,43 @@ const OBJECT_INTERACTION_GUIDE: ReadonlyArray<{
     labelVi: 'Đi theo nhân vật',
     descriptionVi: 'Vật thể/thú cưng tự động đi theo sát bên cạnh speaker hoặc partner',
   },
+  {
+    id: 'ride_on',
+    labelVi: 'Cưỡi lên động vật/xe 2 bánh',
+    descriptionVi: 'Nhân vật ngồi dạng chân lên yên ngựa/xe máy/xe đạp với IK hai tay giữ dây cương/tay lái',
+  },
+  {
+    id: 'drive',
+    labelVi: 'Lái phương tiện 3D',
+    descriptionVi: 'Nhân vật ngồi trong khoang lái cầm vô lăng và di chuyển đồng bộ theo đường đi to=(x,z) của xe',
+  },
+  {
+    id: 'pet',
+    labelVi: 'Vuốt ve động vật',
+    descriptionVi: 'Nhân vật bước tới gần, tự động cúi/khom phù hợp chiều cao thú cưng và đưa tay vuốt ve',
+  },
+  {
+    id: 'feed',
+    labelVi: 'Cho động vật ăn',
+    descriptionVi: 'Nhân vật bước tới gần, đưa thức ăn cho thú cưng và kích hoạt hoạt ảnh phản hồi của động vật',
+  },
 ];
 
 const VERB_GUIDE_DETAILS: Readonly<
   Record<InteractionVerb, { syntax: string; descriptionVi: string }>
 > = {
+  // Legacy 13 Verbs
   walk_to: {
     syntax: 'walk_to(chair_spot)',
     descriptionVi: 'Đi bộ tự nhiên tới Stage Mark hoặc vị trí ghế/bàn/cửa',
   },
   sit: {
     syntax: 'sit(chair_spot)',
-    descriptionVi: 'Ngồi xuống ghế khớp chiều cao mặt ghế, gối gập 90°, chân bám sàn (trạng thái ngồi giữ xuyên suốt tới khi gọi stand_up hoặc đổi @scene)',
+    descriptionVi: 'Ngồi xuống ghế khớp chiều cao mặt ghế, gối gập 90°, chân bám sàn (giữ tư thế ngồi tới khi gọi stand_up hoặc đổi @scene)',
   },
   stand_up: {
     syntax: 'stand_up(chair_approach)',
-    descriptionVi: 'Đứng dậy khỏi ghế (CHỈ gọi sau khi đã sit trong cùng một @scene)',
+    descriptionVi: 'Đứng dậy khỏi ghế/tư thế quỳ/nằm (CHỈ gọi sau khi đã sit/kneel/lie_down trong cùng @scene)',
   },
   pick_up: {
     syntax: 'pick_up(tea_cup)',
@@ -481,6 +570,133 @@ const VERB_GUIDE_DETAILS: Readonly<
   look_at: {
     syntax: 'look_at(partner)',
     descriptionVi: 'Quay đầu và hướng ánh mắt nhìn đối tượng hoặc partner',
+  },
+  // Phase 1 Locomotion & Posture Verbs (8)
+  run_to: {
+    syntax: 'run_to(door_front)',
+    descriptionVi: 'Chạy nhanh tới Stage Mark hoặc vị trí mục tiêu kèm bụi chân',
+  },
+  turn_to: {
+    syntax: 'turn_to(partner)',
+    descriptionVi: 'Xoay người mượt mà hướng mặt về phía nhân vật hoặc vật thể',
+  },
+  kneel: {
+    syntax: 'kneel(center)',
+    descriptionVi: 'Quỳ xuống một gối tại vị trí hiện tại hoặc mark chỉ định',
+  },
+  lie_down: {
+    syntax: 'lie_down(center)',
+    descriptionVi: 'Nằm xuống nghỉ ngơi trên sàn hoặc giường',
+  },
+  bow: {
+    syntax: 'bow(partner)',
+    descriptionVi: 'Cúi đầu chào lễ phép hướng về đối tác hoặc khán giả',
+  },
+  stand: {
+    syntax: 'stand(center)',
+    descriptionVi: 'Chuyển về tư thế đứng thẳng ổn định tại chỗ',
+  },
+  crouch: {
+    syntax: 'crouch(center)',
+    descriptionVi: 'Hạ thấp trọng tâm ngồi xổm quan sát gần mặt đất',
+  },
+  jump: {
+    syntax: 'jump(center)',
+    descriptionVi: 'Bật nhảy tại chỗ lên cao rồi tiếp đất mềm',
+  },
+  // Phase 1 Social & Expressive Verbs (6)
+  wave: {
+    syntax: 'wave(partner)',
+    descriptionVi: 'Vẫy tay chào thân thiện về phía đối tác',
+  },
+  nod: {
+    syntax: 'nod(partner)',
+    descriptionVi: 'Gật đầu xác nhận/đồng ý rõ ràng',
+  },
+  clap: {
+    syntax: 'clap(partner)',
+    descriptionVi: 'Vỗ tay tán thưởng nhiệt tình',
+  },
+  hug: {
+    syntax: 'hug(partner)',
+    descriptionVi: 'Bước lại gần và ôm đối tác thân tình (cần partner=)',
+  },
+  shake_hand: {
+    syntax: 'shake_hand(partner)',
+    descriptionVi: 'Bắt tay giao tiếp hai chiều với đối tác (cần partner=)',
+  },
+  high_five: {
+    syntax: 'high_five(partner)',
+    descriptionVi: 'Đập tay ăn mừng hai chiều với đối tác (cần partner=)',
+  },
+  // Phase 1 Object, Animal & Vehicle IK Verbs (17)
+  pet: {
+    syntax: 'pet(animal_corgi_dog)',
+    descriptionVi: 'Bước tới gần, cúi người vuốt ve thú cưng/động vật',
+  },
+  feed: {
+    syntax: 'feed(animal_corgi_dog)',
+    descriptionVi: 'Đưa thức ăn cho thú cưng/động vật',
+  },
+  ride_on: {
+    syntax: 'ride_on(vehicle_motorbike)',
+    descriptionVi: 'Ngồi dạng chân lên yên ngựa hoặc xe hai bánh, hai tay giữ dây cương/tay lái',
+  },
+  drive: {
+    syntax: 'drive(vehicle_sedan_car)',
+    descriptionVi: 'Ngồi ghế lái điều khiển vô lăng phương tiện bằng hai tay',
+  },
+  dismount: {
+    syntax: 'dismount(center)',
+    descriptionVi: 'Bước xuống khỏi xe hoặc động vật về lại tư thế đứng trên sàn',
+  },
+  push: {
+    syntax: 'push(cart_front)',
+    descriptionVi: 'Dùng hai tay tì lực đẩy vật thể về phía trước',
+  },
+  pull: {
+    syntax: 'pull(cart_front)',
+    descriptionVi: 'Dùng hai tay nắm và kéo vật thể về phía mình',
+  },
+  throw: {
+    syntax: 'throw(tea_cup,partner)',
+    descriptionVi: '[PARTIALLY_SUPPORTED] Ném đạo cụ theo quỹ đạo parabol xác định (không mô phỏng va chạm vật lý cứng)',
+  },
+  catch: {
+    syntax: 'catch(tea_cup)',
+    descriptionVi: '[PARTIALLY_SUPPORTED] Đưa hai tay ra đón bắt đạo cụ đang bay tới',
+  },
+  receive: {
+    syntax: 'receive(letter)',
+    descriptionVi: 'Đưa tay đón nhận đạo cụ từ đối tác',
+  },
+  eat: {
+    syntax: 'eat(rice_bowl_chopsticks)',
+    descriptionVi: 'Đưa thức ăn từ bát/đĩa lên miệng theo nhịp tự nhiên',
+  },
+  play: {
+    syntax: 'play(partner)',
+    descriptionVi: 'Tương tác vui chơi năng động với đạo cụ, thú cưng hoặc đối tác',
+  },
+  write: {
+    syntax: 'write(notebook)',
+    descriptionVi: 'Cúi đầu viết tay trên sổ/giấy với cử động cổ tay tinh tế',
+  },
+  sweep: {
+    syntax: 'sweep(center)',
+    descriptionVi: 'Cầm chổi quét dọn sàn qua lại bằng hai tay',
+  },
+  dig: {
+    syntax: 'dig(center)',
+    descriptionVi: 'Dùng hai tay cầm xẻng/cuốc đào đất theo nhịp',
+  },
+  cut: {
+    syntax: 'cut(center)',
+    descriptionVi: 'Cắt/thái vật liệu đều tay trên mặt bàn',
+  },
+  photograph: {
+    syntax: 'photograph(partner)',
+    descriptionVi: 'Đưa máy ảnh lên ngang mắt căn góc chụp mục tiêu',
   },
 };
 
@@ -873,10 +1089,10 @@ export function buildAgentScriptPromptMarkdown(params: {
   const builtinChars = guide.characters.filter((c) => c.source !== 'custom');
 
   const lines: string[] = [];
-  lines.push(`# SKILL TẠO KỊCH BẢN HOẠT HÌNH 3D (STUDIO 3D RENDER — v2.0)`);
+  lines.push(`# SKILL TẠO KỊCH BẢN HOẠT HÌNH 3D (STUDIO 3D RENDER — v3.0 Engine Phase 1)`);
   lines.push('');
   lines.push(
-    `> **Vai trò của AI**: Bạn là Đạo diễn & Biên kịch hoạt hình 3D. Dựa vào toàn bộ thư viện **${guide.characters.length} nhân vật**, **${guide.scenes.length} bối cảnh 3D**, **${guide.cameras.length} góc quay**, **${guide.objects3d.length} vật thể 3D**, **${guide.props.length} đạo cụ cầm tay**, **${guide.verbs.length} động từ tương tác IK**, **${guide.sfxIds.length} hiệu ứng âm thanh SFX** và **${guide.bgmIds.length} bản nhạc nền BGM** dưới đây, hãy viết file kịch bản \`script.md\` chuẩn 0 lỗi để hệ thống Studio 3D đọc trực tiếp và **render thành video hoạt hình 3D hoàn chỉnh**.`
+    `> **Vai trò của AI**: Bạn là Đạo diễn & Biên kịch hoạt hình 3D. Dựa vào toàn bộ thư viện **${guide.characters.length} nhân vật**, **${guide.scenes.length} bối cảnh 3D**, **${guide.cameras.length} góc quay (+ tham số camera nâng cao)**, **${guide.objects3d.length} vật thể 3D (10 chế độ \`interact=\`)**, **${guide.props.length} đạo cụ cầm tay**, **41 hành động cơ thể (\`action=\`)**, **${guide.verbs.length} động từ tương tác IK (\`act=\`)**, **11 mood & 17 biểu cảm (\`expression=\`)**, **@weather & @lighting động**, **quần chúng (\`extras_action=\`)**, **${guide.sfxIds.length} SFX** và **${guide.bgmIds.length} BGM** dưới đây, hãy viết file kịch bản \`script.md\` chuẩn 0 lỗi để Studio 3D render thành video hoạt hình 3D hoàn chỉnh.`
   );
   lines.push('');
 
@@ -892,9 +1108,15 @@ export function buildAgentScriptPromptMarkdown(params: {
     `- **Trường TÙY CHỌN**: \`bgm: <bgm_id>\` (nhạc nền mặc định toàn tập), \`language: vi\`, \`description: "..."\`, \`tags: [tag1, tag2]\`.`
   );
   lines.push('');
-  lines.push(`### 1.2. Lệnh cấp bối cảnh (\`@scene\`, \`@bgm\`, \`@transition\`, \`@object\`)`);
+  lines.push(`### 1.2. Lệnh cấp bối cảnh (\`@scene\`, \`@weather\`, \`@lighting\`, \`@bgm\`, \`@transition\`, \`@object\`)`);
   lines.push(
-    `- **Chuyển bối cảnh**: \`## @scene <scene_id> time=day|dusk|night\` — chỉ dùng \`scene_id\` trong Mục 3 và khung giờ được phép; tự động xóa danh sách \`@object\`, đưa nhân vật về tư thế đứng (reset ngồi) và giải phóng đạo cụ cầm tay của cảnh trước.`
+    `- **Chuyển bối cảnh**: \`## @scene <scene_id> time=day|dusk|night\` — chỉ dùng \`scene_id\` trong Mục 3; tự động reset \`@object\`, \`@weather\`, \`@lighting\`, tư thế ngồi/quỳ/nằm/cưỡi và đạo cụ cầm tay.`
+  );
+  lines.push(
+    `- **Thời tiết 3D động [SUPPORTED]**: \`@weather <clear|rain|storm|fog|snow|wind|cloudy> intensity=<0..1> wind=<0..1> fog=<0..1> cloud=<0..1> duration=<giây>\` (mưa, sấm chớp bão, tuyết rơi, gió lá, sương mù chạy trực tiếp bằng InstancedMesh 3D).`
+  );
+  lines.push(
+    `- **Ánh sáng 3D động [SUPPORTED]**: \`@lighting <daylight|sunset|sunrise|night|moonlight|warm_indoor|cool_indoor|dramatic|neon|storm_dark> intensity=<0.2..2.5> temp=<2000..10000> color=<#hex> duration=<giây>\` (chuyển màu & nhiệt độ màu Kelvin mượt theo thời lượng).`
   );
   lines.push(
     `- **Nhạc nền theo cảnh**: \`@bgm <bgm_id>\` — đổi nhạc nền ngay từ cảnh đó (chỉ dùng mã BGM ở Mục 8; nếu bỏ qua sẽ kế thừa \`bgm:\` từ frontmatter).`
@@ -909,27 +1131,33 @@ export function buildAgentScriptPromptMarkdown(params: {
     `- **Di chuyển / Xóa vật thể giữa cảnh**: \`@move_object <asset_id> to=(x,z) speed=1.0\` · \`@remove_object <asset_id>\` · \`@clear_objects\` (xóa toàn bộ \`@object\` đang đặt trong cảnh).`
   );
   lines.push(
-    `- **Cú pháp gọn inline trong dòng thoại (\`obj=\`)**: \`obj=<asset_id>@(x,z[,scale[,rot]]):<anim>:<interact>:<actor>\` — nhiều vật thể cách nhau bằng **dấu chấm phẩy \`;\`** (KHÔNG dùng dấu phẩy \`,\` vì đã dùng trong tọa độ \`(x,z)\`). Mặc định khi bỏ qua: \`y=0\`, \`scale=1\`, \`rot=0\`, \`anim=idle\`, \`interact=none\`, \`actor=speaker\`.`
+    `- **Cú pháp gọn inline trong dòng thoại (\`obj=\`)**: \`obj=<asset_id>@(x,z[,scale[,rot]]):<anim>:<interact>:<actor>\` — nhiều vật thể cách nhau bằng **dấu chấm phẩy \`;\`** (KHÔNG dùng dấu phẩy \`,\` vì đã dùng trong tọa độ \`(x,z)\`).`
   );
   lines.push('');
-  lines.push(`### 1.3. Cú pháp dòng thoại, \`visual=\`, \`fx=\`, \`sfx=\`, \`pause=\` & Người dẫn chuyện (Narrator)`);
+  lines.push(`### 1.3. Cú pháp dòng thoại, \`expression=\`, Camera nâng cao, Quần chúng (\`extras_action=\`), \`visual=\`, \`fx=\`, \`sfx=\` & \`pause=\``);
   lines.push(
-    `- Mẫu chuẩn: \`{#L001 mood=<mood> speaker=<char_id|narrator> partner=<char_id> extras=<char3,char4> cam=<camera_intent> visual=<id1+id2|host> action=<action> act=<bước1;bước2> fx=<fx1,fx2> sfx=<sfx1,sfx2> pause=<giây>} Nội dung thoại...\``
+    `- Mẫu chuẩn: \`{#L001 mood=<mood> expression=<expr> speaker=<char_id|narrator> partner=<char_id> extras=<c3,c4> extras_action=<crowd_act> extras_formation=<arc|line|cluster|scatter> cam=<camera_intent> dolly=<in|out|số> pan=<left|right|số> tilt=<up|down|số> cam_target=<id> cam_duration=<giây> cam_shake=<0..1> dutch_angle=<-25..25> framing=<close_up|two_shot|...> visual=<id1+id2|host> action=<action> act=<bước1;bước2> fx=<fx1,fx2> sfx=<sfx1,sfx2> pause=<giây>} Nội dung thoại...\``
   );
   lines.push(
-    `- **Định nghĩa \`visual=host\`**: Dùng \`visual=host\` khi khung hình tập trung vào nhân vật dẫn chuyện/người nói mà **không yêu cầu đạo cụ cầm tay cụ thể** (hệ thống tự dựng khung hình theo nhân vật chính & bối cảnh 3D).`
+    `- **Biểu cảm tách riêng (\`expression=\`) [SUPPORTED]**: 17 biểu cảm (\`neutral\`, \`happy\`, \`laugh\`, \`sad\`, \`angry\`, \`surprised\`, \`scared\`, \`thinking\`, \`smug\`, \`suspicious\`, \`embarrassed\`, \`confused\`, \`suffering\`, \`confident\`, \`proud\`, \`tired\`, \`sleepy\`) cho phép ghi đè nét mặt độc lập với \`mood=\`.`
   );
   lines.push(
-    `- **Quy tắc \`visual=\` nhiều món & đồng bộ với \`act=\`**: \`visual=\` BẮT BUỘC trên mọi dòng; nếu liệt kê nhiều đạo cụ/vật thể, nối bằng **dấu \`+\`** (vd: \`visual=oil_lamp+tea_cup\`, vẫn tương thích ngược với dấu \`,\` nhưng ưu tiên \`+\` để tránh nhầm). **Mọi đạo cụ được nhặt/dùng trong \`act=\`** (vd: \`pick_up(tea_cup)\`, \`read(letter)\`, \`open_door(wooden_door)\`) **BẮT BUỘC phải xuất hiện trong \`visual=\`** (trừ khi đã được cầm từ dòng trước trong cùng cảnh).`
+    `- **Quần chúng nhiều nhân vật (\`extras_action=\` / \`extras_stagger=\` / \`extras_delay=\` / \`extras_formation=\`) [SUPPORTED]**: Hỗ trợ tối đa **12 nhân vật phụ** diễn tự nhiên lệch pha (không đồng bộ máy móc) với 19 hành vi: \`idle\`, \`walk\`, \`run\`, \`clap\`, \`cheer\`, \`raise_hand\`, \`look_at\`, \`react\`, \`panic\`, \`flee\`, \`gather\`, \`chat\`, \`march\`, \`sit\`, \`wave\`, \`bow\`, \`dance\`, \`celebrate\`, \`clean_up\`.`
   );
   lines.push(
-    `- **Đa giá trị \`fx=\` và \`sfx=\`**: Cho phép gắn 1 hoặc nhiều mã cách nhau bởi dấu phẩy \`,\` (vd: \`fx=sparkle,heart\` · \`sfx=wind_night,explosion_distant\`, khuyến nghị tối đa 2 hiệu ứng/dòng).`
+    `- **Định nghĩa \`visual=host\`**: Dùng \`visual=host\` khi khung hình tập trung vào nhân vật dẫn chuyện/người nói mà **không yêu cầu đạo cụ cầm tay cụ thể**.`
   );
   lines.push(
-    `- **Nhịp nghỉ & Người dẫn chuyện (Voice-Over)**: Dùng \`pause=<0.5..4.0>\` để kéo dài khoảng lặng giàu cảm xúc (có thể dùng câu nghỉ không lời \`[im lặng]\`). Dùng \`speaker=narrator\` (hoặc thêm \`voice_over=true\`) khi chỉ cần giọng thuyết minh ngoài khung hình.`
+    `- **Quy tắc \`visual=\` nhiều món & đồng bộ với \`act=\`**: \`visual=\` BẮT BUỘC trên mọi dòng; nối nhiều món bằng **dấu \`+\`** (vd: \`visual=oil_lamp+tea_cup\`). Mọi đạo cụ thao tác trong \`act=\` phải xuất hiện trong \`visual=\` trừ khi đã cầm từ dòng trước.`
   );
   lines.push(
-    `- **Stage Marks toàn cục (hợp lệ ở MỌI bối cảnh)**: \`chair_spot\` (vị trí ghế ngồi chuẩn), \`chair_approach\` (điểm đứng trước ghế để đứng dậy/thoát mép ghế), và \`center\` (tâm sân khấu) được engine tự đồng bộ cho mọi bối cảnh ngoài danh sách mark riêng ở Mục 3.`
+    `- **Đa giá trị \`fx=\` và \`sfx=\`**: Cho phép gắn 1 hoặc nhiều mã cách nhau bởi dấu phẩy \`,\` (khuyến nghị tối đa 2 hiệu ứng/dòng).`
+  );
+  lines.push(
+    `- **Nhịp nghỉ & Người dẫn chuyện (Voice-Over)**: Dùng \`pause=<0.5..4.0>\` và \`speaker=narrator\` (hoặc \`voice_over=true\`).`
+  );
+  lines.push(
+    `- **Stage Marks toàn cục (hợp lệ ở MỌI bối cảnh)**: \`chair_spot\`, \`chair_approach\`, và \`center\`.`
   );
   lines.push(
     `- **Quy tắc duy trì trạng thái xuyên dòng (Persistent State)**: (1) Sau \`sit(...)\`, nhân vật giữ tư thế ngồi cho đến khi gọi \`stand_up(...)\` hoặc đổi \`## @scene\`; **KHÔNG BAO GIỜ** gọi \`stand_up\` khi chưa \`sit\` trong cùng cảnh. (2) Sau \`pick_up(X)\`, đạo cụ \`X\` vẫn nằm trên tay nhân vật qua các dòng kế tiếp tới khi gọi \`put_down(X)\`, \`hand_over(X)\` hoặc đổi \`## @scene\`. (3) Mỗi \`## @scene\` mới sẽ reset vị trí đứng, trạng thái ngồi, đạo cụ đang cầm và toàn bộ \`@object\`.`
@@ -1023,7 +1251,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     lines.push(`| \`${pair.propId}\` | \`${pair.objectId}\` | ${pair.usageRuleVi} |`);
   }
   lines.push('');
-  lines.push(`### 5.2. 6 chế độ tương tác (\`interact=\`) giữa nhân vật và vật thể 3D:`);
+  lines.push(`### 5.2. 10 chế độ tương tác (\`interact=\`) giữa nhân vật và vật thể 3D [SUPPORTED]:`);
   for (const mode of OBJECT_INTERACTION_GUIDE) {
     lines.push(`- \`interact=${mode.id}\` — **${mode.labelVi}**: ${mode.descriptionVi}`);
   }
@@ -1072,7 +1300,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     lines.push(`- \`${v.syntax}\` — ${v.descriptionVi}`);
   }
   lines.push('');
-  lines.push(`### 7.2. Định nghĩa 13 hành động cơ thể (\`action=\`):`);
+  lines.push(`### 7.2. Định nghĩa 41 hành động cơ thể (\`action=\`) [SUPPORTED]:`);
   for (const [actionId, info] of Object.entries(ACTION_DEFINITIONS)) {
     lines.push(`- \`${actionId}\` — ${info.meaningVi} (hợp mood: ${info.moods.map((m) => `\`${m}\``).join(', ')})`);
   }
@@ -1176,19 +1404,22 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push('');
 
   // =========================================================================
-  // SECTION 12: PROPOSED ENGINE EXTENSIONS (NOT YET ACTIVE — DO NOT EMIT)
+  // SECTION 12: ENGINE CAPABILITY STATUS & PHASE 2 PROPOSED EXTENSIONS
   // =========================================================================
-  lines.push(`## 12. HẠNG MỤC ĐỀ XUẤT MỞ RỘNG CHO ENGINE (\`PROPOSED\` — CHƯA HỖ TRỢ TRONG BẢN HIỆN TẠI, AI KHÔNG ĐƯỢC DÙNG)`);
-  lines.push(`> Các cú pháp/mã dưới đây đang nằm trong lộ trình nâng cấp renderer và **CHƯA được bộ parser/renderer 3D hiện tại thực thi**. AI tuyệt đối **KHÔNG** viết vào \`script.md\` cho đến khi engine chính thức phát hành:`);
-  lines.push(`- \`PROPOSED\` Lệnh thời tiết & ánh sáng động: \`@weather rain|fog|snow|clear\`, \`@lighting ...\`, hành vi quần chúng \`extras_act=\`.`);
-  lines.push(`- \`PROPOSED\` Mood mở rộng: \`happy\`, \`scared\`, \`angry\`, \`warm\`, \`mysterious\`, \`surprised\`.`);
-  lines.push(`- \`PROPOSED\` Động từ IK mở rộng: \`eat\`, \`play\`, \`write\`, \`bow\`, \`wave\`, \`nod\`, \`turn_to\`, \`run_to\`, \`kneel\`, \`lie_down\`, \`clap\`, \`hug\`, \`push\`, \`pull\`, \`throw\`, \`ride\`, \`sweep\`, \`dig\`, \`cut\`, \`photograph\`.`);
-  lines.push(`- \`PROPOSED\` Chế độ tương tác \`interact=\` mới: \`ride_on\`, \`drive\`, \`pet\`, \`feed\`.`);
-  lines.push(`- \`PROPOSED\` Tham số camera nâng cao: \`cam_target=\`, \`cam_duration=\`, \`cam_shake\`, \`dolly\`, \`pan\`, \`track\`, \`dutch_angle\`, \`close_up\`, \`two_shot\`.`);
-  lines.push(`- \`PROPOSED\` Bối cảnh 3D mở rộng tương lai: \`kitchen_home\`, \`living_room_modern\`, \`rice_field_farm\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`underwater_reef\`, \`city_street_day\`, \`park_garden\`, \`mountain_pass\`.`);
+  lines.push(`## 12. TRẠNG THÁI TÍNH NĂNG ENGINE (v3.0) & HẠNG MỤC PHASE 2 (\`PROPOSED\`)`);
+  lines.push(`### 12.1. Đã hỗ trợ hoàn chỉnh trong Engine Phase 1 (\`SUPPORTED\`)`);
+  lines.push(`- \`SUPPORTED\` **41 hành động 3D (\`action=\`)**, **44 động từ IK (\`act=\`)** (trừ \`throw\`/\`catch\` là \`PARTIALLY_SUPPORTED\`), **10 chế độ \`interact=\`** (\`none\`, \`hold_in_hand\`, \`sit_on\`, \`walk_and_interact\`, \`look_at\`, \`follow_character\`, \`ride_on\`, \`drive\`, \`pet\`, \`feed\`).`);
+  lines.push(`- \`SUPPORTED\` **11 Mood** & **17 biểu cảm khuôn mặt (\`expression=\`)** điều khiển trực tiếp \`FaceRig3D\` và tốc độ diễn xuất.`);
+  lines.push(`- \`SUPPORTED\` **\`@weather\`** (7 loại thời tiết InstancedMesh 3D + sấm chớp + sương mù) & **\`@lighting\`** (10 preset + Kelvin \`temp=\` + chuyển mượt \`duration=\`).`);
+  lines.push(`- \`SUPPORTED\` **Camera nâng cao**: \`cam_target=\`, \`cam_duration=\`, \`cam_shake=\`, \`dolly=\`, \`pan=\`, \`tilt=\`, \`track=\`, \`dutch_angle=\`, \`close_up\`, \`two_shot\`, \`framing=\` với chống xuyên tường và bố cục riêng 16:9 / 9:16.`);
+  lines.push(`- \`SUPPORTED\` **Quần chúng thông minh**: \`extras_action=\` (19 hành vi), \`extras_formation=\` (\`arc|line|cluster|scatter\`), \`extras_delay=\`, \`extras_stagger=\`, tối đa 12 diễn viên phụ lệch pha tự nhiên.`);
+  lines.push(`### 12.2. Hỗ trợ một phần (\`PARTIALLY_SUPPORTED\`)`);
+  lines.push(`- \`PARTIALLY_SUPPORTED\` \`throw\` / \`catch\`: mô phỏng quỹ đạo ném parabol xác định và tư thế đón tay, chưa có vật lý va chạm thân cứng (rigid-body collision).`);
+  lines.push(`### 12.3. Đề xuất Phase 2 (\`PROPOSED\` — CHƯA CÓ TRONG ENGINE, AI KHÔNG ĐƯỢC DÙNG)`);
+  lines.push(`- \`PROPOSED\` Bối cảnh 3D mở rộng tương lai (chưa dựng hình 3D): \`kitchen_home\`, \`living_room_modern\`, \`rice_field_farm\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`underwater_reef\`, \`city_street_day\`, \`park_garden\`, \`mountain_pass\`.`);
   lines.push('');
   lines.push(
-    `> **Đầu ra yêu cầu cho AI**: Khi người dùng đưa chủ đề/câu chuyện, hãy **chỉ trả về toàn bộ nội dung file \`script.md\` hoàn chỉnh** (bắt đầu bằng \`---\`), chỉ định rõ bối cảnh (\`@scene\`), nhạc nền (\`@bgm\`), vật thể 3D & tương tác (\`@object\`), nhân vật trong khung (\`speaker=\`, \`partner=\`, \`extras=\`), góc quay (\`cam=\`), chuỗi hành động (\`act=\`) và lời thoại tiếng Việt — KHÔNG giải thích thừa để người dùng dán trực tiếp vào Studio và bấm **Sinh Video 3D**.`
+    `> **Đầu ra yêu cầu cho AI**: Khi người dùng đưa chủ đề/câu chuyện, hãy **chỉ trả về toàn bộ nội dung file \`script.md\` hoàn chỉnh** (bắt đầu bằng \`---\`), chỉ định rõ bối cảnh (\`@scene\`), thời tiết/ánh sáng (\`@weather\`, \`@lighting\`), nhạc nền (\`@bgm\`), vật thể 3D & tương tác (\`@object\`), nhân vật trong khung (\`speaker=\`, \`partner=\`, \`extras=\`), góc quay (\`cam=\`), chuỗi hành động (\`act=\`) và lời thoại tiếng Việt — KHÔNG giải thích thừa để người dùng dán trực tiếp vào Studio và bấm **Sinh Video 3D**.`
   );
 
   return lines.join('\n');

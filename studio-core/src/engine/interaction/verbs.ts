@@ -95,10 +95,21 @@ export interface InteractionFrameState {
   doorOpenAngleRad: number;
   /** Smooth [0..1] seated pose blend (0 = standing, 1 = seated with bent hips/knees & grounded feet) */
   sitBlend: number;
+  /** Smooth [0..1] kneeling / lying / crouching / riding posture blends */
+  kneelBlend: number;
+  lieBlend: number;
+  crouchBlend: number;
+  rideBlend: number;
+  /** Active mounted vehicle/animal ID when riding or driving */
+  mountedObjectId: string | null;
+  /** Ballistic world position for a thrown prop in flight (null when not airborne) */
+  thrownPropWorldPos: THREE.Vector3 | null;
+  /** Push/pull world displacement delta applied to target object */
+  pushPullObjectDelta: { objectId: string; dx: number; dz: number } | null;
   isSeated: boolean;
   /** Active chair seat top height in world units when seated/sitting (null when standing) */
   seatHeightWorldY: number | null;
-  /** Smooth [0..1] walk locomotion weight so feet stride naturally during walk_to */
+  /** Smooth [0..1] walk locomotion weight so feet stride naturally during walk_to/run_to */
   walkWeight: number;
   walkPhaseRad: number;
   triggeredFx: Fx2dType[];
@@ -264,6 +275,13 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
   let cupLiquidLevel01 = 1.0;
   let doorOpenAngleRad = 0;
   let sitBlend = 0;
+  let kneelBlend = 0;
+  let lieBlend = 0;
+  let crouchBlend = 0;
+  let rideBlend = 0;
+  let mountedObjectId: string | null = null;
+  let thrownPropWorldPos: THREE.Vector3 | null = null;
+  let pushPullObjectDelta: InteractionFrameState['pushPullObjectDelta'] = null;
   let isSeated = false;
   let seatHeightWorldY: number | null = null;
   let walkWeight = 0;
@@ -297,6 +315,13 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       cupLiquidLevel01,
       doorOpenAngleRad,
       sitBlend,
+      kneelBlend,
+      lieBlend,
+      crouchBlend,
+      rideBlend,
+      mountedObjectId,
+      thrownPropWorldPos,
+      pushPullObjectDelta,
       isSeated,
       seatHeightWorldY,
       walkWeight,
@@ -308,9 +333,11 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
     };
   }
 
-  // Weight step durations intelligently (drinking & walking deserve fuller rhythmic time than a brief look)
+  // Weight step durations intelligently across all 44 verbs
   const verbWeights: Record<InteractionVerb, number> = {
     walk_to: 1.35,
+    run_to: 1.15,
+    turn_to: 0.55,
     look_at: 0.55,
     pick_up: 1.15,
     put_down: 1.1,
@@ -318,11 +345,40 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
     carry: 1.0,
     read: 1.15,
     drink: 1.75,
+    eat: 1.45,
     point_at: 0.9,
     open_door: 1.25,
     sit: 1.15,
     stand_up: 0.95,
+    stand: 0.75,
+    kneel: 1.05,
+    lie_down: 1.25,
+    bow: 1.0,
+    crouch: 0.95,
+    jump: 0.9,
+    wave: 0.95,
+    nod: 0.65,
+    clap: 1.0,
+    hug: 1.25,
+    shake_hand: 1.15,
+    high_five: 0.95,
+    pet: 1.25,
+    feed: 1.35,
+    ride_on: 1.3,
+    drive: 1.3,
+    dismount: 1.05,
+    push: 1.2,
+    pull: 1.2,
+    throw: 1.05,
+    catch: 1.0,
+    receive: 1.0,
     hand_over: 1.1,
+    play: 1.2,
+    write: 1.2,
+    sweep: 1.2,
+    dig: 1.25,
+    cut: 1.15,
+    photograph: 1.05,
   };
   const explicitTimed = ctx.steps.every((s) => s.start_frame !== undefined && s.end_frame !== undefined);
   const totalWeight = ctx.steps.reduce((acc, s) => acc + (verbWeights[s.verb] ?? 1), 0);
@@ -1189,6 +1245,668 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
         }
         break;
       }
+
+      // ======================================================================
+      // PHASE 1 UPGRADE: 31 NEW 3D INTERACTION VERBS
+      // ======================================================================
+
+      case 'run_to': {
+        const mark = ctx.stageMarks[arg0] ?? ctx.propScenePositions[arg0] ?? [0, 0, 0.2];
+        const startPos = { x: actorPos.x, z: actorPos.z };
+        sitBlend = 0;
+        kneelBlend = 0;
+        lieBlend = 0;
+        crouchBlend = 0;
+        isSeated = false;
+        seatHeightWorldY = null;
+        const path = planWalkPath(startPos, { x: mark[0], z: mark[2] }, ctx.obstacles ?? []);
+        const sampled = samplePathAtProgress(path, progress);
+        const totalPathDist = Math.hypot(mark[0] - startPos.x, mark[2] - startPos.z);
+        actorPos.set(sampled.pos.x, 0, sampled.pos.z);
+        if (rawU > 0 && rawU < 1 && totalPathDist > 0.05) {
+          actorYaw = lerpAngle(actorYaw, sampled.yaw, Math.min(1, rawU * 5.2));
+          if (isActive) {
+            walkWeight = smoothstep(0.0, 0.1, rawU) * (1 - smoothstep(0.88, 1.0, rawU));
+            walkPhaseRad = (rawU * Math.max(2.0, totalPathDist / (0.30 * actorScale))) * Math.PI * 2;
+            torsoLeanX = 0.22 * walkWeight;
+            if (rawU > 0.1 && rawU < 0.9) triggeredFx.push('dust_puff');
+          }
+        } else if (rawU >= 1 && totalPathDist > 0.05) {
+          actorYaw = sampled.yaw;
+        }
+        break;
+      }
+
+      case 'turn_to': {
+        const target = ctx.propScenePositions[arg0] ?? ctx.stageMarks[arg0] ?? ctx.partnerPos ?? [0, 0, 2.5];
+        const desiredYaw = Math.atan2(target[0] - actorPos.x, target[2] - actorPos.z);
+        actorYaw = lerpAngle(actorYaw, desiredYaw, smoothstep(0.0, 0.85, rawU));
+        if (isActive) {
+          const turnEnv = Math.sin(rawU * Math.PI);
+          headTurnY = THREE.MathUtils.clamp(wrapAngleDelta(desiredYaw - actorYaw) * 0.45, -0.4, 0.4);
+          walkWeight = turnEnv * 0.28;
+          walkPhaseRad = rawU * Math.PI * 2;
+        }
+        break;
+      }
+
+      case 'kneel': {
+        kneelBlend = smoothstep(0.08, 0.78, rawU);
+        sitBlend = 0;
+        lieBlend = 0;
+        crouchBlend = 0;
+        isSeated = false;
+        if (isActive) {
+          torsoLeanX = 0.12 * kneelBlend;
+          headNodX = 0.14 * kneelBlend;
+          contactDistanceCH = 0.01;
+        }
+        break;
+      }
+
+      case 'lie_down': {
+        const bedMark = ctx.stageMarks[arg0] ?? ctx.propScenePositions[arg0];
+        if (bedMark) {
+          const moveU = smoothstep(0.0, 0.32, rawU);
+          actorPos.set(
+            THREE.MathUtils.lerp(actorPos.x, bedMark[0], moveU),
+            0,
+            THREE.MathUtils.lerp(actorPos.z, bedMark[2], moveU)
+          );
+        }
+        lieBlend = smoothstep(0.28, 0.88, rawU);
+        sitBlend = 0;
+        kneelBlend = 0;
+        crouchBlend = 0;
+        isSeated = false;
+        contactDistanceCH = 0.01;
+        break;
+      }
+
+      case 'crouch': {
+        crouchBlend = smoothstep(0.08, 0.65, rawU);
+        sitBlend = 0;
+        kneelBlend = 0;
+        lieBlend = 0;
+        isSeated = false;
+        if (isActive) {
+          torsoLeanX = 0.28 * crouchBlend;
+          headNodX = -0.18 * crouchBlend;
+        }
+        break;
+      }
+
+      case 'stand': {
+        const recoverU = smoothstep(0.0, 0.75, rawU);
+        sitBlend *= 1 - recoverU;
+        kneelBlend *= 1 - recoverU;
+        lieBlend *= 1 - recoverU;
+        crouchBlend *= 1 - recoverU;
+        rideBlend *= 1 - recoverU;
+        if (recoverU > 0.5) {
+          isSeated = false;
+          seatHeightWorldY = null;
+          mountedObjectId = null;
+        }
+        break;
+      }
+
+      case 'bow': {
+        if (isActive) {
+          const bowEnv = smoothstep(0.08, 0.42, rawU) * (1 - smoothstep(0.70, 0.98, rawU));
+          torsoLeanX = 0.58 * bowEnv;
+          headNodX = 0.22 * bowEnv;
+        }
+        break;
+      }
+
+      case 'jump': {
+        if (isActive) {
+          if (rawU < 0.22) {
+            crouchBlend = smoothstep(0.0, 0.22, rawU) * 0.65;
+          } else if (rawU < 0.72) {
+            crouchBlend = 0;
+            const arc = Math.sin(((rawU - 0.22) / 0.50) * Math.PI);
+            actorPos.y = arc * 0.42 * actorScale;
+            torsoLeanX = -0.10 * arc;
+            if (rawU > 0.24 && rawU < 0.34) triggeredFx.push('dust_puff');
+          } else {
+            actorPos.y = 0;
+            crouchBlend = Math.sin(((rawU - 0.72) / 0.28) * Math.PI) * 0.45;
+          }
+        }
+        break;
+      }
+
+      case 'wave': {
+        if (isActive) {
+          const wag = Math.sin(rawU * Math.PI * 6);
+          const wavePos = new THREE.Vector3(0.24 + wag * 0.14, 0.46, 0.24);
+          const ik = solveTwoBoneArmIK(wavePos, upperLen, lowerLen, 1);
+          rightArmIK = {
+            shoulderX: ik.shoulderPitchX,
+            shoulderY: ik.shoulderYawY,
+            shoulderZ: ik.shoulderRollZ,
+            elbowBend: ik.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: wag * 0.22,
+            handPose: 'open',
+          };
+          headTiltZ = 0.08 + wag * 0.04;
+        }
+        break;
+      }
+
+      case 'nod': {
+        if (isActive) {
+          headNodX = 0.12 + Math.sin(rawU * Math.PI * 4) * 0.20;
+        }
+        break;
+      }
+
+      case 'clap': {
+        if (isActive) {
+          const spread = Math.abs(Math.sin(rawU * Math.PI * 6)) * 0.14;
+          const rTarget = new THREE.Vector3(-0.18 + spread, -0.05, 0.42);
+          const lTarget = new THREE.Vector3(0.18 - spread, -0.05, 0.42);
+          const rIk = solveTwoBoneArmIK(rTarget, upperLen, lowerLen, 1);
+          const lIk = solveTwoBoneArmIK(lTarget, upperLen, lowerLen, -1);
+          rightArmIK = {
+            shoulderX: rIk.shoulderPitchX,
+            shoulderY: rIk.shoulderYawY,
+            shoulderZ: rIk.shoulderRollZ,
+            elbowBend: rIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: 'open',
+          };
+          leftArmIK = {
+            shoulderX: lIk.shoulderPitchX,
+            shoulderY: lIk.shoulderYawY,
+            shoulderZ: lIk.shoulderRollZ,
+            elbowBend: lIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: 'open',
+          };
+          if (spread < 0.025) triggeredFx.push('sparkle');
+        }
+        break;
+      }
+
+      case 'hug': {
+        const partnerTarget = ctx.partnerPos ?? ctx.stageMarks[arg0] ?? ctx.stageMarks.partner;
+        if (partnerTarget && rawU > 0) {
+          const toPartnerYaw = Math.atan2(partnerTarget[0] - actorPos.x, partnerTarget[2] - actorPos.z);
+          actorYaw = lerpAngle(actorYaw, toPartnerYaw, smoothstep(0.0, 0.25, rawU));
+        }
+        if (isActive) {
+          const embrace = smoothstep(0.10, 0.48, rawU) * (1 - smoothstep(0.76, 1.0, rawU));
+          torsoLeanX = 0.14 * embrace;
+          headTiltZ = 0.16 * embrace;
+          const rTarget = new THREE.Vector3(-0.22 * embrace, -0.04, 0.46 + 0.10 * embrace);
+          const lTarget = new THREE.Vector3(0.22 * embrace, -0.04, 0.46 + 0.10 * embrace);
+          const rIk = solveTwoBoneArmIK(rTarget, upperLen, lowerLen, 1);
+          const lIk = solveTwoBoneArmIK(lTarget, upperLen, lowerLen, -1);
+          rightArmIK = {
+            shoulderX: rIk.shoulderPitchX,
+            shoulderY: rIk.shoulderYawY,
+            shoulderZ: rIk.shoulderRollZ,
+            elbowBend: rIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: 'open',
+          };
+          leftArmIK = {
+            shoulderX: lIk.shoulderPitchX,
+            shoulderY: lIk.shoulderYawY,
+            shoulderZ: lIk.shoulderRollZ,
+            elbowBend: lIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: 'open',
+          };
+          partnerState = {
+            holdingPropId: null,
+            rightArmIK: { ...rightArmIK },
+            torsoLeanX: 0.12 * embrace,
+            torsoYawY: 0,
+            headNodX: 0.06 * embrace,
+            headTurnY: 0,
+            gazeYawDeg: 0,
+            gazePitchDeg: 0,
+          };
+          if (rawU > 0.35 && rawU < 0.75) triggeredFx.push('heart');
+          contactDistanceCH = 0.01;
+        }
+        break;
+      }
+
+      case 'shake_hand':
+      case 'high_five': {
+        const isHighFive = step.verb === 'high_five';
+        const partnerTarget = ctx.partnerPos ?? ctx.stageMarks[arg0] ?? ctx.stageMarks.partner;
+        if (partnerTarget && rawU > 0) {
+          const toPartnerYaw = Math.atan2(partnerTarget[0] - actorPos.x, partnerTarget[2] - actorPos.z);
+          actorYaw = lerpAngle(actorYaw, toPartnerYaw, smoothstep(0.0, 0.22, rawU));
+        }
+        if (isActive) {
+          const reach = smoothstep(0.05, 0.40, rawU) * (1 - smoothstep(0.75, 1.0, rawU));
+          const shakeBob = isHighFive ? 0 : Math.sin(rawU * Math.PI * 6) * 0.055 * reach;
+          const target = isHighFive
+            ? new THREE.Vector3(-0.02, 0.42 * reach - 0.12 * (1 - reach), 0.56 * reach + 0.16)
+            : new THREE.Vector3(-0.04, -0.14 + shakeBob, 0.58 * reach + 0.16);
+          const ik = solveTwoBoneArmIK(target, upperLen, lowerLen, 1);
+          rightArmIK = {
+            shoulderX: ik.shoulderPitchX,
+            shoulderY: ik.shoulderYawY,
+            shoulderZ: ik.shoulderRollZ,
+            elbowBend: ik.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: isHighFive ? 'open' : 'grip_small',
+          };
+          torsoLeanX = 0.06 * reach;
+          partnerState = {
+            holdingPropId: null,
+            rightArmIK: { ...rightArmIK },
+            torsoLeanX: 0.06 * reach,
+            torsoYawY: 0,
+            headNodX: 0.06 * reach,
+            headTurnY: 0,
+            gazeYawDeg: 0,
+            gazePitchDeg: 0,
+          };
+          if (isHighFive && rawU >= 0.38 && rawU <= 0.56) {
+            triggeredFx.push('sparkle');
+          }
+          contactDistanceCH = 0.009;
+        }
+        break;
+      }
+
+      case 'pet':
+      case 'feed': {
+        const isFeed = step.verb === 'feed';
+        const targetPos = ctx.propScenePositions[arg0] ?? ctx.stageMarks[arg0] ?? [
+          actorPos.x + Math.sin(actorYaw) * 0.72 * actorScale,
+          0.55 * actorScale,
+          actorPos.z + Math.cos(actorYaw) * 0.72 * actorScale,
+        ];
+        const targetWorld = new THREE.Vector3(targetPos[0], targetPos[1], targetPos[2]);
+        const toTargetYaw = Math.atan2(targetWorld.x - actorPos.x, targetWorld.z - actorPos.z);
+        if (rawU > 0) {
+          actorYaw = lerpAngle(actorYaw, toTargetYaw, smoothstep(0.0, 0.25, rawU));
+        }
+
+        // Height-aware posture: crouch or kneel gently when petting/feeding small animals!
+        const isLowAnimal = targetWorld.y < 0.78 * actorScale;
+        const reachEnv = smoothstep(0.08, 0.35, rawU) * (1 - smoothstep(0.84, 1.0, rawU));
+        if (isLowAnimal) {
+          crouchBlend = 0.55 * reachEnv;
+        }
+
+        if (isActive) {
+          torsoLeanX = (isLowAnimal ? 0.22 : 0.14) * reachEnv;
+          headNodX = (isLowAnimal ? 0.28 : 0.16) * reachEnv;
+          gazePitchDeg = -18 * reachEnv;
+          const stroke = Math.sin(rawU * Math.PI * 5);
+          const localRaw = worldToShoulderLocal(
+            targetWorld,
+            actorPos,
+            actorYaw,
+            actorScale,
+            torsoLeanX,
+            0,
+            sitBlend,
+            1,
+            seatHeightWorldY
+          );
+          const maxR = (upperLen + lowerLen) * 0.90;
+          const clamped = localRaw.length() > maxR ? localRaw.clone().normalize().multiplyScalar(maxR) : localRaw;
+          if (!isFeed) {
+            // Gentle back-and-forth petting stroke along animal head/back
+            clamped.x += stroke * 0.07;
+            clamped.y += Math.abs(stroke) * 0.03;
+          } else {
+            // Offer food gently forward then withdraw slightly
+            clamped.z += Math.sin(rawU * Math.PI) * 0.05;
+          }
+          const ik = solveTwoBoneArmIK(clamped, upperLen, lowerLen, 1);
+          rightArmIK = {
+            shoulderX: ik.shoulderPitchX,
+            shoulderY: ik.shoulderYawY,
+            shoulderZ: ik.shoulderRollZ,
+            elbowBend: ik.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: isFeed ? 'grip_small' : 'open',
+          };
+          if (rawU > 0.35 && rawU < 0.75) triggeredFx.push('heart');
+          contactDistanceCH = 0.01;
+        }
+        break;
+      }
+
+      case 'ride_on':
+      case 'drive': {
+        const isDrive = step.verb === 'drive';
+        const vehicleId: string = arg0 || mountedObjectId || 'vehicle';
+        const vehiclePos = ctx.propScenePositions[vehicleId] ?? ctx.stageMarks[vehicleId];
+        if (vehiclePos) {
+          const mountU = smoothstep(0.0, 0.35, rawU);
+          actorPos.set(
+            THREE.MathUtils.lerp(actorPos.x, vehiclePos[0], mountU),
+            0,
+            THREE.MathUtils.lerp(actorPos.z, vehiclePos[2], mountU)
+          );
+        }
+        mountedObjectId = vehicleId;
+        if (isDrive) {
+          sitBlend = smoothstep(0.08, 0.45, rawU);
+          rideBlend = 0;
+        } else {
+          rideBlend = smoothstep(0.08, 0.50, rawU);
+          sitBlend = 0;
+        }
+        isSeated = true;
+
+        if (isActive) {
+          const steer = Math.sin(rawU * Math.PI * 3) * 0.06;
+          const rGrip = new THREE.Vector3(-0.08 + steer, -0.06, 0.46);
+          const lGrip = new THREE.Vector3(0.08 + steer, -0.06, 0.46);
+          const rIk = solveTwoBoneArmIK(rGrip, upperLen, lowerLen, 1);
+          const lIk = solveTwoBoneArmIK(lGrip, upperLen, lowerLen, -1);
+          rightArmIK = {
+            shoulderX: rIk.shoulderPitchX,
+            shoulderY: rIk.shoulderYawY,
+            shoulderZ: rIk.shoulderRollZ,
+            elbowBend: rIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: 'grip_handle',
+          };
+          leftArmIK = {
+            shoulderX: lIk.shoulderPitchX,
+            shoulderY: lIk.shoulderYawY,
+            shoulderZ: lIk.shoulderRollZ,
+            elbowBend: lIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: 'grip_handle',
+          };
+          torsoLeanX = isDrive ? 0.06 : 0.14;
+          contactDistanceCH = 0.01;
+        }
+        break;
+      }
+
+      case 'dismount': {
+        const dismountU = smoothstep(0.10, 0.78, rawU);
+        rideBlend *= 1 - dismountU;
+        sitBlend *= 1 - dismountU;
+        if (dismountU > 0.55) {
+          mountedObjectId = null;
+          isSeated = false;
+          seatHeightWorldY = null;
+        }
+        const sideStepX = actorPos.x + Math.cos(actorYaw) * 0.36 * actorScale * smoothstep(0.45, 0.95, rawU);
+        const sideStepZ = actorPos.z - Math.sin(actorYaw) * 0.36 * actorScale * smoothstep(0.45, 0.95, rawU);
+        actorPos.set(sideStepX, 0, sideStepZ);
+        if (isActive) {
+          walkWeight = smoothstep(0.45, 0.65, rawU) * (1 - smoothstep(0.88, 1.0, rawU)) * 0.55;
+          walkPhaseRad = rawU * Math.PI * 2;
+        }
+        break;
+      }
+
+      case 'push':
+      case 'pull': {
+        const isPush = step.verb === 'push';
+        const objId = arg0 || 'crate';
+        const dirSign = isPush ? 1 : -1;
+        const travel = smoothstep(0.15, 0.88, rawU) * 0.48 * actorScale * dirSign;
+        const dx = Math.sin(actorYaw) * travel;
+        const dz = Math.cos(actorYaw) * travel;
+        pushPullObjectDelta = { objectId: objId, dx, dz };
+        actorPos.x += dx * 0.45;
+        actorPos.z += dz * 0.45;
+
+        if (isActive) {
+          const effort = Math.sin(rawU * Math.PI * 4) * 0.04;
+          torsoLeanX = isPush ? 0.30 + effort : -0.22 - effort;
+          walkWeight = smoothstep(0.12, 0.25, rawU) * (1 - smoothstep(0.82, 0.96, rawU)) * 0.65;
+          walkPhaseRad = rawU * Math.PI * 3 * dirSign;
+          const handZ = isPush ? 0.56 : 0.46;
+          const rIk = solveTwoBoneArmIK(new THREE.Vector3(-0.04, -0.06, handZ), upperLen, lowerLen, 1);
+          const lIk = solveTwoBoneArmIK(new THREE.Vector3(0.04, -0.06, handZ), upperLen, lowerLen, -1);
+          rightArmIK = {
+            shoulderX: rIk.shoulderPitchX,
+            shoulderY: rIk.shoulderYawY,
+            shoulderZ: rIk.shoulderRollZ,
+            elbowBend: rIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: isPush ? 'open' : 'grip_handle',
+          };
+          leftArmIK = {
+            shoulderX: lIk.shoulderPitchX,
+            shoulderY: lIk.shoulderYawY,
+            shoulderZ: lIk.shoulderRollZ,
+            elbowBend: lIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: isPush ? 'open' : 'grip_handle',
+          };
+          if (rawU > 0.2 && rawU < 0.85) triggeredFx.push('dust_puff');
+          contactDistanceCH = 0.01;
+        }
+        break;
+      }
+
+      case 'throw': {
+        const propId: string = arg0 || holdingPropId || 'letter';
+        const targetKey = step.args[1] ?? '';
+        const targetArr =
+          ctx.stageMarks[targetKey] ??
+          ctx.propScenePositions[targetKey] ??
+          ctx.partnerPos ?? [
+            actorPos.x + Math.sin(actorYaw) * 2.1 * actorScale,
+            0.9 * actorScale,
+            actorPos.z + Math.cos(actorYaw) * 2.1 * actorScale,
+          ];
+        const released = rawU >= 0.46;
+        if (!released) {
+          holdingPropId = propId;
+          scenePropHiddenId = propId;
+        } else {
+          holdingPropId = null;
+          scenePropHiddenId = propId;
+          const flightU = smoothstep(0.46, 0.96, rawU);
+          const launchX = actorPos.x + Math.sin(actorYaw) * 0.42 * actorScale;
+          const launchY = 1.42 * actorScale;
+          const launchZ = actorPos.z + Math.cos(actorYaw) * 0.42 * actorScale;
+          const arcY = Math.sin(flightU * Math.PI) * 0.72 * actorScale;
+          thrownPropWorldPos = new THREE.Vector3(
+            THREE.MathUtils.lerp(launchX, targetArr[0], flightU),
+            THREE.MathUtils.lerp(launchY, targetArr[1], flightU) + arcY,
+            THREE.MathUtils.lerp(launchZ, targetArr[2], flightU)
+          );
+          propWorldPos = thrownPropWorldPos.clone();
+          if (rawU >= 0.94) {
+            placedPropOverride = { propId, position: new THREE.Vector3(targetArr[0], targetArr[1], targetArr[2]) };
+          }
+        }
+        if (isActive) {
+          let wristTarget: THREE.Vector3;
+          if (rawU < 0.34) {
+            const w = smoothstep(0.0, 0.34, rawU);
+            torsoYawY = -0.38 * w;
+            torsoLeanX = -0.08 * w;
+            wristTarget = new THREE.Vector3(0.24 * w, 0.38 * w - 0.10, -0.18 * w + 0.25);
+          } else if (rawU < 0.56) {
+            const f = smoothstep(0.34, 0.56, rawU);
+            torsoYawY = -0.38 + 0.76 * f;
+            torsoLeanX = -0.08 + 0.26 * f;
+            wristTarget = new THREE.Vector3(0.24 * (1 - f), 0.28 - 0.16 * f, 0.07 + 0.58 * f);
+          } else {
+            const s = smoothstep(0.56, 1.0, rawU);
+            torsoYawY = 0.38 * (1 - s);
+            torsoLeanX = 0.18 * (1 - s);
+            wristTarget = new THREE.Vector3(0.06, -0.32, 0.24);
+          }
+          const ik = solveTwoBoneArmIK(wristTarget, upperLen, lowerLen, 1);
+          rightArmIK = {
+            shoulderX: ik.shoulderPitchX,
+            shoulderY: ik.shoulderYawY,
+            shoulderZ: ik.shoulderRollZ,
+            elbowBend: ik.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: released ? 'open' : 'grip_small',
+          };
+          contactDistanceCH = 0.01;
+        }
+        break;
+      }
+
+      case 'catch':
+      case 'receive': {
+        const propId: string = arg0 || 'letter';
+        const caught = rawU >= 0.52;
+        if (caught) {
+          holdingPropId = propId;
+          scenePropHiddenId = propId;
+        }
+        if (isActive) {
+          const reachU = smoothstep(0.05, 0.48, rawU);
+          const absorbU = smoothstep(0.52, 0.92, rawU);
+          const target =
+            rawU < 0.52
+              ? new THREE.Vector3(-0.04, -0.02, 0.28 + 0.32 * reachU)
+              : new THREE.Vector3(-0.06, -0.14, 0.60 - 0.16 * absorbU);
+          const rIk = solveTwoBoneArmIK(target, upperLen, lowerLen, 1);
+          const lIk = solveTwoBoneArmIK(new THREE.Vector3(0.06, target.y, target.z), upperLen, lowerLen, -1);
+          rightArmIK = {
+            shoulderX: rIk.shoulderPitchX,
+            shoulderY: rIk.shoulderYawY,
+            shoulderZ: rIk.shoulderRollZ,
+            elbowBend: rIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: caught ? resolvePropGrip(propId) : 'open',
+          };
+          leftArmIK = {
+            shoulderX: lIk.shoulderPitchX,
+            shoulderY: lIk.shoulderYawY,
+            shoulderZ: lIk.shoulderRollZ,
+            elbowBend: lIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: caught ? 'grip_small' : 'open',
+          };
+          torsoLeanX = 0.08 * reachU * (1 - absorbU);
+          contactDistanceCH = 0.01;
+        }
+        break;
+      }
+
+      case 'eat': {
+        const propId: string = arg0 || holdingPropId || 'bread_loaf';
+        holdingPropId = propId;
+        scenePropHiddenId = propId;
+        if (isActive) {
+          const lift = smoothstep(0.12, 0.42, rawU) * (1 - smoothstep(0.66, 0.90, rawU));
+          const wristTarget = holdRestTarget.clone().lerp(mouthTarget, lift);
+          const ik = solveTwoBoneArmIK(wristTarget, upperLen, lowerLen, 1);
+          rightArmIK = {
+            shoulderX: ik.shoulderPitchX,
+            shoulderY: ik.shoulderYawY,
+            shoulderZ: ik.shoulderRollZ,
+            elbowBend: ik.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: 'grip_small',
+          };
+          headNodX = 0.06 * (1 - lift) - 0.08 * lift;
+          mouthOverride = lift > 0.7 ? 'sip' : null;
+          contactDistanceCH = 0.01;
+        }
+        break;
+      }
+
+      case 'write':
+      case 'cut':
+      case 'sweep':
+      case 'dig':
+      case 'play':
+      case 'photograph': {
+        if (arg0) {
+          holdingPropId = arg0;
+          scenePropHiddenId = arg0;
+        }
+        if (isActive) {
+          const osc = Math.sin(rawU * Math.PI * 6);
+          const verb = step.verb;
+          const rTarget =
+            verb === 'photograph'
+              ? new THREE.Vector3(-0.08, 0.24, 0.42)
+              : verb === 'write' || verb === 'cut'
+                ? new THREE.Vector3(-0.08 + osc * 0.06, -0.18 + (verb === 'cut' ? Math.abs(osc) * 0.08 : 0), 0.44)
+                : verb === 'sweep' || verb === 'dig'
+                  ? new THREE.Vector3(-0.06 + osc * 0.16, -0.26, 0.50)
+                  : new THREE.Vector3(-0.06 + osc * 0.08, -0.10, 0.44);
+          const lTarget =
+            verb === 'photograph'
+              ? new THREE.Vector3(0.08, 0.24, 0.42)
+              : new THREE.Vector3(0.10 + (verb === 'sweep' || verb === 'dig' ? osc * 0.10 : 0), -0.16, 0.42);
+          const rIk = solveTwoBoneArmIK(rTarget, upperLen, lowerLen, 1);
+          const lIk = solveTwoBoneArmIK(lTarget, upperLen, lowerLen, -1);
+          rightArmIK = {
+            shoulderX: rIk.shoulderPitchX,
+            shoulderY: rIk.shoulderYawY,
+            shoulderZ: rIk.shoulderRollZ,
+            elbowBend: rIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: verb === 'write' || verb === 'photograph' ? 'grip_small' : 'grip_handle',
+          };
+          leftArmIK = {
+            shoulderX: lIk.shoulderPitchX,
+            shoulderY: lIk.shoulderYawY,
+            shoulderZ: lIk.shoulderRollZ,
+            elbowBend: lIk.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: verb === 'photograph' ? 'grip_small' : 'grip_handle',
+          };
+          torsoLeanX = verb === 'dig' || verb === 'sweep' ? 0.18 : verb === 'write' || verb === 'cut' ? 0.14 : 0.04;
+          torsoYawY = verb === 'sweep' || verb === 'dig' ? osc * 0.22 : 0;
+          headNodX = verb === 'write' || verb === 'cut' ? 0.22 : 0.08;
+          if (verb === 'photograph' && rawU > 0.45 && rawU < 0.60) {
+            triggeredFx.push('sparkle');
+          }
+          contactDistanceCH = 0.01;
+        }
+        break;
+      }
     }
   }
 
@@ -1216,6 +1934,13 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
     cupLiquidLevel01,
     doorOpenAngleRad,
     sitBlend,
+    kneelBlend,
+    lieBlend,
+    crouchBlend,
+    rideBlend,
+    mountedObjectId,
+    thrownPropWorldPos,
+    pushPullObjectDelta,
     isSeated,
     seatHeightWorldY,
     walkWeight,

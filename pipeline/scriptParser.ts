@@ -1,16 +1,29 @@
 import {
   ActionSchema,
   CameraIntentSchema,
+  CameraParamsSchema,
+  CrowdActionSchema,
+  CrowdDirectiveSchema,
+  ExpressionSchema,
+  LightingDirectiveSchema,
+  LightingPresetSchema,
   MoodSchema,
   ParsedScriptSchema,
   SceneTransitionSchema,
   ScriptObjectInteractionSchema,
+  ShotFramingSchema,
   TimeOfDaySchema,
+  WeatherDirectiveSchema,
+  WeatherTypeSchema,
+  type CameraParams,
+  type CrowdDirective,
+  type LightingDirective,
   type PackManifest,
   type ParsedScript,
   type ScriptFrontmatter,
   type ScriptLine,
   type ScriptSceneObject,
+  type WeatherDirective,
 } from '../studio-core/src/schemas';
 import {
   Fx2dTypeSchema,
@@ -19,12 +32,14 @@ import {
   type InteractionStep,
 } from '../studio-core/src/schemas/v2';
 import { parseActChain } from '../studio-core/src/engine/interaction/verbs';
+import { EngineStateManager } from '../studio-core/src/engine/core/StateManager';
 import { INTERACTIVE_PROP_CATALOG } from '../studio-core/src/packs/storytelling/propCatalog';
 import { TOKENS, type ActionType, type CameraIntent, type MoodType } from '../studio-core/src/tokens/tokens';
+import type { ExpressionId } from '../studio-core/src/tokens/face';
 import type { TimeOfDay } from '../studio-core/src/tokens/style';
 
 export interface ScriptValidationIssue {
-  severity: 'error' | 'warning';
+  severity: 'error' | 'warning' | 'info';
   code: string;
   lineNumber?: number;
   lineId?: string;
@@ -318,7 +333,7 @@ function parseObjectDirective(
           severity: 'error',
           code: 'INVALID_OBJECT_INTERACT',
           lineNumber: lineNo,
-          message: `Chế độ tương tác interact="${v}" không hợp lệ (chỉ nhận none|hold_in_hand|sit_on|walk_and_interact|look_at|follow_character).`,
+          message: `Chế độ tương tác interact="${v}" không hợp lệ (chỉ nhận ${ScriptObjectInteractionSchema.options.join('|')}).`,
         });
       }
     } else if (k === 'actor') {
@@ -529,10 +544,14 @@ export function parseAndValidateScript(
   let currentMood: MoodType = 'neutral';
   let currentTimeOfDay: TimeOfDay | undefined;
   let currentBgm: string | undefined = frontmatterBgm;
+  let currentWeather: WeatherDirective | undefined;
+  let currentLighting: LightingDirective | undefined;
   let pendingTransition: 'cut' | 'fade' | 'wipe' | undefined;
   let currentSceneObjects: ScriptSceneObject[] = [];
 
   // Stateful per-scene continuity tracking (resets on every ## @scene)
+  const stateManager = new EngineStateManager();
+  stateManager.resetForScene(currentScene);
   const seatedActors = new Set<string>();
   const heldPropsByActor = new Map<string, Set<string>>();
   let recentSceneCams: Array<CameraIntent | undefined> = [];
@@ -555,10 +574,13 @@ export function parseAndValidateScript(
     if (sceneMatch?.[1]) {
       currentScene = sceneMatch[1];
       currentTimeOfDay = sceneMatch[2] ? (sceneMatch[2].toLowerCase() as TimeOfDay) : undefined;
+      currentWeather = undefined;
+      currentLighting = undefined;
       currentSceneObjects = [];
       seatedActors.clear();
       heldPropsByActor.clear();
       recentSceneCams = [];
+      stateManager.resetForScene(currentScene);
       if (!envIds.has(currentScene)) {
         issues.push({
           severity: 'error',
@@ -566,6 +588,127 @@ export function parseAndValidateScript(
           lineNumber: lineNo,
           message: `Bối cảnh @scene "${currentScene}" không tồn tại trong pack "${manifest.id}".`,
         });
+      }
+      continue;
+    }
+
+    // Weather directive: @weather rain intensity=0.7 wind=0.4 fog=0.25 cloud=0.6 duration=2
+    const weatherMatch = trimmed.match(/^@weather\s+(.+)$/i);
+    if (weatherMatch?.[1]) {
+      const toks = weatherMatch[1].trim().split(/\s+/).filter(Boolean);
+      const rawType = (toks[0] ?? '').toLowerCase();
+      const typeCheck = WeatherTypeSchema.safeParse(rawType);
+      if (!typeCheck.success) {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_WEATHER',
+          lineNumber: lineNo,
+          message: `Thời tiết @weather "${rawType}" không hợp lệ (chỉ nhận ${WeatherTypeSchema.options.join('|')}).`,
+        });
+        continue;
+      }
+      const wDraft: Record<string, unknown> = { type: typeCheck.data };
+      let weatherParamOk = true;
+      for (const tok of toks.slice(1)) {
+        const eq = tok.indexOf('=');
+        if (eq <= 0) continue;
+        const k = tok.slice(0, eq).toLowerCase();
+        const v = Number(tok.slice(eq + 1));
+        if (!Number.isFinite(v)) {
+          weatherParamOk = false;
+          issues.push({
+            severity: 'error',
+            code: 'INVALID_WEATHER',
+            lineNumber: lineNo,
+            message: `Tham số @weather "${tok}" phải là số hợp lệ.`,
+          });
+          continue;
+        }
+        if (k === 'intensity') wDraft.intensity = v;
+        else if (k === 'wind') wDraft.wind = v;
+        else if (k === 'wind_dir' || k === 'wind_dir_deg') wDraft.wind_dir_deg = v;
+        else if (k === 'rain' || k === 'rain_density') wDraft.rain_density = v;
+        else if (k === 'fog' || k === 'fog_density') {
+          wDraft.fog = v;
+          wDraft.fog_density = v;
+        } else if (k === 'cloud') wDraft.cloud = v;
+        else if (k === 'snow' || k === 'snow_intensity') wDraft.snow_intensity = v;
+        else if (k === 'duration' || k === 'duration_sec') wDraft.duration_sec = v;
+        else if (k === 'hold' || k === 'hold_sec') wDraft.hold_sec = v;
+      }
+      const wParsed = WeatherDirectiveSchema.safeParse(wDraft);
+      if (!wParsed.success) {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_WEATHER',
+          lineNumber: lineNo,
+          message: `Tham số @weather không hợp lệ: ${wParsed.error.issues.map((e) => `${e.path.join('.')}: ${e.message}`).join('; ')}`,
+        });
+      } else if (weatherParamOk) {
+        currentWeather = wParsed.data;
+        stateManager.setWeather(wParsed.data);
+      }
+      continue;
+    }
+
+    // Lighting directive: @lighting sunset intensity=1.3 temp=3200 duration=1.5
+    const lightingMatch = trimmed.match(/^@lighting\s+(.+)$/i);
+    if (lightingMatch?.[1]) {
+      const toks = lightingMatch[1].trim().split(/\s+/).filter(Boolean);
+      const rawPreset = (toks[0] ?? '').toLowerCase();
+      const presetCheck = LightingPresetSchema.safeParse(rawPreset);
+      if (!presetCheck.success) {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_LIGHTING',
+          lineNumber: lineNo,
+          message: `Preset ánh sáng @lighting "${rawPreset}" không hợp lệ (chỉ nhận ${LightingPresetSchema.options.join('|')}).`,
+        });
+        continue;
+      }
+      const lDraft: Record<string, unknown> = { preset: presetCheck.data };
+      let lightingParamOk = true;
+      for (const tok of toks.slice(1)) {
+        const eq = tok.indexOf('=');
+        if (eq <= 0) continue;
+        const k = tok.slice(0, eq).toLowerCase();
+        const rawV = tok.slice(eq + 1).trim();
+        if (k === 'color') {
+          lDraft.color = rawV;
+          continue;
+        }
+        if (k === 'enabled') {
+          lDraft.enabled = rawV !== 'false' && rawV !== '0';
+          continue;
+        }
+        const v = Number(rawV);
+        if (!Number.isFinite(v)) {
+          lightingParamOk = false;
+          issues.push({
+            severity: 'error',
+            code: 'INVALID_LIGHTING',
+            lineNumber: lineNo,
+            message: `Tham số @lighting "${tok}" phải là số hợp lệ.`,
+          });
+          continue;
+        }
+        if (k === 'intensity') lDraft.intensity = v;
+        else if (k === 'temp' || k === 'color_temp_k' || k === 'kelvin') lDraft.color_temp_k = v;
+        else if (k === 'duration' || k === 'duration_sec') lDraft.duration_sec = v;
+        else if (k === 'fill' || k === 'fill_intensity') lDraft.fill_intensity = v;
+        else if (k === 'rim' || k === 'rim_intensity') lDraft.rim_intensity = v;
+      }
+      const lParsed = LightingDirectiveSchema.safeParse(lDraft);
+      if (!lParsed.success) {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_LIGHTING',
+          lineNumber: lineNo,
+          message: `Tham số @lighting không hợp lệ: ${lParsed.error.issues.map((e) => `${e.path.join('.')}: ${e.message}`).join('; ')}`,
+        });
+      } else if (lightingParamOk) {
+        currentLighting = lParsed.data;
+        stateManager.setLighting(lParsed.data);
       }
       continue;
     }
@@ -669,6 +812,7 @@ export function parseAndValidateScript(
         } else {
           currentSceneObjects.push(parsedObj);
         }
+        stateManager.registerSceneObject(parsedObj);
         checkEraCompatibility(currentScene, [parsedObj.asset_id], lineNo, issues);
         if (currentSceneObjects.length > 6) {
           issues.push({
@@ -736,11 +880,28 @@ export function parseAndValidateScript(
           code: 'INVALID_MOOD',
           lineNumber: lineNo,
           lineId: id,
-          message: `Mood "${attrs.mood}" không hợp lệ (chỉ nhận dramatic|intense|sad|witty|neutral).`,
+          message: `Mood "${attrs.mood}" không hợp lệ (chỉ nhận ${MoodSchema.options.join('|')}).`,
         });
       } else {
         mood = parsedMood.data;
         currentMood = mood;
+      }
+    }
+
+    // Optional explicit facial expression override (17 expressions)
+    let expression: ExpressionId | undefined;
+    if (attrs.expression) {
+      const parsedExpr = ExpressionSchema.safeParse(attrs.expression);
+      if (!parsedExpr.success) {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_EXPRESSION',
+          lineNumber: lineNo,
+          lineId: id,
+          message: `Biểu cảm expression="${attrs.expression}" ở câu ${id} không hợp lệ (chỉ nhận ${ExpressionSchema.options.join('|')}).`,
+        });
+      } else {
+        expression = parsedExpr.data;
       }
     }
 
@@ -911,13 +1072,152 @@ export function parseAndValidateScript(
     }
     recentSceneCams.push(cameraIntent);
 
+    // Phase 1 Advanced Camera Parameters (`cam_target`, `cam_duration`, `cam_shake`, `dolly`, `pan`, `tilt`, `track`, `dutch_angle`, `close_up`, `two_shot`, `framing`, `slow`, `dynamic`)
+    let cameraParams: CameraParams | undefined;
+    const hasCamParams =
+      attrs.cam_target !== undefined ||
+      attrs.cam_duration !== undefined ||
+      attrs.cam_shake !== undefined ||
+      attrs.dolly !== undefined ||
+      attrs.pan !== undefined ||
+      attrs.tilt !== undefined ||
+      attrs.track !== undefined ||
+      attrs.dutch_angle !== undefined ||
+      attrs.close_up !== undefined ||
+      attrs.two_shot !== undefined ||
+      attrs.framing !== undefined ||
+      attrs.slow !== undefined ||
+      attrs.dynamic !== undefined;
+
+    if (hasCamParams) {
+      const cpDraft: Record<string, unknown> = {};
+      if (attrs.cam_target !== undefined) cpDraft.cam_target = attrs.cam_target;
+      if (attrs.cam_duration !== undefined) cpDraft.cam_duration = Number(attrs.cam_duration);
+      if (attrs.cam_shake !== undefined) cpDraft.cam_shake = Number(attrs.cam_shake);
+      if (attrs.dolly !== undefined) {
+        const n = Number(attrs.dolly);
+        cpDraft.dolly = Number.isFinite(n) ? n : attrs.dolly.toLowerCase();
+      }
+      if (attrs.pan !== undefined) {
+        const n = Number(attrs.pan);
+        cpDraft.pan = Number.isFinite(n) ? n : attrs.pan.toLowerCase();
+      }
+      if (attrs.tilt !== undefined) {
+        const n = Number(attrs.tilt);
+        cpDraft.tilt = Number.isFinite(n) ? n : attrs.tilt.toLowerCase();
+      }
+      if (attrs.track !== undefined) {
+        cpDraft.track =
+          attrs.track === 'true' ? true : attrs.track === 'false' ? false : attrs.track;
+      }
+      if (attrs.dutch_angle !== undefined) cpDraft.dutch_angle = Number(attrs.dutch_angle);
+      if (attrs.close_up !== undefined) cpDraft.close_up = attrs.close_up === 'true' || attrs.close_up === '1';
+      if (attrs.two_shot !== undefined) cpDraft.two_shot = attrs.two_shot === 'true' || attrs.two_shot === '1';
+      if (attrs.framing !== undefined) {
+        const fCheck = ShotFramingSchema.safeParse(attrs.framing);
+        if (fCheck.success) cpDraft.framing = fCheck.data;
+        else cpDraft.framing = attrs.framing;
+      }
+      if (attrs.slow !== undefined) cpDraft.slow = attrs.slow === 'true' || attrs.slow === '1';
+      if (attrs.dynamic !== undefined) cpDraft.dynamic = attrs.dynamic === 'true' || attrs.dynamic === '1';
+
+      const cpCheck = CameraParamsSchema.safeParse(cpDraft);
+      if (!cpCheck.success) {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_CAMERA_PARAMETER',
+          lineNumber: lineNo,
+          lineId: id,
+          message: `Tham số camera ở câu ${id} không hợp lệ: ${cpCheck.error.issues.map((e) => `${e.path.join('.')}: ${e.message}`).join('; ')}`,
+        });
+      } else {
+        cameraParams = cpCheck.data;
+        const targetRef =
+          cameraParams.cam_target ??
+          (typeof cameraParams.track === 'string' ? cameraParams.track : undefined);
+        if (targetRef) {
+          const knownStageKeywords = new Set([
+            'speaker',
+            'partner',
+            'host',
+            'center',
+            'table_front',
+            'door',
+            'window',
+            'chair_spot',
+          ]);
+          const foundInLine =
+            knownStageKeywords.has(targetRef) ||
+            targetRef === speaker ||
+            targetRef === partner ||
+            extras.includes(targetRef) ||
+            visual.includes(targetRef) ||
+            mergedSceneObjects.some((o) => o.asset_id === targetRef) ||
+            propIds.has(targetRef) ||
+            Boolean(validCharIds?.has(targetRef));
+          if (!foundInLine) {
+            issues.push({
+              severity: 'warning',
+              code: 'CAMERA_TARGET_NOT_FOUND',
+              lineNumber: lineNo,
+              lineId: id,
+              message: `Mục tiêu camera "${targetRef}" ở câu ${id} không tìm thấy trong nhân vật, đạo cụ hoặc vật thể 3D của cảnh.`,
+            });
+          }
+        }
+      }
+    }
+
+    // Phase 1 Crowd Animation Parameters (`extras_act`, `extras_delay`, `extras_stagger`, `extras_intensity`, `extras_formation`, `extras_target`)
+    let crowdDirective: CrowdDirective | undefined;
+    const hasCrowdParams =
+      attrs.extras_act !== undefined ||
+      attrs.extras_delay !== undefined ||
+      attrs.extras_stagger !== undefined ||
+      attrs.extras_intensity !== undefined ||
+      attrs.extras_formation !== undefined ||
+      attrs.extras_target !== undefined;
+
+    if (hasCrowdParams) {
+      const rawCrowdAct = (attrs.extras_act ?? 'idle').toLowerCase();
+      const actCheck = CrowdActionSchema.safeParse(rawCrowdAct);
+      if (!actCheck.success) {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_CROWD_ACTION',
+          lineNumber: lineNo,
+          lineId: id,
+          message: `Hành động đám đông extras_act="${attrs.extras_act}" ở câu ${id} không hợp lệ (chỉ nhận ${CrowdActionSchema.options.join('|')}).`,
+        });
+      } else {
+        const cDraft: Record<string, unknown> = { action: actCheck.data };
+        if (attrs.extras_target !== undefined) cDraft.target = attrs.extras_target;
+        if (attrs.extras_delay !== undefined) cDraft.delay_sec = Number(attrs.extras_delay);
+        if (attrs.extras_stagger !== undefined) cDraft.stagger_sec = Number(attrs.extras_stagger);
+        if (attrs.extras_intensity !== undefined) cDraft.intensity = Number(attrs.extras_intensity);
+        if (attrs.extras_formation !== undefined) cDraft.formation = attrs.extras_formation;
+        const cCheck = CrowdDirectiveSchema.safeParse(cDraft);
+        if (!cCheck.success) {
+          issues.push({
+            severity: 'error',
+            code: 'INVALID_CROWD_ACTION',
+            lineNumber: lineNo,
+            lineId: id,
+            message: `Tham số đám đông ở câu ${id} không hợp lệ: ${cCheck.error.issues.map((e) => `${e.path.join('.')}: ${e.message}`).join('; ')}`,
+          });
+        } else {
+          crowdDirective = cCheck.data;
+        }
+      }
+    }
+
     let action: ActionType | undefined;
     if (attrs.action) {
       const parsedAction = ActionSchema.safeParse(attrs.action);
       if (!parsedAction.success) {
         issues.push({
           severity: 'error',
-          code: 'INVALID_ACTION',
+          code: 'UNKNOWN_ACTION',
           lineNumber: lineNo,
           lineId: id,
           message: `Hành động action="${attrs.action}" không tồn tại trong engine.`,
@@ -927,11 +1227,13 @@ export function parseAndValidateScript(
         const allowed = TOKENS.moodActions[mood] as readonly string[];
         if (!allowed.includes(action)) {
           issues.push({
-            severity: 'error',
+            severity: expression ? 'info' : 'error',
             code: 'MOOD_ACTION_MISMATCH',
             lineNumber: lineNo,
             lineId: id,
-            message: `Hành động "${action}" không nằm trong bộ cho phép của mood="${mood}" (${allowed.join(', ')}).`,
+            message: expression
+              ? `Hành động "${action}" đối lập với mood="${mood}" nhưng đã được cho phép nhờ biểu cảm tường minh expression="${expression}".`
+              : `Hành động "${action}" không nằm trong bộ cho phép của mood="${mood}" (gợi ý: ${allowed.slice(0, 8).join(', ')}... hoặc thêm expression=).`,
           });
         }
       }
@@ -1088,6 +1390,28 @@ export function parseAndValidateScript(
 
     const displayText = rawText.replace(/\[[^\]]+\]/g, '').replace(/\s+/g, ' ').trim();
 
+    // Run EngineStateManager continuity & transition validation for the character line
+    for (const obj of inlineObjects) {
+      stateManager.registerSceneObject(obj);
+    }
+    const stateIssues = stateManager.applyCharacterLine({
+      characterId: speaker,
+      action: action ?? 'idle',
+      mood,
+      expression,
+      propId: visual.find((v) => propIds.has(v)),
+      actSteps,
+    });
+    for (const si of stateIssues) {
+      issues.push({
+        severity: si.severity,
+        code: si.code,
+        lineNumber: lineNo,
+        lineId: id,
+        message: si.message,
+      });
+    }
+
     const lineTransition = pendingTransition;
     pendingTransition = undefined;
 
@@ -1095,17 +1419,22 @@ export function parseAndValidateScript(
       id,
       scene: currentScene,
       mood,
+      expression,
       speaker,
       visual: visual.length > 0 ? visual : ['host'],
       camera_intent: cameraIntent,
+      camera_params: cameraParams,
       action,
       act: actSteps,
       fx: fxList,
       look_at: attrs.look_at,
       partner,
       extras,
+      crowd: crowdDirective,
       scene_objects: mergedSceneObjects,
       time_of_day: lineTimeOfDay,
+      weather: currentWeather ? { ...currentWeather } : undefined,
+      lighting: currentLighting ? { ...currentLighting } : undefined,
       bgm: currentBgm,
       transition: lineTransition,
       pause_sec: pauseSec,

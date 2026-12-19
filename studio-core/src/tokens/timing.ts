@@ -1,5 +1,5 @@
 /**
- * TIMING & ACTING TOKENS (Section 2A.2, 2A.4, 5.5)
+ * TIMING & ACTING TOKENS (Section 2A.2, 2A.4, 5.5 + Phase 1 Engine Upgrade)
  * Controls stepped "on twos" animation, fast_action "on ones" windows,
  * follow-through stagger, squash & stretch, and moving holds.
  */
@@ -41,6 +41,7 @@ export const TIMING = {
     maxEyePitchDeg: 16,
   },
   verbProfiles: {
+    // Legacy 13 verbs
     walk_to: { anticipationFrames: 2, overshootRatio: 0.04, settleFrames: 4, easing: 'easeInOutCubic' },
     look_at: { anticipationFrames: 2, overshootRatio: 0.08, settleFrames: 4, easing: 'easeOutBack' },
     pick_up: { anticipationFrames: 4, overshootRatio: 0.10, settleFrames: 4, easing: 'easeOutBack' },
@@ -54,5 +55,37 @@ export const TIMING = {
     hand_over: { anticipationFrames: 3, overshootRatio: 0.06, settleFrames: 4, easing: 'easeInOutCubic' },
     read: { anticipationFrames: 2, overshootRatio: 0.03, settleFrames: 4, easing: 'easeInOutCubic' },
     drink: { anticipationFrames: 3, overshootRatio: 0.05, settleFrames: 4, easing: 'easeInOutCubic' },
+    // Phase 1: 31 new verbs
+    run_to: { anticipationFrames: 2, overshootRatio: 0.06, settleFrames: 4, easing: 'easeInOutCubic', fastAction: true },
+    turn_to: { anticipationFrames: 2, overshootRatio: 0.05, settleFrames: 3, easing: 'easeOutQuart' },
+    kneel: { anticipationFrames: 4, overshootRatio: 0.04, settleFrames: 5, easing: 'easeOutQuart' },
+    lie_down: { anticipationFrames: 5, overshootRatio: 0.03, settleFrames: 6, easing: 'easeOutQuart' },
+    bow: { anticipationFrames: 3, overshootRatio: 0.05, settleFrames: 5, easing: 'easeInOutCubic' },
+    stand: { anticipationFrames: 2, overshootRatio: 0.03, settleFrames: 4, easing: 'easeInOutCubic' },
+    crouch: { anticipationFrames: 3, overshootRatio: 0.06, settleFrames: 4, easing: 'easeOutQuart' },
+    jump: { anticipationFrames: 4, overshootRatio: 0.14, settleFrames: 5, easing: 'easeOutBack', fastAction: true },
+    wave: { anticipationFrames: 2, overshootRatio: 0.10, settleFrames: 4, easing: 'easeOutBack' },
+    nod: { anticipationFrames: 1, overshootRatio: 0.06, settleFrames: 3, easing: 'easeInOutCubic' },
+    clap: { anticipationFrames: 2, overshootRatio: 0.08, settleFrames: 4, easing: 'easeInOutCubic' },
+    hug: { anticipationFrames: 4, overshootRatio: 0.05, settleFrames: 6, easing: 'easeInOutCubic' },
+    shake_hand: { anticipationFrames: 3, overshootRatio: 0.06, settleFrames: 4, easing: 'easeInOutCubic' },
+    high_five: { anticipationFrames: 3, overshootRatio: 0.15, settleFrames: 4, easing: 'easeOutBack', fastAction: true },
+    pet: { anticipationFrames: 3, overshootRatio: 0.04, settleFrames: 4, easing: 'easeInOutCubic' },
+    feed: { anticipationFrames: 3, overshootRatio: 0.05, settleFrames: 4, easing: 'easeInOutCubic' },
+    ride_on: { anticipationFrames: 4, overshootRatio: 0.07, settleFrames: 5, easing: 'easeOutQuart' },
+    drive: { anticipationFrames: 2, overshootRatio: 0.04, settleFrames: 4, easing: 'easeInOutCubic' },
+    dismount: { anticipationFrames: 4, overshootRatio: 0.06, settleFrames: 5, easing: 'easeOutQuart' },
+    push: { anticipationFrames: 4, overshootRatio: 0.05, settleFrames: 5, easing: 'easeInOutCubic' },
+    pull: { anticipationFrames: 4, overshootRatio: 0.06, settleFrames: 5, easing: 'easeInOutCubic' },
+    throw: { anticipationFrames: 4, overshootRatio: 0.16, settleFrames: 5, easing: 'easeOutBack', fastAction: true },
+    catch: { anticipationFrames: 3, overshootRatio: 0.10, settleFrames: 4, easing: 'easeOutQuart', fastAction: true },
+    receive: { anticipationFrames: 3, overshootRatio: 0.06, settleFrames: 4, easing: 'easeInOutCubic' },
+    eat: { anticipationFrames: 3, overshootRatio: 0.05, settleFrames: 4, easing: 'easeInOutCubic' },
+    play: { anticipationFrames: 2, overshootRatio: 0.06, settleFrames: 4, easing: 'easeInOutCubic' },
+    write: { anticipationFrames: 2, overshootRatio: 0.03, settleFrames: 4, easing: 'easeInOutCubic' },
+    sweep: { anticipationFrames: 2, overshootRatio: 0.05, settleFrames: 4, easing: 'easeInOutCubic' },
+    dig: { anticipationFrames: 4, overshootRatio: 0.08, settleFrames: 5, easing: 'easeInOutCubic' },
+    cut: { anticipationFrames: 2, overshootRatio: 0.06, settleFrames: 3, easing: 'easeInOutCubic' },
+    photograph: { anticipationFrames: 3, overshootRatio: 0.04, settleFrames: 4, easing: 'easeOutQuart' },
   } as const satisfies Record<string, VerbActingProfile>,
 } as const;

@@ -767,6 +767,11 @@ export class Actor3DRig {
         headTurnY?: number;
         headTiltZ?: number;
         sitBlend?: number;
+        kneelBlend?: number;
+        lieBlend?: number;
+        crouchBlend?: number;
+        rideBlend?: number;
+        pelvisPitchX?: number;
         /** Optional chair seat top height in actor native units (worldSeatHeightM / actorWorldScale) so pelvis rests cleanly ON the seat without sinking */
         seatHeightNative?: number | null;
         walkWeight?: number;
@@ -810,6 +815,10 @@ export class Actor3DRig {
 
     const inter = actingOpts?.interactionLayer;
     const sitBlend = THREE.MathUtils.clamp(inter?.sitBlend ?? 0, 0, 1);
+    const kneelBlend = THREE.MathUtils.clamp(inter?.kneelBlend ?? 0, 0, 1);
+    const lieBlend = THREE.MathUtils.clamp(inter?.lieBlend ?? 0, 0, 1);
+    const crouchBlend = THREE.MathUtils.clamp(inter?.crouchBlend ?? 0, 0, 1);
+    const rideBlend = THREE.MathUtils.clamp(inter?.rideBlend ?? 0, 0, 1);
     const walkWeight = THREE.MathUtils.clamp(inter?.walkWeight ?? 0, 0, 1);
     const walkPhase = inter?.walkPhaseRad ?? 0;
 
@@ -828,10 +837,30 @@ export class Actor3DRig {
           )
         : defaultSeatedPelvisY;
     const walkBounce = walkWeight * (Math.abs(Math.cos(walkPhase)) * 0.032 - 0.01);
-    const effectivePelvisY =
+    let effectivePelvisY =
       THREE.MathUtils.lerp(pose.pelvisY, targetSeatedPelvisY, sitBlend) + walkBounce * (1 - sitBlend);
+
+    // Apply additional Phase 1 posture height offsets cleanly
+    if (kneelBlend > 0) {
+      const kneelY = TOKENS.limb.footHeight + legLen * 0.48;
+      effectivePelvisY = THREE.MathUtils.lerp(effectivePelvisY, kneelY, kneelBlend);
+    }
+    if (crouchBlend > 0) {
+      const crouchY = Math.max(TOKENS.limb.footHeight + legLen * 0.56, effectivePelvisY - 0.24);
+      effectivePelvisY = THREE.MathUtils.lerp(effectivePelvisY, crouchY, crouchBlend);
+    }
+    if (lieBlend > 0) {
+      const lieY = TOKENS.limb.footHeight + 0.14;
+      effectivePelvisY = THREE.MathUtils.lerp(effectivePelvisY, lieY, lieBlend);
+    }
+    if (rideBlend > 0) {
+      const rideY = TOKENS.limb.footHeight + legLen * 0.62;
+      effectivePelvisY = THREE.MathUtils.lerp(effectivePelvisY, rideY, rideBlend);
+    }
+
     // Shift hips gently back over seat center when sitting so knees clear front chair edge cleanly
-    const seatedBackZ = -sitBlend * 0.065;
+    const seatedBackZ = (pose.pelvisOffsetZ ?? 0) - sitBlend * 0.065;
+    const effectivePelvisPitchX = (pose.pelvisPitchX ?? 0) + (inter?.pelvisPitchX ?? 0) - lieBlend * Math.PI * 0.48;
 
     this.squashRoot.scale.set(
       this.spec.height_ch * squashScale.x,
@@ -839,13 +868,15 @@ export class Actor3DRig {
       this.spec.height_ch * squashScale.z
     );
 
+    const postureLock = Math.max(sitBlend, kneelBlend, lieBlend, rideBlend);
     this.pelvisGroup.position.set(
-      holdOffsetX * (1 - sitBlend * 0.7),
+      holdOffsetX * (1 - postureLock * 0.75),
       effectivePelvisY,
       seatedBackZ
     );
+    this.pelvisGroup.rotation.set(effectivePelvisPitchX, 0, 0);
 
-    const torsoLeanExtra = inter?.torsoLeanX ?? 0;
+    const torsoLeanExtra = (inter?.torsoLeanX ?? 0) + crouchBlend * 0.30 + kneelBlend * 0.10;
     const torsoYawExtra = inter?.torsoYawY ?? 0;
     this.torsoGroup.rotation.set(
       pose.bodyTiltX + bodySpec.lean + pitchExtra * 0.45 + torsoLeanExtra + walkWeight * 0.06,
@@ -853,7 +884,7 @@ export class Actor3DRig {
       pose.bodyTiltZ
     );
 
-    const headNodExtra = inter?.headNodX ?? 0;
+    const headNodExtra = (inter?.headNodX ?? 0) - crouchBlend * 0.18 + lieBlend * 0.10;
     const headTurnExtra = inter?.headTurnY ?? 0;
     const headTiltExtra = inter?.headTiltZ ?? 0;
     this.headGroup.rotation.set(
@@ -870,7 +901,7 @@ export class Actor3DRig {
       this.setLeftHandPose(l.handPose ?? 'relaxed');
     } else {
       this.leftHandGroup.rotation.set(0, 0, 0);
-      this.setLeftHandPose('relaxed');
+      this.setLeftHandPose(pose.leftHandPose ?? 'relaxed');
       const walkArmL = walkWeight * -Math.sin(walkPhase) * 0.46;
       this.leftShoulderGroup.rotation.set(
         THREE.MathUtils.lerp(pose.leftShoulderRotX, walkArmL, walkWeight),
@@ -892,6 +923,9 @@ export class Actor3DRig {
       this.setHandPose(r.handPose);
     } else {
       this.rightHandGroup.rotation.set(0, 0, 0);
+      if (!this.currentHoldingPropId) {
+        this.setHandPose(pose.rightHandPose ?? 'relaxed');
+      }
       const holdAdjustX = this.currentHoldingPropId ? -0.22 : 0;
       const holdAdjustZ = this.currentHoldingPropId ? -0.18 : 0;
       const walkArmR = this.currentHoldingPropId ? -0.78 : Math.sin(walkPhase) * 0.46;
@@ -920,22 +954,63 @@ export class Actor3DRig {
       }
     }
 
-    // Lower body: blend cleanly between action pose, walk_to locomotion, and seated posture
+    // Lower body: blend cleanly between action pose, walk_to locomotion, seated, kneeling, crouching, lying, and riding postures
     const stride = Math.sin(walkPhase);
     const liftL = Math.max(0, Math.cos(walkPhase));
     const liftR = Math.max(0, -Math.cos(walkPhase));
 
-    const standHipL = THREE.MathUtils.lerp(pose.leftHipRotX, stride * 0.46, walkWeight);
-    const standHipR = THREE.MathUtils.lerp(pose.rightHipRotX, -stride * 0.46, walkWeight);
-    const standKneeL = THREE.MathUtils.lerp(pose.leftKneeBend, 0.08 + liftL * 0.42, walkWeight);
-    const standKneeR = THREE.MathUtils.lerp(pose.rightKneeBend, 0.08 + liftR * 0.42, walkWeight);
+    let hipL = THREE.MathUtils.lerp(pose.leftHipRotX, stride * 0.46, walkWeight);
+    let hipR = THREE.MathUtils.lerp(pose.rightHipRotX, -stride * 0.46, walkWeight);
+    let kneeL = THREE.MathUtils.lerp(pose.leftKneeBend, 0.08 + liftL * 0.42, walkWeight);
+    let kneeR = THREE.MathUtils.lerp(pose.rightKneeBend, 0.08 + liftR * 0.42, walkWeight);
+    let hipSpreadL = pose.leftHipRotZ ?? 0;
+    let hipSpreadR = pose.rightHipRotZ ?? 0;
 
-    // Seated angles: thighs rest flat horizontally (-1.48 rad), knees bend vertically (+1.48 rad) cleanly over chair edge
-    this.leftHipGroup.rotation.set(THREE.MathUtils.lerp(standHipL, -1.48, sitBlend), 0, 0);
-    this.leftKneeGroup.rotation.set(THREE.MathUtils.lerp(standKneeL, 1.48, sitBlend), 0, 0);
+    // Seated angles: thighs rest flat horizontally (-1.48 rad), knees bend vertically (+1.48 rad)
+    hipL = THREE.MathUtils.lerp(hipL, -1.48, sitBlend);
+    kneeL = THREE.MathUtils.lerp(kneeL, 1.48, sitBlend);
+    hipR = THREE.MathUtils.lerp(hipR, -1.48, sitBlend);
+    kneeR = THREE.MathUtils.lerp(kneeR, 1.48, sitBlend);
 
-    this.rightHipGroup.rotation.set(THREE.MathUtils.lerp(standHipR, -1.48, sitBlend), 0, 0);
-    this.rightKneeGroup.rotation.set(THREE.MathUtils.lerp(standKneeR, 1.48, sitBlend), 0, 0);
+    // Kneel blend
+    if (kneelBlend > 0) {
+      hipL = THREE.MathUtils.lerp(hipL, -0.95, kneelBlend);
+      kneeL = THREE.MathUtils.lerp(kneeL, 1.62, kneelBlend);
+      hipR = THREE.MathUtils.lerp(hipR, 0.06, kneelBlend);
+      kneeR = THREE.MathUtils.lerp(kneeR, 1.56, kneelBlend);
+    }
+
+    // Crouch blend
+    if (crouchBlend > 0) {
+      hipL = THREE.MathUtils.lerp(hipL, -0.92, crouchBlend);
+      kneeL = THREE.MathUtils.lerp(kneeL, 1.38, crouchBlend);
+      hipR = THREE.MathUtils.lerp(hipR, -0.92, crouchBlend);
+      kneeR = THREE.MathUtils.lerp(kneeR, 1.38, crouchBlend);
+    }
+
+    // Lie down blend (straightened legs)
+    if (lieBlend > 0) {
+      hipL = THREE.MathUtils.lerp(hipL, 0.05, lieBlend);
+      kneeL = THREE.MathUtils.lerp(kneeL, 0.10, lieBlend);
+      hipR = THREE.MathUtils.lerp(hipR, 0.03, lieBlend);
+      kneeR = THREE.MathUtils.lerp(kneeR, 0.08, lieBlend);
+    }
+
+    // Ride astride blend (saddle/bike legs spread outward cleanly)
+    if (rideBlend > 0) {
+      hipL = THREE.MathUtils.lerp(hipL, -1.18, rideBlend);
+      kneeL = THREE.MathUtils.lerp(kneeL, 1.24, rideBlend);
+      hipR = THREE.MathUtils.lerp(hipR, -1.18, rideBlend);
+      kneeR = THREE.MathUtils.lerp(kneeR, 1.24, rideBlend);
+      hipSpreadL = THREE.MathUtils.lerp(hipSpreadL, -0.32, rideBlend);
+      hipSpreadR = THREE.MathUtils.lerp(hipSpreadR, 0.32, rideBlend);
+    }
+
+    this.leftHipGroup.rotation.set(hipL, 0, hipSpreadL);
+    this.leftKneeGroup.rotation.set(kneeL, 0, 0);
+
+    this.rightHipGroup.rotation.set(hipR, 0, hipSpreadR);
+    this.rightKneeGroup.rotation.set(kneeR, 0, 0);
 
     const jumpFactor = Math.max(0.55, 1 - Math.min(pose.leftFootY, pose.rightFootY) * 0.9);
     this.blobShadow.scale.set(jumpFactor, 1, jumpFactor * 1.38);
