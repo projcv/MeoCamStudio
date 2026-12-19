@@ -9,7 +9,7 @@ target_duration_sec: 80
 highlights:
   - { id: h1, from: L001, to: L007, title: "Lý Trưởng hoảng hốt vì bức mật thư đỏ" }
   - { id: h2, from: L008, to: L014, title: "Sự thật bất ngờ sau cánh cửa gỗ" }
----
+--- 
 
 ## @scene village_yard time=dusk
 {#L001 mood=intense speaker=host_meocam partner=ly_truong cam=establishing_wide visual=letter action=point act=look_at(ly_truong);point_at(letter) fx=exclaim sfx=cricket_evening} Lý Trưởng đang giấu bức mật thư gì nửa đêm thế này?
