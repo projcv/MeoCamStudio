@@ -14,16 +14,20 @@ export class WorkshopStage3D {
   public readonly group = new THREE.Group();
   public readonly lightsGroup = new THREE.Group();
   public readonly scaleGuidesGroup = new THREE.Group();
+  public readonly actionStoolGroup = new THREE.Group();
 
   private readonly backdropMaterial: THREE.MeshBasicMaterial;
   private readonly floorMaterial: THREE.MeshToonMaterial;
   private readonly rimRingMaterial: THREE.MeshBasicMaterial;
+  private readonly stoolSeatMesh: THREE.Mesh;
+  private readonly stoolLegsGroup: THREE.Group;
   private backdropHex: string = WORKSHOP.stage.backdrop;
 
   constructor() {
     this.group.name = 'workshop_studio_stage';
     this.lightsGroup.name = 'workshop_studio_lights';
     this.scaleGuidesGroup.name = 'workshop_scale_guides';
+    this.actionStoolGroup.name = 'workshop_action_stool';
 
     const floorRadius = chToWorld(WORKSHOP.stage.floorRadiusCH);
 
@@ -68,6 +72,38 @@ export class WorkshopStage3D {
     ring.position.y = 0.003;
     ring.name = 'studio_turntable_ring';
     this.group.add(ring);
+
+    // 2b. Hidden-by-default wooden studio stool for `sit_drink` (height adapts to seated pelvisY!)
+    const stoolWoodMat = createStyleToonMaterial({ color: '#7a5234', layer: 'mid' });
+    const stoolLegMat = createStyleToonMaterial({ color: '#5b3c25', layer: 'mid' });
+    this.stoolSeatMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.30, 0.055, 20),
+      stoolWoodMat
+    );
+    this.stoolSeatMesh.castShadow = true;
+    this.stoolSeatMesh.receiveShadow = true;
+    this.actionStoolGroup.add(this.stoolSeatMesh);
+
+    this.stoolLegsGroup = new THREE.Group();
+    const legOffsets: [number, number][] = [
+      [-0.19, -0.19],
+      [0.19, -0.19],
+      [-0.19, 0.19],
+      [0.19, 0.19],
+    ];
+    for (const [lx, lz] of legOffsets) {
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.020, 1.0, 8), stoolLegMat);
+      leg.position.set(lx, 0.5, lz);
+      leg.castShadow = true;
+      this.stoolLegsGroup.add(leg);
+    }
+    const brace = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.014, 6, 16), stoolLegMat);
+    brace.rotation.x = Math.PI / 2;
+    brace.position.y = 0.36;
+    this.stoolLegsGroup.add(brace);
+    this.actionStoolGroup.add(this.stoolLegsGroup);
+    this.actionStoolGroup.visible = false;
+    this.group.add(this.actionStoolGroup);
 
     // 3. Dedicated 3-Point Studio Character Light Rig (neutral white key within 25° yaw, cool fill, crisp rim)
     const keyLight = new THREE.DirectionalLight('#fff8ec', 2.05);
@@ -147,6 +183,25 @@ export class WorkshopStage3D {
     this.scaleGuidesGroup.add(deskRef);
   }
 
+  public setActionStool(
+    visible: boolean,
+    seatTopY = 0.36,
+    seatOffsetZ = -0.10,
+    yawRad = 0
+  ): void {
+    this.actionStoolGroup.visible = visible;
+    if (!visible) return;
+    const clampedTopY = Math.max(0.10, seatTopY);
+    const slabH = 0.055;
+    const legH = Math.max(0.045, clampedTopY - slabH);
+    this.stoolSeatMesh.position.set(0, clampedTopY - slabH * 0.5, 0);
+    this.stoolLegsGroup.scale.set(1, legH, 1);
+    const sinY = Math.sin(yawRad);
+    const cosY = Math.cos(yawRad);
+    this.actionStoolGroup.position.set(sinY * seatOffsetZ, 0, cosY * seatOffsetZ);
+    this.actionStoolGroup.rotation.set(0, yawRad, 0);
+  }
+
   public setBackdropColor(hex: string): void {
     if (hex === this.backdropHex) return;
     this.backdropHex = hex;
@@ -168,5 +223,8 @@ export class WorkshopStage3D {
   public setVisible(visible: boolean): void {
     this.group.visible = visible;
     this.lightsGroup.visible = visible;
+    if (!visible) {
+      this.actionStoolGroup.visible = false;
+    }
   }
 }

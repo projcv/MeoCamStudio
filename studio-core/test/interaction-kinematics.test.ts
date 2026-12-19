@@ -498,9 +498,9 @@ describe('3D Kinematics, Arm IK & Strict Prop/Scene Interaction Logic', () => {
     }
   });
 
-  it('all 25 multi-theme interactive props across 6 themes build as composite 3D groups with valid bounds, drinkware liquid, and two-hand reading support', () => {
+  it('all 36 multi-theme interactive props across 6 themes build as composite 3D groups with valid bounds, drinkware liquid, and two-hand reading support', () => {
     expect(PROP_THEMES.length).toBe(6);
-    expect(INTERACTIVE_PROP_CATALOG.length).toBe(25);
+    expect(INTERACTIVE_PROP_CATALOG.length).toBe(36);
 
     const actor = new Actor3DRig({
       characterId: 'host_meocam',
@@ -566,5 +566,205 @@ describe('3D Kinematics, Arm IK & Strict Prop/Scene Interaction Logic', () => {
         expect(Math.abs(box.min.y)).toBeLessThan(0.05);
       }
     }
+  });
+
+  it('Character Workshop teacup stays strictly outside head ellipsoid & torso across all 10 bodyTypes and extreme heightScales (0.60, 1.0, 1.25)', () => {
+    const scales = [0.6, 1.0, 1.25] as const;
+    const cupBox = new THREE.Box3();
+    const cupCenter = new THREE.Vector3();
+    const headCenter = new THREE.Vector3();
+    const cupUp = new THREE.Vector3();
+    const cupQuat = new THREE.Quaternion();
+
+    for (const bodyType of BODY_TYPE_IDS) {
+      for (const heightScale of scales) {
+        const built = buildCharacter({
+          ...HOST_DEFAULT_SPEC,
+          id: `test_clear_${bodyType}_${heightScale}`,
+          bodyType,
+          heightScale,
+        });
+        const cupBody = built.animParts.actionCupGroup?.getObjectByName('action_prop_cup_body');
+        expect(cupBody).toBeDefined();
+
+        const { headRadiusX, headRadiusY, headRadiusZ } = built.resolved.derived;
+
+        for (const drinkMode of ['drink_cup', 'sit_drink'] as const) {
+          for (const f of [5, 35, 72, 102, 130]) {
+            built.applyAction(f, drinkMode, 0.25);
+            built.root.updateMatrixWorld(true);
+
+            cupBox.setFromObject(cupBody!);
+            cupBox.getCenter(cupCenter);
+            built.animParts.headPivot.getWorldPosition(headCenter);
+
+            // Cup center MUST be strictly outside the head ellipsoid (never swallowed inside skull!)
+            const dx = (cupCenter.x - headCenter.x) / headRadiusX;
+            const dy = (cupCenter.y - headCenter.y) / headRadiusY;
+            const dz = (cupCenter.z - headCenter.z) / headRadiusZ;
+            const normHeadDist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            expect(normHeadDist).toBeGreaterThan(1.02);
+
+            const hipWorld = new THREE.Vector3();
+            built.animParts.hipPivot.getWorldPosition(hipWorld);
+            // Cup must always project cleanly in front (+Z) of the character's torso/hips
+            expect(cupCenter.z - hipWorld.z).toBeGreaterThan(0.32);
+
+            // Cup stays strictly upright during lift (f=35) and lower (f=130)
+            built.animParts.handGroupR.getWorldQuaternion(cupQuat);
+            cupUp.set(0, 1, 0).applyQuaternion(cupQuat);
+            if (f === 35 || f === 130) {
+              expect(cupUp.y).toBeGreaterThan(0.985);
+            }
+          }
+        }
+
+        built.dispose();
+      }
+    }
+  });
+
+  it('full scene interaction loop: walk_to -> sit -> pick_up -> drink -> put_down -> stand_up -> walk_to aligns chair height/yaw and never glides seated', () => {
+    const meterScale = 1.7 / 2.9875;
+    const seatHeightM = 0.40;
+    const chairYaw = 0;
+
+    const actor = new Actor3DRig({
+      characterId: 'host_meocam',
+      outfitId: 'host_meocam',
+      variant: 'standard',
+      isHost: true,
+      spec: getCharacterSpecById('host_meocam'),
+    });
+    actor.root.scale.setScalar(meterScale);
+
+    const marks = {
+      chair_approach: [0.0, 0, 0.38] as const,
+      chair_spot: [0.0, 0, 0.06] as const,
+      exit_spot: [0.55, 0, 0.88] as const,
+    };
+    const props = {
+      tea_cup: [0.34, 0.66, 0.42] as const,
+    };
+    const seats = {
+      chair_spot: {
+        pos: [0.0, 0, 0.06] as const,
+        yaw: chairYaw,
+        seatHeightWorldY: seatHeightM,
+      },
+    };
+    const steps: InteractionStep[] = [
+      { verb: 'walk_to', args: ['chair_approach'], start_frame: 0, end_frame: 42 },
+      { verb: 'sit', args: ['chair_spot'], start_frame: 42, end_frame: 82 },
+      { verb: 'pick_up', args: ['tea_cup'], start_frame: 82, end_frame: 116 },
+      { verb: 'drink', args: ['tea_cup'], start_frame: 116, end_frame: 176 },
+      { verb: 'put_down', args: ['tea_cup'], start_frame: 176, end_frame: 206 },
+      { verb: 'stand_up', args: ['chair_approach'], start_frame: 206, end_frame: 234 },
+      { verb: 'walk_to', args: ['exit_spot'], start_frame: 234, end_frame: 270 },
+    ];
+
+    const evalAt = (f: number) =>
+      evaluateInteractionSequence({
+        frame: f,
+        shotStartFrame: 0,
+        shotEndFrame: 270,
+        steps,
+        stageMarks: marks,
+        propScenePositions: props,
+        seatTargets: seats,
+        actorWorldScale: meterScale,
+        initialPos: [-0.42, 0, 0.84],
+        initialYaw: Math.atan2(0.42, -0.46),
+      });
+
+    // 1. Walking toward chair
+    const walkingIn = evalAt(20);
+    expect(walkingIn.activeVerb).toBe('walk_to');
+    expect(walkingIn.isSeated).toBe(false);
+    expect(walkingIn.walkWeight).toBeGreaterThan(0.5);
+
+    // 2. Seated cleanly ON chair, facing chairYaw (back to backrest!), pelvis ABOVE chair seat!
+    const seated = evalAt(80);
+    expect(seated.isSeated).toBe(true);
+    expect(seated.sitBlend).toBeGreaterThan(0.95);
+    expect(Math.abs(seated.actorYaw - chairYaw)).toBeLessThan(0.06);
+    expect(seated.seatHeightWorldY).toBeCloseTo(seatHeightM, 3);
+
+    const idlePose = evaluateActionPose('idle', 80, {
+      fps: 30,
+      mood: 'neutral',
+      characterId: 'host_meocam',
+      isTalking: false,
+      hasProp: false,
+    });
+    actor.applyPose(idlePose, {
+      frame: 80,
+      fps: 30,
+      mood: 'neutral',
+      interactionLayer: {
+        sitBlend: seated.sitBlend,
+        seatHeightNative: seated.seatHeightWorldY! / meterScale,
+      },
+    });
+    actor.root.updateMatrixWorld(true);
+    const pelvisWorld = new THREE.Vector3();
+    actor.pelvisGroup.getWorldPosition(pelvisWorld);
+    expect(pelvisWorld.y).toBeGreaterThanOrEqual(seatHeightM + 0.015);
+
+    // 3. Picking up cup while seated: legs stay locked to chairYaw (torso rotates instead!), atomic transfer
+    const pickingSeated = evalAt(106);
+    expect(pickingSeated.activeVerb).toBe('pick_up');
+    expect(pickingSeated.isSeated).toBe(true);
+    expect(Math.abs(pickingSeated.actorYaw - chairYaw)).toBeLessThan(0.06);
+    expect(pickingSeated.holdingPropId).toBe('tea_cup');
+    expect(pickingSeated.scenePropHiddenId).toBe('tea_cup');
+
+    // 4. Drinking while seated
+    const sippingSeated = evalAt(148);
+    expect(sippingSeated.activeVerb).toBe('drink');
+    expect(sippingSeated.drinkPhase).toBe('sip');
+    expect(sippingSeated.cupWorldTiltX).toBeLessThan(-0.35);
+    expect(sippingSeated.cupLiquidLevel01).toBeLessThan(0.9);
+
+    // 5. Put down restores table prop atomically
+    const putDownDone = evalAt(200);
+    expect(putDownDone.holdingPropId).toBeNull();
+    expect(putDownDone.scenePropHiddenId).toBeNull();
+
+    // 6. Stand up cleanly resets sitBlend & seatHeightWorldY
+    const stoodUp = evalAt(232);
+    expect(stoodUp.activeVerb).toBe('stand_up');
+    expect(stoodUp.isSeated).toBe(false);
+    expect(stoodUp.sitBlend).toBeLessThan(0.05);
+    expect(stoodUp.seatHeightWorldY).toBeNull();
+
+    // 7. Walking away cleanly while standing
+    const walkingOut = evalAt(254);
+    expect(walkingOut.activeVerb).toBe('walk_to');
+    expect(walkingOut.isSeated).toBe(false);
+    expect(walkingOut.sitBlend).toBe(0);
+    expect(walkingOut.walkWeight).toBeGreaterThan(0.5);
+
+    const arrivedExit = evalAt(270);
+    expect(arrivedExit.actorPosition.distanceTo(new THREE.Vector3(0.55, 0, 0.88))).toBeLessThan(0.05);
+
+    // 8. Safety: walk_to immediately after sit (without explicit stand_up) must still stand up automatically!
+    const directWalkFromSit = evaluateInteractionSequence({
+      frame: 100,
+      shotStartFrame: 0,
+      shotEndFrame: 120,
+      steps: [
+        { verb: 'sit', args: ['chair_spot'], start_frame: 0, end_frame: 40 },
+        { verb: 'walk_to', args: ['exit_spot'], start_frame: 40, end_frame: 120 },
+      ],
+      stageMarks: marks,
+      propScenePositions: props,
+      seatTargets: seats,
+      actorWorldScale: meterScale,
+      initialPos: [0, 0, 0.38],
+      initialYaw: 0,
+    });
+    expect(directWalkFromSit.isSeated).toBe(false);
+    expect(directWalkFromSit.sitBlend).toBe(0);
   });
 });

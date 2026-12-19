@@ -15,7 +15,12 @@ export interface StudioOrbitModeBarProps {
   readonly onChange: (mode: StudioViewMode) => void;
 }
 
-const MODES: readonly { id: StudioViewMode; label: string; hint: string; icon: React.ComponentType<{ className?: string }> }[] = [
+const MODES: readonly {
+  id: StudioViewMode;
+  label: string;
+  hint: string;
+  icon: React.ComponentType<{ className?: string }>;
+}[] = [
   { id: 'Shot', label: 'Shot', hint: 'Khóa theo solver khung hình', icon: Camera },
   { id: 'FreeLook', label: 'FreeLook', hint: 'Xoay tự do trong camVolume (±70°)', icon: Eye },
   { id: 'Dollhouse', label: 'Dollhouse', hint: 'Xem mô hình 360° ẩn tường chắn', icon: Box },
@@ -24,7 +29,7 @@ const MODES: readonly { id: StudioViewMode; label: string; hint: string; icon: R
 export const StudioOrbitModeBar: React.FC<StudioOrbitModeBarProps> = ({ mode, onChange }) => {
   return (
     <div
-      className="inline-flex items-center gap-1 rounded-lg border border-[#3a332b] bg-[#1a1714] p-1"
+      className="inline-flex items-center gap-1 rounded-lg border border-[var(--ui-border-strong)] bg-[var(--ui-surface)]/95 backdrop-blur-sm p-1 ui-panel-shadow"
       role="group"
       aria-label="Chế độ xem Studio"
     >
@@ -37,10 +42,10 @@ export const StudioOrbitModeBar: React.FC<StudioOrbitModeBarProps> = ({ mode, on
             type="button"
             title={m.hint}
             onClick={() => onChange(m.id)}
-            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
               active
-                ? 'bg-[#f97316] text-[#141210]'
-                : 'text-[#d6cfc2] hover:bg-[#2a2520] hover:text-[#f5f2eb]'
+                ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)] font-semibold'
+                : 'text-[var(--ui-text-secondary)] hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-text)]'
             }`}
           >
             <Icon className="h-3.5 w-3.5" />

@@ -101,10 +101,12 @@ export function createPortalRoom(params: {
 
   const wallMat = createStyleToonMaterial({ color: wallHex, layer: 'back' });
   wallMat.color.multiplyScalar(0.76);
-  wallMat.side = THREE.DoubleSide;
+  wallMat.side = THREE.FrontSide;
   const floorMat = createStyleToonMaterial({ color: floorHex, layer: 'back' });
   floorMat.color.multiplyScalar(0.72);
+  floorMat.side = THREE.FrontSide;
   const woodMat = createStyleToonMaterial({ color: woodHex, layer: 'back' });
+  woodMat.side = THREE.FrontSide;
   const glowMat = createStyleToonMaterial({
     color: glowHex,
     emissive: glowHex,

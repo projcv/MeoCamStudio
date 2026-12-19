@@ -45,18 +45,29 @@ export function createExposedInteriorRoof(params: {
   const tileMat = createStyleToonMaterial({ color: tileHex, map: tileTex, layer: 'back' });
   tileMat.side = THREE.DoubleSide;
 
-  // Underside pitched terracotta roof planes (segmented to stay small per B-G2)
-  const depthSegs = Math.max(2, Math.ceil(depthM / 2.2));
-  const segD = depthM / depthSegs;
+  // Underside & outer pitched terracotta roof planes (segmented to stay small per B-G2)
+  // Euler 'XYZ': Rx(+pi/2) * Ry(beta) maps local (x, y, 0) -> (x cos b, +x sin b, y).
+  // West slope (side = -1): local +x goes toward ridge (x=0), so beta = +slopeAng (-side * slopeAng) lifts ridge UP.
+  // East slope (side = +1): local -x goes toward ridge (x=0), so beta = -slopeAng (-side * slopeAng) lifts ridge UP.
+  const eaveOverhang = 0.22;
+  const depthOverhang = 0.24;
+  const totalDepth = depthM + depthOverhang * 2;
+  const depthSegs = Math.max(2, Math.ceil(totalDepth / 2.2));
+  const segD = totalDepth / depthSegs;
+  const roofThicknessOffset = 0.08;
   for (const side of [-1, 1]) {
+    const extSlopeLen = slopeLen + eaveOverhang;
+    const centerShift = eaveOverhang * 0.5;
+    const cx = side * (halfW * 0.5 + centerShift * Math.cos(slopeAng));
+    const cy = eaveHeightM + rise * 0.5 - centerShift * Math.sin(slopeAng) + roofThicknessOffset;
     for (let s = 0; s < depthSegs; s++) {
-      const sz = -depthM * 0.5 + (s + 0.5) * segD;
-      const geo = new THREE.PlaneGeometry(slopeLen + 0.08, segD + 0.04);
-      applyWorldMeterPlaneUVs(geo, slopeLen, segD, TEXTURE_CYCLE_METERS.roof_tiles_vn, 0, s * segD);
+      const sz = -totalDepth * 0.5 + (s + 0.5) * segD;
+      const geo = new THREE.PlaneGeometry(extSlopeLen, segD + 0.04);
+      applyWorldMeterPlaneUVs(geo, extSlopeLen, segD, TEXTURE_CYCLE_METERS.roof_tiles_vn, 0, s * segD);
       const plane = new THREE.Mesh(geo, tileMat);
-      plane.position.set(side * halfW * 0.5, eaveHeightM + rise * 0.5, sz);
+      plane.position.set(cx, cy, sz);
       plane.rotation.x = Math.PI * 0.5;
-      plane.rotation.y = side * slopeAng;
+      plane.rotation.y = -side * slopeAng;
       plane.name = `roof_underside_${side < 0 ? 'w' : 'e'}_${s}`;
       plane.userData.wallId = 'roof';
       g.add(plane);

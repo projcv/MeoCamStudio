@@ -32,6 +32,12 @@ export function createStorytellingProp(
       return createCoffeeMugProp(tier);
     case 'iced_drink':
       return createIcedDrinkProp(tier);
+    case 'boba_tea':
+      return createBobaTeaProp(tier);
+    case 'ceramic_teapot':
+      return createCeramicTeapotProp(tier);
+    case 'rice_bowl_chopsticks':
+      return createRiceBowlChopsticksProp(tier);
 
     // 2. Ghế ngồi & Cửa (Furniture & Architecture)
     case 'wooden_stool':
@@ -42,6 +48,12 @@ export function createStorytellingProp(
       return createArmchairLoungeProp(tier);
     case 'park_bench':
       return createParkBenchProp(tier);
+    case 'bar_stool':
+      return createBarStoolProp(tier);
+    case 'bamboo_chair':
+      return createBambooChairProp(tier);
+    case 'rocking_chair':
+      return createRockingChairProp(tier);
     case 'wooden_door':
       return createWoodenDoorProp(tier);
 
@@ -54,16 +66,22 @@ export function createStorytellingProp(
       return createLetterProp(tier);
     case 'scroll_map':
       return createScrollMapProp(tier);
+    case 'newspaper_folded':
+      return createNewspaperFoldedProp(tier);
 
     // 4. Văn phòng & Podcast (Office & Studio)
     case 'smartphone':
       return createSmartphoneProp(tier);
     case 'tablet_pad':
       return createTabletPadProp(tier);
+    case 'laptop_open':
+      return createLaptopOpenProp(tier);
     case 'hand_mic':
       return createHandMicProp(tier);
     case 'briefcase_folder':
       return createBriefcaseFolderProp(tier);
+    case 'camera_vintage':
+      return createCameraVintageProp(tier);
 
     // 5. Dân gian & Hoài cổ Việt Nam
     case 'oil_lamp':
@@ -74,6 +92,8 @@ export function createStorytellingProp(
       return createBambooPipeProp(tier);
     case 'lantern_red':
       return createLanternRedProp(tier);
+    case 'umbrella_folded':
+      return createUmbrellaFoldedProp(tier);
 
     // 6. Phiêu lưu & Dã ngoại
     case 'flashlight':
@@ -84,6 +104,8 @@ export function createStorytellingProp(
       return createMagnifyingGlassProp(tier);
     case 'compass_pocket':
       return createCompassPocketProp(tier);
+    case 'acoustic_guitar':
+      return createAcousticGuitarProp(tier);
 
     default:
       return null;
@@ -1415,3 +1437,596 @@ function createCompassPocketProp(tier: QualityTier): THREE.Group {
   group.rotation.set(0.35, 0, 0);
   return group;
 }
+
+// ============================================================================
+// 7. EXPANDED CATALOG BUILDERS (11 ADDITIONAL COMPOSITE INTERACTIVE PROPS)
+// ============================================================================
+
+function createBobaTeaProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_boba_tea';
+
+  const bodyX = -0.056;
+  const baseY = -0.06;
+
+  // Creamy milk-tea fill
+  const milkTea = createToonMesh(new THREE.CylinderGeometry(0.058, 0.044, 0.145, 16), {
+    color: '#e6c39c',
+    qualityTier: tier,
+    name: 'boba_tea_fill',
+  });
+  milkTea.group.position.set(bodyX, baseY + 0.078, 0);
+  group.add(milkTea.group);
+
+  // Dark tapioca pearls clustered at the bottom rim
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2;
+    const pearl = createToonMesh(new THREE.SphereGeometry(0.011, 8, 6), {
+      color: '#2b1b12',
+      qualityTier: tier,
+      outline: false,
+    });
+    pearl.group.position.set(
+      bodyX + Math.cos(ang) * 0.032,
+      baseY + 0.020,
+      Math.sin(ang) * 0.032
+    );
+    group.add(pearl.group);
+  }
+
+  // Dynamic liquid surface (`tea_liquid`)
+  const liquid = new THREE.Mesh(
+    new THREE.CircleGeometry(0.057, 16),
+    new THREE.MeshBasicMaterial({ color: '#f3d8b6', side: THREE.DoubleSide })
+  );
+  liquid.name = 'tea_liquid';
+  liquid.rotation.x = -Math.PI / 2;
+  liquid.position.set(bodyX, baseY + 0.152, 0);
+  liquid.userData.baseY = baseY + 0.048;
+  liquid.userData.fullY = baseY + 0.152;
+  group.add(liquid);
+
+  // Heat-sealed flat rim & thick boba straw
+  const rim = createToonMesh(new THREE.TorusGeometry(0.060, 0.006, 8, 16), {
+    color: '#f8fafc',
+    qualityTier: tier,
+    outline: false,
+  });
+  rim.group.rotation.x = Math.PI / 2;
+  rim.group.position.set(bodyX, baseY + 0.156, 0);
+  group.add(rim.group);
+
+  const straw = createToonMesh(new THREE.CylinderGeometry(0.012, 0.012, 0.17, 10), {
+    color: '#ea580c',
+    qualityTier: tier,
+    outline: false,
+    name: 'boba_straw',
+  });
+  straw.group.position.set(bodyX + 0.010, baseY + 0.21, 0.006);
+  straw.group.rotation.z = -0.16;
+  group.add(straw.group);
+
+  return group;
+}
+
+function createCeramicTeapotProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_ceramic_teapot';
+
+  const body = createToonMesh(new THREE.SphereGeometry(0.105, 16, 12), {
+    color: '#8c3f2b',
+    qualityTier: tier,
+    name: 'teapot_body',
+  });
+  body.group.scale.set(1.05, 0.82, 1.05);
+  body.group.position.set(-0.08, 0.0, 0);
+  group.add(body.group);
+
+  const lid = createToonMesh(new THREE.CylinderGeometry(0.046, 0.056, 0.024, 14), {
+    color: '#733120',
+    qualityTier: tier,
+    outline: false,
+  });
+  lid.group.position.set(-0.08, 0.086, 0);
+  group.add(lid.group);
+
+  const knob = createToonMesh(new THREE.SphereGeometry(0.018, 10, 8), {
+    color: '#d4a24a',
+    qualityTier: tier,
+    outline: false,
+  });
+  knob.group.position.set(-0.08, 0.108, 0);
+  group.add(knob.group);
+
+  // Curved spout & rear D-handle
+  const spout = createToonMesh(new THREE.CylinderGeometry(0.014, 0.026, 0.11, 10), {
+    color: '#8c3f2b',
+    qualityTier: tier,
+    outline: false,
+  });
+  spout.group.position.set(-0.20, 0.03, 0);
+  spout.group.rotation.z = 0.85;
+  group.add(spout.group);
+
+  const handle = createToonMesh(new THREE.TorusGeometry(0.054, 0.014, 8, 14, Math.PI * 1.15), {
+    color: '#733120',
+    qualityTier: tier,
+    outline: false,
+  });
+  handle.group.rotation.z = -Math.PI * 0.57;
+  handle.group.position.set(0.015, 0.005, 0);
+  group.add(handle.group);
+
+  return group;
+}
+
+function createRiceBowlChopsticksProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_rice_bowl_chopsticks';
+
+  const bowlPts = [
+    new THREE.Vector2(0.01, 0),
+    new THREE.Vector2(0.052, 0),
+    new THREE.Vector2(0.095, 0.045),
+    new THREE.Vector2(0.115, 0.095),
+    new THREE.Vector2(0.105, 0.102),
+  ];
+  const bowl = createToonMesh(new THREE.LatheGeometry(bowlPts, 18), {
+    color: '#f5f2eb',
+    qualityTier: tier,
+    name: 'rice_bowl',
+  });
+  bowl.group.position.set(0, -0.045, 0);
+  group.add(bowl.group);
+
+  // Cobalt blue ceramic decorative stripe
+  const stripe = createToonMesh(new THREE.TorusGeometry(0.112, 0.006, 8, 18), {
+    color: '#2563eb',
+    qualityTier: tier,
+    outline: false,
+  });
+  stripe.group.rotation.x = Math.PI / 2;
+  stripe.group.position.set(0, 0.048, 0);
+  group.add(stripe.group);
+
+  // Steaming mound of white rice
+  const rice = createToonMesh(new THREE.SphereGeometry(0.098, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55), {
+    color: '#fefce8',
+    qualityTier: tier,
+    outline: false,
+  });
+  rice.group.scale.set(1.0, 0.52, 1.0);
+  rice.group.position.set(0, 0.040, 0);
+  group.add(rice.group);
+
+  // Bamboo chopsticks resting across rim
+  for (const dz of [-0.012, 0.012]) {
+    const stick = createToonMesh(new THREE.CylinderGeometry(0.0045, 0.006, 0.28, 8), {
+      color: '#b48347',
+      qualityTier: tier,
+      outline: false,
+    });
+    stick.group.rotation.z = Math.PI / 2 + 0.08;
+    stick.group.rotation.y = dz * 5.0;
+    stick.group.position.set(0.02, 0.068, dz);
+    group.add(stick.group);
+  }
+
+  return group;
+}
+
+function createBarStoolProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_bar_stool';
+
+  // Cushioned dark leather round top at y = 0.45m
+  const cushion = createToonMesh(new THREE.CylinderGeometry(0.20, 0.19, 0.06, 18), {
+    color: '#5c2c1d',
+    qualityTier: tier,
+    name: 'bar_stool_cushion',
+  });
+  cushion.group.position.set(0, 0.42, 0);
+  group.add(cushion.group);
+
+  const rim = createToonMesh(new THREE.TorusGeometry(0.198, 0.010, 8, 18), {
+    color: '#d4a24a',
+    qualityTier: tier,
+    outline: false,
+  });
+  rim.group.rotation.x = Math.PI / 2;
+  rim.group.position.set(0, 0.395, 0);
+  group.add(rim.group);
+
+  // 4 slender steel legs + footrest ring
+  for (let i = 0; i < 4; i++) {
+    const ang = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+    const leg = createToonMesh(new THREE.CylinderGeometry(0.016, 0.014, 0.40, 8), {
+      color: '#27272a',
+      qualityTier: tier,
+      outline: false,
+    });
+    leg.group.position.set(Math.cos(ang) * 0.135, 0.20, Math.sin(ang) * 0.135);
+    leg.group.rotation.z = -Math.cos(ang) * 0.07;
+    leg.group.rotation.x = Math.sin(ang) * 0.07;
+    group.add(leg.group);
+  }
+
+  const footrest = createToonMesh(new THREE.TorusGeometry(0.155, 0.011, 8, 18), {
+    color: '#71717a',
+    qualityTier: tier,
+    outline: false,
+  });
+  footrest.group.rotation.x = Math.PI / 2;
+  footrest.group.position.set(0, 0.15, 0);
+  group.add(footrest.group);
+
+  return group;
+}
+
+function createBambooChairProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_bamboo_chair';
+
+  const seatY = 0.35;
+  // Woven bamboo slat seat
+  for (const sz of [-0.14, -0.05, 0.04, 0.13]) {
+    const slat = createToonMesh(new THREE.BoxGeometry(0.42, 0.032, 0.072), {
+      color: '#c29b57',
+      qualityTier: tier,
+      name: 'bamboo_seat_slat',
+    });
+    slat.group.position.set(0, seatY, sz);
+    group.add(slat.group);
+  }
+
+  // Round bamboo legs & rear backrest poles
+  for (const [lx, lz] of [
+    [-0.18, 0.16],
+    [0.18, 0.16],
+  ] as const) {
+    const leg = createToonMesh(new THREE.CylinderGeometry(0.022, 0.020, seatY, 10), {
+      color: '#9c7838',
+      qualityTier: tier,
+      outline: false,
+    });
+    leg.group.position.set(lx, seatY * 0.5, lz);
+    group.add(leg.group);
+  }
+
+  for (const lx of [-0.18, 0.18]) {
+    const post = createToonMesh(new THREE.CylinderGeometry(0.022, 0.022, 0.80, 10), {
+      color: '#9c7838',
+      qualityTier: tier,
+      outline: false,
+    });
+    post.group.position.set(lx, 0.40, -0.17);
+    group.add(post.group);
+  }
+
+  for (const by of [0.54, 0.72]) {
+    const rail = createToonMesh(new THREE.CylinderGeometry(0.018, 0.018, 0.38, 10), {
+      color: '#b08b46',
+      qualityTier: tier,
+      outline: false,
+    });
+    rail.group.rotation.z = Math.PI / 2;
+    rail.group.position.set(0, by, -0.17);
+    group.add(rail.group);
+  }
+
+  return group;
+}
+
+function createRockingChairProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_rocking_chair';
+
+  const seatY = 0.38;
+  // Curved wooden rocker runners flush at y = 0
+  for (const lx of [-0.21, 0.21]) {
+    const runner = createToonMesh(new THREE.BoxGeometry(0.036, 0.038, 0.76), {
+      color: '#4e2e18',
+      qualityTier: tier,
+      name: 'rocker_runner',
+    });
+    runner.group.position.set(lx, 0.019, 0.0);
+    group.add(runner.group);
+
+    const legF = createToonMesh(new THREE.CylinderGeometry(0.020, 0.020, seatY - 0.02, 8), {
+      color: '#6b3f20',
+      qualityTier: tier,
+      outline: false,
+    });
+    legF.group.position.set(lx, seatY * 0.5, 0.18);
+    group.add(legF.group);
+
+    const postB = createToonMesh(new THREE.CylinderGeometry(0.022, 0.022, 0.90, 8), {
+      color: '#6b3f20',
+      qualityTier: tier,
+      outline: false,
+    });
+    postB.group.position.set(lx, 0.46, -0.20);
+    postB.group.rotation.x = -0.10;
+    group.add(postB.group);
+
+    const armrest = createToonMesh(new THREE.BoxGeometry(0.05, 0.03, 0.44), {
+      color: '#7c4b27',
+      qualityTier: tier,
+      outline: false,
+    });
+    armrest.group.position.set(lx, 0.56, 0.0);
+    group.add(armrest.group);
+  }
+
+  const seat = createToonMesh(new THREE.BoxGeometry(0.46, 0.055, 0.44), {
+    color: '#8f5830',
+    qualityTier: tier,
+    name: 'rocker_seat',
+  });
+  seat.group.position.set(0, seatY, 0);
+  group.add(seat.group);
+
+  for (const by of [0.60, 0.78]) {
+    const rail = createToonMesh(new THREE.BoxGeometry(0.42, 0.065, 0.03), {
+      color: '#7c4b27',
+      qualityTier: tier,
+      outline: false,
+    });
+    rail.group.position.set(0, by, -0.22);
+    rail.group.rotation.x = -0.10;
+    group.add(rail.group);
+  }
+
+  return group;
+}
+
+function createNewspaperFoldedProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_newspaper_folded';
+
+  const crease = createToonMesh(new THREE.CylinderGeometry(0.008, 0.008, 0.30, 8), {
+    color: '#d6d0c0',
+    qualityTier: tier,
+    outline: false,
+    name: 'news_spine',
+  });
+  group.add(crease.group);
+
+  for (const side of [-1, 1] as const) {
+    const wing = new THREE.Group();
+    wing.rotation.y = -side * 0.24;
+
+    const sheet = createToonMesh(new THREE.BoxGeometry(0.22, 0.30, 0.008), {
+      color: '#ebe6d8',
+      qualityTier: tier,
+      name: side < 0 ? 'news_page_l' : 'news_page_r',
+    });
+    sheet.group.position.set(side * 0.11, 0, 0);
+    wing.add(sheet.group);
+
+    // Masthead banner + headline + text columns
+    const mast = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.026, 0.003),
+      new THREE.MeshBasicMaterial({ color: '#1e293b' })
+    );
+    mast.position.set(side * 0.11, 0.105, 0.006);
+    wing.add(mast);
+
+    for (const ty of [0.05, 0.0, -0.05, -0.095]) {
+      const col = new THREE.Mesh(
+        new THREE.BoxGeometry(0.16, 0.012, 0.002),
+        new THREE.MeshBasicMaterial({ color: '#64748b' })
+      );
+      col.position.set(side * 0.11, ty, 0.006);
+      wing.add(col);
+    }
+
+    group.add(wing);
+  }
+
+  group.rotation.set(-0.20, 0, 0);
+  return group;
+}
+
+function createLaptopOpenProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_laptop_open';
+
+  // Aluminum keyboard deck
+  const base = createToonMesh(new THREE.BoxGeometry(0.32, 0.016, 0.22), {
+    color: '#94a3b8',
+    qualityTier: tier,
+    name: 'laptop_base',
+  });
+  base.group.position.set(0, -0.04, 0.02);
+  group.add(base.group);
+
+  const keys = new THREE.Mesh(
+    new THREE.BoxGeometry(0.27, 0.004, 0.12),
+    new THREE.MeshBasicMaterial({ color: '#1e293b' })
+  );
+  keys.position.set(0, -0.030, 0.0);
+  group.add(keys);
+
+  // Hinged display lid & glowing UI panel
+  const lidGroup = new THREE.Group();
+  lidGroup.position.set(0, -0.032, -0.088);
+  lidGroup.rotation.x = -0.26;
+
+  const lid = createToonMesh(new THREE.BoxGeometry(0.32, 0.21, 0.012), {
+    color: '#64748b',
+    qualityTier: tier,
+    name: 'laptop_lid',
+  });
+  lid.group.position.set(0, 0.105, 0);
+  lidGroup.add(lid.group);
+
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.29, 0.18),
+    new THREE.MeshBasicMaterial({ color: '#0f172a' })
+  );
+  screen.position.set(0, 0.105, 0.007);
+  lidGroup.add(screen);
+
+  const chart = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.22, 0.10),
+    new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+  );
+  chart.position.set(0, 0.11, 0.0085);
+  lidGroup.add(chart);
+
+  group.add(lidGroup);
+  return group;
+}
+
+function createCameraVintageProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_camera_vintage';
+
+  const body = createToonMesh(new THREE.BoxGeometry(0.18, 0.11, 0.068), {
+    color: '#1e293b',
+    qualityTier: tier,
+    name: 'camera_body',
+  });
+  group.add(body.group);
+
+  const topPlate = createToonMesh(new THREE.BoxGeometry(0.182, 0.032, 0.070), {
+    color: '#cbd5e1',
+    qualityTier: tier,
+    outline: false,
+  });
+  topPlate.group.position.set(0, 0.044, 0);
+  group.add(topPlate.group);
+
+  const prism = createToonMesh(new THREE.BoxGeometry(0.062, 0.034, 0.056), {
+    color: '#cbd5e1',
+    qualityTier: tier,
+    outline: false,
+  });
+  prism.group.position.set(0, 0.072, 0);
+  group.add(prism.group);
+
+  const lensBarrel = createToonMesh(new THREE.CylinderGeometry(0.042, 0.046, 0.065, 16), {
+    color: '#334155',
+    qualityTier: tier,
+    name: 'camera_lens',
+  });
+  lensBarrel.group.rotation.x = Math.PI / 2;
+  lensBarrel.group.position.set(0, -0.004, 0.056);
+  group.add(lensBarrel.group);
+
+  const glass = new THREE.Mesh(
+    new THREE.CircleGeometry(0.034, 16),
+    new THREE.MeshBasicMaterial({ color: '#38bdf8' })
+  );
+  glass.position.set(0, -0.004, 0.090);
+  group.add(glass);
+
+  return group;
+}
+
+function createUmbrellaFoldedProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_umbrella_folded';
+
+  // Folded fabric canopy shaft
+  const canopy = createToonMesh(new THREE.ConeGeometry(0.046, 0.56, 10), {
+    color: '#991b1b',
+    qualityTier: tier,
+    name: 'umbrella_canopy',
+  });
+  canopy.group.rotation.x = Math.PI;
+  canopy.group.position.set(0, -0.26, 0);
+  group.add(canopy.group);
+
+  // Brass tie band & tip ferrule
+  const strap = createToonMesh(new THREE.TorusGeometry(0.036, 0.007, 6, 12), {
+    color: '#eab308',
+    qualityTier: tier,
+    outline: false,
+  });
+  strap.group.rotation.x = Math.PI / 2;
+  strap.group.position.set(0, -0.18, 0);
+  group.add(strap.group);
+
+  // Wooden shaft & curved J-hook handle
+  const shaft = createToonMesh(new THREE.CylinderGeometry(0.011, 0.011, 0.16, 8), {
+    color: '#5c3418',
+    qualityTier: tier,
+    outline: false,
+  });
+  shaft.group.position.set(0, 0.08, 0);
+  group.add(shaft.group);
+
+  const hook = createToonMesh(new THREE.TorusGeometry(0.038, 0.012, 8, 12, Math.PI), {
+    color: '#5c3418',
+    qualityTier: tier,
+    outline: false,
+  });
+  hook.group.position.set(0.038, 0.155, 0);
+  group.add(hook.group);
+
+  group.rotation.x = 0.25;
+  return group;
+}
+
+function createAcousticGuitarProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_acoustic_guitar';
+
+  // Lower & upper wooden acoustic body bouts
+  const lowerBout = createToonMesh(new THREE.CylinderGeometry(0.145, 0.145, 0.068, 16), {
+    color: '#c6833e',
+    qualityTier: tier,
+    name: 'guitar_body_lower',
+  });
+  lowerBout.group.rotation.x = Math.PI / 2;
+  lowerBout.group.position.set(0, -0.18, 0);
+  group.add(lowerBout.group);
+
+  const upperBout = createToonMesh(new THREE.CylinderGeometry(0.112, 0.112, 0.068, 16), {
+    color: '#c6833e',
+    qualityTier: tier,
+    name: 'guitar_body_upper',
+  });
+  upperBout.group.rotation.x = Math.PI / 2;
+  upperBout.group.position.set(0, -0.02, 0);
+  group.add(upperBout.group);
+
+  // Soundhole & dark rosewood bridge
+  const hole = new THREE.Mesh(
+    new THREE.CircleGeometry(0.044, 16),
+    new THREE.MeshBasicMaterial({ color: '#27170d' })
+  );
+  hole.position.set(0, -0.06, 0.036);
+  group.add(hole);
+
+  const bridge = createToonMesh(new THREE.BoxGeometry(0.095, 0.022, 0.012), {
+    color: '#3f2312',
+    qualityTier: tier,
+    outline: false,
+  });
+  bridge.group.position.set(0, -0.18, 0.036);
+  group.add(bridge.group);
+
+  // Fretboard neck & headstock
+  const neck = createToonMesh(new THREE.BoxGeometry(0.046, 0.34, 0.024), {
+    color: '#4a2b17',
+    qualityTier: tier,
+    name: 'guitar_neck',
+  });
+  neck.group.position.set(0, 0.22, 0.01);
+  group.add(neck.group);
+
+  const headstock = createToonMesh(new THREE.BoxGeometry(0.062, 0.095, 0.022), {
+    color: '#3a2011',
+    qualityTier: tier,
+    outline: false,
+  });
+  headstock.group.position.set(0, 0.42, 0.01);
+  group.add(headstock.group);
+
+  group.rotation.set(-0.12, 0.18, -0.45);
+  return group;
+}
+

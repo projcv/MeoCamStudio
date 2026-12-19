@@ -1,12 +1,15 @@
 import {
   ActionSchema,
+  CameraIntentSchema,
   MoodSchema,
   ParsedScriptSchema,
+  ScriptObjectInteractionSchema,
   TimeOfDaySchema,
   type PackManifest,
   type ParsedScript,
   type ScriptFrontmatter,
   type ScriptLine,
+  type ScriptSceneObject,
 } from '../studio-core/src/schemas';
 import {
   Fx2dTypeSchema,
@@ -15,7 +18,7 @@ import {
   type InteractionStep,
 } from '../studio-core/src/schemas/v2';
 import { parseActChain } from '../studio-core/src/engine/interaction/verbs';
-import { TOKENS, type ActionType, type MoodType } from '../studio-core/src/tokens/tokens';
+import { TOKENS, type ActionType, type CameraIntent, type MoodType } from '../studio-core/src/tokens/tokens';
 import type { TimeOfDay } from '../studio-core/src/tokens/style';
 
 export interface ScriptValidationIssue {
@@ -101,13 +104,144 @@ function parseFrontmatterBlock(yamlLines: string[]): Record<string, unknown> {
   return result;
 }
 
+function parseObjectDirective(
+  rawBody: string,
+  lineNo: number,
+  issues: ScriptValidationIssue[],
+  knownObjectIds?: ReadonlySet<string>
+): ScriptSceneObject | null {
+  const tokens = rawBody.trim().split(/\s+/).filter(Boolean);
+  const assetId = tokens[0];
+  if (!assetId) return null;
+
+  if (knownObjectIds && knownObjectIds.size > 0 && !knownObjectIds.has(assetId)) {
+    issues.push({
+      severity: 'error',
+      code: 'UNKNOWN_OBJECT_3D',
+      lineNumber: lineNo,
+      message: `Vật thể 3D "${assetId}" không có trong Thư viện 82 vật thể 3D dùng chung.`,
+    });
+    return null;
+  }
+
+  let x = 0.95;
+  let y = 0;
+  let z = 0.45;
+  let scale = 1;
+  let rotY = 0;
+  let anim = 'idle';
+  let interact: ScriptSceneObject['interact'] = 'none';
+  let actor: 'speaker' | 'partner' = 'speaker';
+
+  for (let i = 1; i < tokens.length; i++) {
+    const tok = tokens[i]!;
+    const eq = tok.indexOf('=');
+    if (eq <= 0) continue;
+    const k = tok.slice(0, eq).toLowerCase();
+    const v = tok.slice(eq + 1).trim();
+    if (k === 'x') {
+      const n = Number(v);
+      if (Number.isFinite(n)) x = Math.max(-4.5, Math.min(4.5, n));
+    } else if (k === 'y') {
+      const n = Number(v);
+      if (Number.isFinite(n)) y = Math.max(0, Math.min(3.0, n));
+    } else if (k === 'z') {
+      const n = Number(v);
+      if (Number.isFinite(n)) z = Math.max(-4.5, Math.min(4.5, n));
+    } else if (k === 'scale') {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0.1) scale = Math.max(0.2, Math.min(3.5, n));
+    } else if (k === 'rot' || k === 'roty' || k === 'rot_y') {
+      const n = Number(v);
+      if (Number.isFinite(n)) rotY = n;
+    } else if (k === 'anim') {
+      anim = v || 'idle';
+    } else if (k === 'interact') {
+      const parsedInt = ScriptObjectInteractionSchema.safeParse(v);
+      if (parsedInt.success) {
+        interact = parsedInt.data;
+      } else {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_OBJECT_INTERACT',
+          lineNumber: lineNo,
+          message: `Chế độ tương tác interact="${v}" không hợp lệ (chỉ nhận none|hold_in_hand|sit_on|walk_and_interact|look_at|follow_character).`,
+        });
+      }
+    } else if (k === 'actor') {
+      actor = v === 'partner' ? 'partner' : 'speaker';
+    }
+  }
+
+  return {
+    asset_id: assetId,
+    x,
+    y,
+    z,
+    scale,
+    rot_y: rotY,
+    anim,
+    interact,
+    actor,
+  };
+}
+
+function parseInlineObjAttr(
+  rawAttr: string,
+  lineNo: number,
+  issues: ScriptValidationIssue[],
+  knownObjectIds?: ReadonlySet<string>
+): ScriptSceneObject[] {
+  // Syntax: asset_id@(x,z):anim:interact:actor (separated by ;)
+  const result: ScriptSceneObject[] = [];
+  for (const entry of rawAttr.split(';').map((s) => s.trim()).filter(Boolean)) {
+    const m = entry.match(/^([a-z0-9_-]+)(?:@\(([-\d.]+),([-\d.]+)(?:,([-\d.]+))?\))?(.*)$/i);
+    if (!m?.[1]) continue;
+    const assetId = m[1];
+    if (knownObjectIds && knownObjectIds.size > 0 && !knownObjectIds.has(assetId)) {
+      issues.push({
+        severity: 'error',
+        code: 'UNKNOWN_OBJECT_3D',
+        lineNumber: lineNo,
+        message: `Vật thể 3D obj="${assetId}" không có trong Thư viện vật thể 3D.`,
+      });
+      continue;
+    }
+    const x = m[2] !== undefined && Number.isFinite(Number(m[2])) ? Number(m[2]) : 0.95;
+    const z = m[3] !== undefined && Number.isFinite(Number(m[3])) ? Number(m[3]) : 0.45;
+    const scale = m[4] !== undefined && Number.isFinite(Number(m[4])) && Number(m[4]) > 0.1 ? Number(m[4]) : 1;
+    const tailParts = (m[5] ?? '').split(':').map((s) => s.trim()).filter(Boolean);
+    const anim = tailParts[0] || 'idle';
+    let interact: ScriptSceneObject['interact'] = 'none';
+    if (tailParts[1]) {
+      const check = ScriptObjectInteractionSchema.safeParse(tailParts[1]);
+      if (check.success) interact = check.data;
+    }
+    const actor: 'speaker' | 'partner' = tailParts[2] === 'partner' ? 'partner' : 'speaker';
+    result.push({
+      asset_id: assetId,
+      x,
+      y: 0,
+      z,
+      scale,
+      rot_y: 0,
+      anim,
+      interact,
+      actor,
+    });
+  }
+  return result;
+}
+
 /**
- * Parses and validates script.md against Section 5.2 rules, pack manifest, and voice supported_tags.
+ * Parses and validates script.md against Section 5.2 rules, pack manifest,
+ * voice supported_tags, and the 3D Shared Asset Library catalog.
  */
 export function parseAndValidateScript(
   markdown: string,
   manifest: PackManifest,
-  supportedInlineTags: readonly string[] = ['thở dài', 'ngập ngừng', 'nhấn mạnh', 'cười nhẹ', 'thì thầm']
+  supportedInlineTags: readonly string[] = ['thở dài', 'ngập ngừng', 'nhấn mạnh', 'cười nhẹ', 'thì thầm'],
+  knownObjectIds?: ReadonlySet<string>
 ): ScriptParseResult {
   const issues: ScriptValidationIssue[] = [];
   const rawLines = markdown.replace(/\r\n/g, '\n').split('\n');
@@ -146,6 +280,7 @@ export function parseAndValidateScript(
   let currentScene = manifest.environments[0]?.id ?? '';
   let currentMood: MoodType = 'neutral';
   let currentTimeOfDay: TimeOfDay | undefined;
+  let currentSceneObjects: ScriptSceneObject[] = [];
 
   const envIds = new Set(manifest.environments.map((e) => e.id));
   const propIds = new Set(manifest.hero_props.map((p) => p.id));
@@ -161,6 +296,7 @@ export function parseAndValidateScript(
     if (sceneMatch?.[1]) {
       currentScene = sceneMatch[1];
       currentTimeOfDay = sceneMatch[2] ? (sceneMatch[2].toLowerCase() as TimeOfDay) : undefined;
+      currentSceneObjects = [];
       if (!envIds.has(currentScene)) {
         issues.push({
           severity: 'error',
@@ -169,6 +305,29 @@ export function parseAndValidateScript(
           message: `Bối cảnh @scene "${currentScene}" không tồn tại trong pack "${manifest.id}".`,
         });
       }
+      continue;
+    }
+
+    // Scene 3D object directive: @object <asset_id> x=-1.1 z=0.6 scale=1 rot=20 anim=walk interact=follow_character actor=speaker
+    const objectMatch = trimmed.match(/^@object\s+(.+)$/i);
+    if (objectMatch?.[1]) {
+      const parsedObj = parseObjectDirective(objectMatch[1], lineNo, issues, knownObjectIds);
+      if (parsedObj) {
+        // Replace existing object with same asset_id+actor or append
+        const idx = currentSceneObjects.findIndex(
+          (o) => o.asset_id === parsedObj.asset_id && o.actor === parsedObj.actor
+        );
+        if (idx >= 0) {
+          currentSceneObjects[idx] = parsedObj;
+        } else {
+          currentSceneObjects.push(parsedObj);
+        }
+      }
+      continue;
+    }
+
+    if (/^@clear_objects\b/i.test(trimmed)) {
+      currentSceneObjects = [];
       continue;
     }
 
@@ -247,16 +406,57 @@ export function parseAndValidateScript(
       });
     } else {
       for (const v of visual) {
-        if (v !== 'host' && !propIds.has(v)) {
+        const isKnown3D = knownObjectIds?.has(v) ?? false;
+        if (v !== 'host' && !propIds.has(v) && !isKnown3D) {
           issues.push({
             severity: 'error',
             code: 'UNKNOWN_VISUAL',
             lineNumber: lineNo,
             lineId: id,
-            message: `Asset visual="${v}" ở câu ${id} không có trong manifest pack "${manifest.id}".`,
+            message: `Asset visual="${v}" ở câu ${id} không có trong manifest pack "${manifest.id}" hoặc thư viện 3D.`,
           });
         }
       }
+    }
+
+    // Optional explicit camera angle: cam=establishing_wide|readable_action|reaction|insert|reveal_pullback|orbit|ots|low_angle|high_angle
+    let cameraIntent: CameraIntent | undefined;
+    if (attrs.cam) {
+      const parsedCam = CameraIntentSchema.safeParse(attrs.cam);
+      if (!parsedCam.success) {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_CAMERA',
+          lineNumber: lineNo,
+          lineId: id,
+          message: `Góc quay cam="${attrs.cam}" ở câu ${id} không hợp lệ (chỉ nhận ${CameraIntentSchema.options.join('|')}).`,
+        });
+      } else {
+        cameraIntent = parsedCam.data;
+      }
+    }
+
+    // Optional extra background/supporting characters in frame: extras=ba_ban_nuoc,cau_be_ban_bao
+    const extras = attrs.extras
+      ? attrs.extras
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+
+    // Optional inline 3D objects merged with active scene @object directives
+    const inlineObjects = attrs.obj
+      ? parseInlineObjAttr(attrs.obj, lineNo, issues, knownObjectIds)
+      : [];
+    const mergedSceneObjects: ScriptSceneObject[] = [
+      ...currentSceneObjects.map((o) => ({ ...o })),
+    ];
+    for (const obj of inlineObjects) {
+      const idx = mergedSceneObjects.findIndex(
+        (o) => o.asset_id === obj.asset_id && o.actor === obj.actor
+      );
+      if (idx >= 0) mergedSceneObjects[idx] = obj;
+      else mergedSceneObjects.push(obj);
     }
 
     let action: ActionType | undefined;
@@ -365,11 +565,14 @@ export function parseAndValidateScript(
       mood,
       speaker,
       visual: visual.length > 0 ? visual : ['host'],
+      camera_intent: cameraIntent,
       action,
       act: actSteps,
       fx: fxList,
       look_at: attrs.look_at,
       partner: attrs.partner,
+      extras,
+      scene_objects: mergedSceneObjects,
       time_of_day: lineTimeOfDay,
       sfx,
       inlineTags,

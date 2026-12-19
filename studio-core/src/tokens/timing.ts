@@ -49,6 +49,7 @@ export const TIMING = {
     carry: { anticipationFrames: 2, overshootRatio: 0.04, settleFrames: 4, easing: 'easeInOutCubic' },
     open_door: { anticipationFrames: 4, overshootRatio: 0.09, settleFrames: 6, easing: 'easeOutBack' },
     sit: { anticipationFrames: 4, overshootRatio: 0.06, settleFrames: 6, easing: 'easeOutQuart' },
+    stand_up: { anticipationFrames: 4, overshootRatio: 0.05, settleFrames: 5, easing: 'easeInOutCubic' },
     point_at: { anticipationFrames: 2, overshootRatio: 0.14, settleFrames: 4, easing: 'easeOutBack', fastAction: true },
     hand_over: { anticipationFrames: 3, overshootRatio: 0.06, settleFrames: 4, easing: 'easeInOutCubic' },
     read: { anticipationFrames: 2, overshootRatio: 0.03, settleFrames: 4, easing: 'easeInOutCubic' },

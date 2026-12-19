@@ -767,6 +767,8 @@ export class Actor3DRig {
         headTurnY?: number;
         headTiltZ?: number;
         sitBlend?: number;
+        /** Optional chair seat top height in actor native units (worldSeatHeightM / actorWorldScale) so pelvis rests cleanly ON the seat without sinking */
+        seatHeightNative?: number | null;
         walkWeight?: number;
         walkPhaseRad?: number;
         cupLiquidLevel01?: number;
@@ -811,10 +813,25 @@ export class Actor3DRig {
     const walkWeight = THREE.MathUtils.clamp(inter?.walkWeight ?? 0, 0, 1);
     const walkPhase = inter?.walkPhaseRad ?? 0;
 
-    // Smooth seated pelvis lowering while keeping knees bent + feet planted on y = 0!
+    // Seated pelvis alignment: if a real chair seat height is provided, rest pelvis cleanly ON TOP
+    // of the seat surface (+0.048 native hip thickness) so the actor NEVER sinks through the seat slab!
     const legLen = TOKENS.limb.legLength * this.spec.body.scale[1];
-    const seatPelvisDrop = sitBlend * (legLen * 0.44);
+    const defaultSeatedPelvisY = Math.max(
+      TOKENS.limb.footHeight + legLen * 0.54,
+      pose.pelvisY - legLen * 0.40
+    );
+    const targetSeatedPelvisY =
+      typeof inter?.seatHeightNative === 'number' && Number.isFinite(inter.seatHeightNative)
+        ? Math.max(
+            TOKENS.limb.footHeight + legLen * 0.52,
+            inter.seatHeightNative / Math.max(0.25, this.spec.height_ch) + 0.048
+          )
+        : defaultSeatedPelvisY;
     const walkBounce = walkWeight * (Math.abs(Math.cos(walkPhase)) * 0.032 - 0.01);
+    const effectivePelvisY =
+      THREE.MathUtils.lerp(pose.pelvisY, targetSeatedPelvisY, sitBlend) + walkBounce * (1 - sitBlend);
+    // Shift hips gently back over seat center when sitting so knees clear front chair edge cleanly
+    const seatedBackZ = -sitBlend * 0.065;
 
     this.squashRoot.scale.set(
       this.spec.height_ch * squashScale.x,
@@ -824,8 +841,8 @@ export class Actor3DRig {
 
     this.pelvisGroup.position.set(
       holdOffsetX * (1 - sitBlend * 0.7),
-      Math.max(TOKENS.limb.footHeight + legLen * 0.52, pose.pelvisY - seatPelvisDrop + walkBounce),
-      0
+      effectivePelvisY,
+      seatedBackZ
     );
 
     const torsoLeanExtra = inter?.torsoLeanX ?? 0;
@@ -913,12 +930,12 @@ export class Actor3DRig {
     const standKneeL = THREE.MathUtils.lerp(pose.leftKneeBend, 0.08 + liftL * 0.42, walkWeight);
     const standKneeR = THREE.MathUtils.lerp(pose.rightKneeBend, 0.08 + liftR * 0.42, walkWeight);
 
-    // Seated angles: hip pitches forward (-1.42 rad), knee bends downward (+1.42 rad) so shins stay vertical & feet rest flat on floor!
-    this.leftHipGroup.rotation.set(THREE.MathUtils.lerp(standHipL, -1.42, sitBlend), 0, 0);
-    this.leftKneeGroup.rotation.set(THREE.MathUtils.lerp(standKneeL, 1.42, sitBlend), 0, 0);
+    // Seated angles: thighs rest flat horizontally (-1.48 rad), knees bend vertically (+1.48 rad) cleanly over chair edge
+    this.leftHipGroup.rotation.set(THREE.MathUtils.lerp(standHipL, -1.48, sitBlend), 0, 0);
+    this.leftKneeGroup.rotation.set(THREE.MathUtils.lerp(standKneeL, 1.48, sitBlend), 0, 0);
 
-    this.rightHipGroup.rotation.set(THREE.MathUtils.lerp(standHipR, -1.42, sitBlend), 0, 0);
-    this.rightKneeGroup.rotation.set(THREE.MathUtils.lerp(standKneeR, 1.42, sitBlend), 0, 0);
+    this.rightHipGroup.rotation.set(THREE.MathUtils.lerp(standHipR, -1.48, sitBlend), 0, 0);
+    this.rightKneeGroup.rotation.set(THREE.MathUtils.lerp(standKneeR, 1.48, sitBlend), 0, 0);
 
     const jumpFactor = Math.max(0.55, 1 - Math.min(pose.leftFootY, pose.rightFootY) * 0.9);
     this.blobShadow.scale.set(jumpFactor, 1, jumpFactor * 1.38);

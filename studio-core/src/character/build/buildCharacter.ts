@@ -1513,35 +1513,48 @@ export function buildCharacter(
   });
 
   // 5b. Hidden-by-default interactive porcelain teacup on rightHandGroup (visible ONLY during drink_cup/sit_drink!)
+  // Cup body is positioned forward (+Z = +0.095) of the right hand with handle gripped cleanly by the fingers
+  // so the cup projects clearly outside the torso and chibi head across all 10 bodyTypes.
   const actionCupGroup = new THREE.Group();
   actionCupGroup.name = 'action_prop_cup';
   actionCupGroup.visible = false;
   {
-    const cupBody = new THREE.CylinderGeometry(0.068, 0.048, 0.115, 12);
-    cupBody.translate(-0.082, 0.042, 0.045);
-    const cupHandle = new THREE.TorusGeometry(0.036, 0.011, 6, 12, Math.PI * 1.15);
+    const cupX = -0.015;
+    const cupY = 0.048;
+    const cupZ = 0.095;
+    const cupBody = new THREE.CylinderGeometry(0.072, 0.052, 0.122, 14);
+    cupBody.translate(cupX, cupY, cupZ);
+    const cupHandle = new THREE.TorusGeometry(0.038, 0.012, 6, 12, Math.PI * 1.15);
     cupHandle.rotateZ(-Math.PI * 0.57);
-    cupHandle.translate(-0.018, 0.042, 0.045);
-    const cupRim = new THREE.TorusGeometry(0.068, 0.007, 6, 14);
+    cupHandle.translate(cupX + 0.068, cupY, cupZ - 0.008);
+    const cupRim = new THREE.TorusGeometry(0.072, 0.008, 6, 14);
     cupRim.rotateX(Math.PI * 0.5);
-    cupRim.translate(-0.082, 0.098, 0.045);
-    const cupMesh = new THREE.Mesh(
-      mergeParts([cupBody, cupHandle, cupRim]),
-      createCharacterToonMat('#f4efe4')
-    );
+    cupRim.translate(cupX, cupY + 0.059, cupZ);
+    const cupMergedGeo = mergeParts([cupBody, cupHandle, cupRim]);
+    const cupMesh = new THREE.Mesh(cupMergedGeo, createCharacterToonMat('#f7f1e3'));
     cupMesh.name = 'action_prop_cup_body';
     cupMesh.castShadow = true;
 
+    // Subtle warm band around cup waist so cup silhouette reads immediately against light or dark outfits
+    const bandGeo = new THREE.CylinderGeometry(0.066, 0.060, 0.024, 14, 1, true);
+    bandGeo.translate(cupX, cupY + 0.004, cupZ);
+    const bandMesh = new THREE.Mesh(bandGeo, createCharacterToonMat('#c86b3c'));
+    bandMesh.name = 'action_prop_cup_band';
+
+    // Crisp toon outline so teacup pops cleanly in every camera angle
+    const cupOutline = createDeformedOutlineMesh(cupMergedGeo, 0.0085, 'action_prop_cup_outline');
+
     const teaLiquid = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.058, 0.058, 0.008, 12),
+      new THREE.CylinderGeometry(0.062, 0.062, 0.008, 12),
       createCharacterToonMat('#8c5319')
     );
     teaLiquid.name = 'tea_liquid';
-    teaLiquid.position.set(-0.082, 0.090, 0.045);
-    teaLiquid.userData.baseY = 0.036;
-    teaLiquid.userData.fullY = 0.090;
+    teaLiquid.position.set(cupX, cupY + 0.050, cupZ);
+    teaLiquid.userData.baseY = cupY - 0.004;
+    teaLiquid.userData.fullY = cupY + 0.050;
 
-    actionCupGroup.add(cupMesh, teaLiquid);
+    actionCupGroup.userData.cupCenterLocal = [cupX, cupY, cupZ];
+    actionCupGroup.add(cupMesh, bandMesh, cupOutline, teaLiquid);
   }
   builtLimbs.rightHandGroup.add(actionCupGroup);
 
@@ -1589,7 +1602,8 @@ export function buildCharacter(
 
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
-      const isActionOnlyProp = obj.parent?.name === 'action_prop_cup';
+      const isActionOnlyProp =
+        obj.parent?.name === 'action_prop_cup' || obj.parent?.parent?.name === 'action_prop_cup';
       if (!isActionOnlyProp) {
         meshCount++;
       }

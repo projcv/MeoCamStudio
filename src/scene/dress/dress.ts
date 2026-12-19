@@ -925,22 +925,39 @@ function createCompositePropMesh(
     }
 
     case 'explorer_tent': {
-      // Classic A-frame canvas explorer tent with wooden poles & rolled camp mat
-      batch.add(cream, new THREE.CylinderGeometry(0.02, w * 0.62, d, 3), {
-        pos: [0, h * 0.46, 0],
-        rot: [Math.PI * 0.5, Math.PI, 0],
-        scale: [1.0, 1.0, h / Math.max(0.5, w * 0.62)],
+      // True grounded A-frame canvas explorer tent (2 sloped panels + gable ends + ridge pole + camp mat)
+      const halfW = w * 0.5;
+      const slopeLen = Math.hypot(halfW, h);
+      const slopeAng = Math.atan2(h, halfW);
+      // Left & right pitched canvas slopes meeting cleanly at top ridge y = h
+      for (const side of [-1, 1]) {
+        batch.add(cream, new THREE.BoxGeometry(slopeLen, 0.055, d), {
+          pos: [side * halfW * 0.5, h * 0.5, 0],
+          rot: [0, 0, -side * slopeAng],
+        });
+      }
+      // Solid triangular prism inner canvas core (equal top/bottom radius, lying flat along Z with ridge up)
+      const prismR = Math.min(halfW * 0.92, h * 0.62);
+      batch.add(cream, new THREE.CylinderGeometry(prismR, prismR, d - 0.06, 3), {
+        pos: [0, prismR * 0.5, 0],
+        rot: [-Math.PI * 0.5, 0, 0],
+        scale: [halfW / Math.max(0.2, prismR * 0.866), 1, h / Math.max(0.2, prismR * 1.5)],
       });
-      batch.add(cloth, new THREE.BoxGeometry(w * 0.34, h * 0.68, 0.06), {
-        pos: [0, h * 0.34, d * 0.49],
+      // Dark interior entrance flap + wooden ridge pole + front/rear support poles
+      batch.add(cloth, new THREE.BoxGeometry(w * 0.34, h * 0.64, 0.06), {
+        pos: [0, h * 0.32, d * 0.49],
+      });
+      batch.add(woodDark, new THREE.CylinderGeometry(0.028, 0.028, d + 0.14, 6), {
+        pos: [0, h + 0.01, 0],
+        rot: [Math.PI * 0.5, 0, 0],
       });
       for (const sz of [-1, 1]) {
-        batch.add(woodDark, new THREE.CylinderGeometry(0.025, 0.028, h + 0.12, 6), {
-          pos: [0, (h + 0.12) * 0.5, sz * (d * 0.51)],
+        batch.add(woodDark, new THREE.CylinderGeometry(0.025, 0.028, h + 0.08, 6), {
+          pos: [0, (h + 0.08) * 0.5, sz * (d * 0.51)],
         });
       }
       batch.add(tealCloth, new THREE.CylinderGeometry(0.10, 0.10, 0.58, 8), {
-        pos: [w * 0.52, 0.10, 0.2],
+        pos: [w * 0.56, 0.10, 0.2],
         rot: [Math.PI * 0.5, 0, 0.25],
       });
       break;

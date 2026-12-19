@@ -3,13 +3,18 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  Layers,
+  Menu,
+  Moon,
   Pause,
   Play,
   RotateCcw,
   SkipBack,
   SkipForward,
+  Sun,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import channelConfigJson from '../config/channel.config.json';
 import studioConfigJson from '../config/studio.config.json';
@@ -50,10 +55,22 @@ import {
   StudioViewport3D,
   type ContactSheetStill,
   type LookDevSettings,
+  type RenderedEpisodeVideo,
   type RenderTelemetry,
   type StudioViewportHandle,
+  type VideoRenderProgress,
 } from './components/StudioViewport3D';
-import { ScriptPlannerDrawer } from './components/ScriptPlannerDrawer';
+import {
+  ScriptPlannerDrawer,
+  type ScriptVideoGenerationRequest,
+} from './components/ScriptPlannerDrawer';
+import { SceneAssetLayerBar } from './components/SceneAssetLayerBar';
+import {
+  createPlacedSceneAsset,
+  mergeAssetCatalog,
+  type PlacedSceneAsset,
+  type StudioAsset,
+} from './studio/assetLibrary';
 import { QaContactSheetDrawer } from './components/QaContactSheetDrawer';
 import { ExportPackageDrawer } from './components/ExportPackageDrawer';
 import {
@@ -64,12 +81,39 @@ import {
 import {
   SceneStudioDrawer,
   type SceneCameraLiveStatus,
+  type SceneInteractionDemoId,
   type ScenePreviewState,
 } from './components/SceneStudioDrawer';
+import { ProjectManagerDrawer } from './components/ProjectManagerDrawer';
+import {
+  buildRuntimePackManifest,
+  buildUnifiedProjectCatalog,
+  createDefaultProjectWorkspace,
+  deleteCustomCharacter,
+  upsertCustomCharacter,
+  type ProjectWorkspaceState,
+} from './studio/projectRegistry';
+import {
+  buildAgentGuideData,
+  buildAgentScriptPromptMarkdown,
+  createAgentStarterScript,
+} from './studio/agentScriptGuide';
+import type { InteractivePropMeta } from '../studio-core/src/packs/storytelling/propCatalog';
+import type { CharacterActionMode, CharacterWorkshopSpec } from '../studio-core/src/character';
+import type { TimeOfDayV3 } from './scene/SceneSpec';
 import { UI_SLOT_PRESETS } from './camera/presets';
 import { getSceneSpecV3 } from './scene/specs';
+import { useStudioTheme } from './studio/theme';
 
-type ActiveDrawer = 'none' | 'character' | 'scene' | 'script' | 'qa' | 'export';
+type ActiveDrawer = 'none' | 'project' | 'character' | 'scene' | 'script' | 'qa' | 'export';
+
+const NAV_TABS: readonly { id: Exclude<ActiveDrawer, 'qa' | 'export'>; label: string }[] = [
+  { id: 'none', label: 'Sân khấu' },
+  { id: 'project', label: 'Thư viện' },
+  { id: 'character', label: 'Nhân vật' },
+  { id: 'scene', label: 'Bối cảnh' },
+  { id: 'script', label: 'Kịch bản' },
+];
 
 const CHANNEL_CONFIG = ChannelConfigSchema.parse(channelConfigJson);
 const STUDIO_CONFIG = StudioConfigSchema.parse(studioConfigJson);
@@ -85,6 +129,8 @@ function formatTimecode(frame: number, fps: number): string {
 }
 
 export default function App() {
+  const { theme, toggleTheme } = useStudioTheme();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [selectedPresetSlug, setSelectedPresetSlug] = useState(EPISODE_PRESETS[1]?.slug ?? EPISODE_PRESETS[0]!.slug);
   const [scriptMarkdown, setScriptMarkdown] = useState(EPISODE_PRESETS[1]?.markdown ?? EPISODE_PRESETS[0]!.markdown);
   const [activeFormatKey, setActiveFormatKey] = useState<string>('full_16x9');
@@ -155,9 +201,33 @@ export default function App() {
     isSoftwareGl: false,
   });
 
+  const [projectWorkspace, setProjectWorkspace] = useState<ProjectWorkspaceState>(() =>
+    createDefaultProjectWorkspace()
+  );
+
+  const [isRenderingVideo, setIsRenderingVideo] = useState(false);
+  const [videoProgress, setVideoProgress] = useState<VideoRenderProgress | null>(null);
+  const [videoError, setVideoError] = useState<string | null>(null);
+  const [renderedVideo, setRenderedVideo] = useState<RenderedEpisodeVideo | null>(null);
+
+  const [layerBarOpen, setLayerBarOpen] = useState(false);
+  const [selectedPlacedAssetId, setSelectedPlacedAssetId] = useState<string | null>(null);
+  const [clipboardPlacedAsset, setClipboardPlacedAsset] = useState<PlacedSceneAsset | null>(null);
+
   const viewportRef = useRef<StudioViewportHandle | null>(null);
   const audioRef = useRef<StudioAudioEngine | null>(null);
   const lastTriggeredSfxRef = useRef<string>('');
+  const videoAbortRef = useRef<AbortController | null>(null);
+  const renderedVideoUrlRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    return () => {
+      videoAbortRef.current?.abort();
+      if (renderedVideoUrlRef.current) {
+        URL.revokeObjectURL(renderedVideoUrlRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const engine = new StudioAudioEngine();
@@ -168,14 +238,53 @@ export default function App() {
     };
   }, []);
 
+  const runtimeManifest = useMemo(
+    () => buildRuntimePackManifest(STORYTELLING_MANIFEST, projectWorkspace),
+    [projectWorkspace]
+  );
+
+  const agentGuide = useMemo(
+    () =>
+      buildAgentGuideData({
+        workspace: projectWorkspace,
+        sfxCatalog: SFX_CATALOG,
+        bgmCatalog: BGM_CATALOG,
+        voiceProfiles: voiceProfilesJson,
+      }),
+    [projectWorkspace]
+  );
+
+  const agentPromptMarkdown = useMemo(
+    () =>
+      buildAgentScriptPromptMarkdown({
+        workspace: projectWorkspace,
+        manifest: runtimeManifest,
+        sfxCatalog: SFX_CATALOG,
+        bgmCatalog: BGM_CATALOG,
+        voiceProfiles: voiceProfilesJson,
+      }),
+    [projectWorkspace, runtimeManifest]
+  );
+
+  const sharedAssetById = useMemo(() => {
+    const merged = mergeAssetCatalog(projectWorkspace.customAssets);
+    return new Map<string, StudioAsset>(merged.map((a) => [a.assetId, a]));
+  }, [projectWorkspace.customAssets]);
+
+  const knownObjectIds = useMemo(
+    () => new Set<string>(sharedAssetById.keys()),
+    [sharedAssetById]
+  );
+
   const parseResult = useMemo(
     () =>
       parseAndValidateScript(
         scriptMarkdown,
-        STORYTELLING_MANIFEST,
-        voiceProfilesJson.supported_tags
+        runtimeManifest,
+        voiceProfilesJson.supported_tags,
+        knownObjectIds
       ),
-    [scriptMarkdown]
+    [scriptMarkdown, runtimeManifest, knownObjectIds]
   );
 
   const lastValidScriptRef = useRef(parseResult.script);
@@ -187,7 +296,7 @@ export default function App() {
   const timings = useMemo(() => generateDeterministicTimings(activeScript), [activeScript]);
 
   const fullPlan = useMemo(() => {
-    const built = buildFullShotPlan(activeScript, timings, STORYTELLING_MANIFEST);
+    const built = buildFullShotPlan(activeScript, timings, runtimeManifest);
     return {
       ...built,
       shots: built.shots.map((s) => ({
@@ -196,11 +305,116 @@ export default function App() {
         muted_ok: mutedApproved ? true : s.muted_ok,
       })),
     };
-  }, [activeScript, timings, lockedShotIds, mutedApproved]);
+  }, [activeScript, timings, runtimeManifest, lockedShotIds, mutedApproved]);
+
+  const activeEpisodePlacedAssets = useMemo(() => {
+    const slug = activeScript.frontmatter.slug;
+    return projectWorkspace.sceneAssets.filter(
+      (p) => p.episodeSlug === slug || p.episodeSlug === '*'
+    );
+  }, [projectWorkspace.sceneAssets, activeScript.frontmatter.slug]);
+
+  const handleAddAssetToScene = useCallback(
+    (asset: StudioAsset) => {
+      const slug = activeScript.frontmatter.slug;
+      const existingInEpisode = projectWorkspace.sceneAssets.filter(
+        (p) => p.episodeSlug === slug || p.episodeSlug === '*'
+      );
+      const maxZ = projectWorkspace.sceneAssets.reduce((m, p) => Math.max(m, p.zIndex), 9);
+      const basePlaced = createPlacedSceneAsset(
+        asset,
+        slug,
+        Math.max(24, fullPlan.total_frames),
+        maxZ + 1
+      );
+      const slots: ReadonlyArray<readonly [number, number]> = [
+        [0.95, 0.45],
+        [-0.95, 0.45],
+        [1.55, -0.35],
+        [-1.45, -0.35],
+        [0.65, 1.15],
+        [-0.65, 1.15],
+      ];
+      const slot = slots[existingInEpisode.length % slots.length]!;
+      const placed: PlacedSceneAsset = {
+        ...basePlaced,
+        worldX: slot[0],
+        worldZ: slot[1],
+      };
+      setProjectWorkspace((prev) => ({
+        ...prev,
+        sceneAssets: [...prev.sceneAssets, placed],
+      }));
+      setSelectedPlacedAssetId(placed.instanceId);
+      setLayerBarOpen(true);
+      setActiveDrawer('none');
+    },
+    [activeScript.frontmatter.slug, fullPlan.total_frames, projectWorkspace.sceneAssets]
+  );
+
+  const handleUpdatePlacedAsset = useCallback((next: PlacedSceneAsset) => {
+    setProjectWorkspace((prev) => ({
+      ...prev,
+      sceneAssets: prev.sceneAssets.map((p) => (p.instanceId === next.instanceId ? next : p)),
+    }));
+  }, []);
+
+  const handleDeletePlacedAsset = useCallback((instanceId: string) => {
+    setProjectWorkspace((prev) => ({
+      ...prev,
+      sceneAssets: prev.sceneAssets.filter((p) => p.instanceId !== instanceId),
+    }));
+    setSelectedPlacedAssetId((cur) => (cur === instanceId ? null : cur));
+  }, []);
+
+  const handleDuplicatePlacedAsset = useCallback((placed: PlacedSceneAsset) => {
+    const copy: PlacedSceneAsset = {
+      ...placed,
+      instanceId: `inst_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      name: `${placed.name} (Sao)`,
+      x: Math.min(92, placed.x + 5),
+      y: Math.min(90, placed.y + 4),
+      worldX: Number(Math.min(3.5, (placed.worldX ?? 0.95) + 0.55).toFixed(2)),
+      worldZ: Number(Math.min(3.5, (placed.worldZ ?? 0.45) + 0.25).toFixed(2)),
+      zIndex: placed.zIndex + 1,
+      characterInteraction: 'none',
+      keyframes: placed.keyframes.map((k) => ({ ...k })),
+    };
+    setProjectWorkspace((prev) => ({
+      ...prev,
+      sceneAssets: [...prev.sceneAssets, copy],
+    }));
+    setSelectedPlacedAssetId(copy.instanceId);
+  }, []);
+
+  const handleCopyPlacedAsset = useCallback((placed: PlacedSceneAsset) => {
+    setClipboardPlacedAsset({ ...placed, keyframes: placed.keyframes.map((k) => ({ ...k })) });
+  }, []);
+
+  const handlePastePlacedAsset = useCallback(() => {
+    if (!clipboardPlacedAsset) return;
+    const slug = activeScript.frontmatter.slug;
+    const pasted: PlacedSceneAsset = {
+      ...clipboardPlacedAsset,
+      instanceId: `inst_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      episodeSlug: slug,
+      x: Math.min(92, clipboardPlacedAsset.x + 4),
+      y: Math.min(90, clipboardPlacedAsset.y + 3),
+      worldX: Number(Math.min(3.5, (clipboardPlacedAsset.worldX ?? 0.95) + 0.45).toFixed(2)),
+      worldZ: Number(Math.min(3.5, (clipboardPlacedAsset.worldZ ?? 0.45) + 0.2).toFixed(2)),
+      zIndex: clipboardPlacedAsset.zIndex + 1,
+      keyframes: clipboardPlacedAsset.keyframes.map((k) => ({ ...k })),
+    };
+    setProjectWorkspace((prev) => ({
+      ...prev,
+      sceneAssets: [...prev.sceneAssets, pasted],
+    }));
+    setSelectedPlacedAssetId(pasted.instanceId);
+  }, [clipboardPlacedAsset, activeScript.frontmatter.slug]);
 
   const shortPlans = useMemo(
-    () => buildShortShotPlans(activeScript, timings, STORYTELLING_MANIFEST),
-    [activeScript, timings]
+    () => buildShortShotPlans(activeScript, timings, runtimeManifest),
+    [activeScript, timings, runtimeManifest]
   );
 
   const activePlan: ShotPlan = useMemo(() => {
@@ -214,11 +428,11 @@ export default function App() {
   const qaResult = useMemo(
     () =>
       runNineGateQa(activeScript, timings, activePlan, {
-        manifest: STORYTELLING_MANIFEST,
+        manifest: runtimeManifest,
         sfxCatalog: SFX_CATALOG,
         bgmCatalog: BGM_CATALOG,
       }),
-    [activeScript, timings, activePlan]
+    [activeScript, timings, activePlan, runtimeManifest]
   );
 
   const releasePackage = useMemo(
@@ -232,6 +446,18 @@ export default function App() {
         1
       ),
     [activeScript, fullPlan, shortPlans, qaResult.report]
+  );
+
+  const projectCatalog = useMemo(
+    () =>
+      buildUnifiedProjectCatalog({
+        workspace: projectWorkspace,
+        sfxCatalog: SFX_CATALOG,
+        bgmCatalog: BGM_CATALOG,
+        voiceProfiles: voiceProfilesJson,
+        episodes: EPISODE_PRESETS,
+      }),
+    [projectWorkspace]
   );
 
   const currentShot = useMemo(() => {
@@ -389,8 +615,199 @@ export default function App() {
     }
   };
 
+  const handleCancelRenderVideo = useCallback(() => {
+    videoAbortRef.current?.abort();
+  }, []);
+
+  const handleStartRenderVideo = useCallback(
+    async (req: ScriptVideoGenerationRequest) => {
+      const handle = viewportRef.current;
+      if (!handle) {
+        setVideoError('Sân khấu 3D chưa khởi tạo xong để kết xuất video.');
+        return;
+      }
+
+      const targetPlan =
+        req.planKey === 'full_16x9'
+          ? fullPlan
+          : shortPlans.find((sp) => `short_${sp.highlight_id}` === req.planKey) ?? fullPlan;
+
+      videoAbortRef.current?.abort();
+      const controller = new AbortController();
+      videoAbortRef.current = controller;
+
+      setIsPlaying(false);
+      setVideoError(null);
+      setIsRenderingVideo(true);
+      setVideoProgress({
+        frame: 0,
+        totalFrames: targetPlan.total_frames,
+        percent: 0,
+        shotId: targetPlan.shots[0]?.shot_id ?? 'S001',
+        env: targetPlan.shots[0]?.env ?? '',
+      });
+
+      try {
+        const result = await handle.renderEpisodeVideo({
+          plan: targetPlan,
+          timings,
+          includeCaptions: req.includeCaptions,
+          fps: req.fps,
+          resolution: req.resolution,
+          channelWatermark: CHANNEL_CONFIG.channelName,
+          signal: controller.signal,
+          onProgress: (prog) => setVideoProgress(prog),
+        });
+        if (renderedVideoUrlRef.current) {
+          URL.revokeObjectURL(renderedVideoUrlRef.current);
+        }
+        renderedVideoUrlRef.current = result.url;
+        setRenderedVideo(result);
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          setVideoError('Đã hủy quá trình sinh video.');
+        } else {
+          setVideoError(
+            err instanceof Error ? err.message : 'Không thể sinh video từ kịch bản hiện tại.'
+          );
+        }
+      } finally {
+        setIsRenderingVideo(false);
+        videoAbortRef.current = null;
+      }
+    },
+    [fullPlan, shortPlans, timings]
+  );
+
+  const handleLoadStarterScript = useCallback(() => {
+    const starter = createAgentStarterScript({
+      primarySpeakerId: projectWorkspace.customCharacters[0]?.spec.id ?? 'host_meocam',
+      partnerId: projectWorkspace.customCharacters[1]?.spec.id ?? 'ong_giao',
+      sceneId: 'old_study',
+    });
+    setScriptMarkdown(starter);
+    setActiveFormatKey('full_16x9');
+    setCurrentFrame(0);
+    setIsPlaying(false);
+  }, [projectWorkspace.customCharacters]);
+
   const handleFrameAdvance = useCallback((next: number) => {
     setCurrentFrame(next);
+  }, []);
+
+  const handleSaveCurrentCharacterToProject = useCallback(() => {
+    setProjectWorkspace((prev) => upsertCustomCharacter(prev, characterPreview.spec).workspace);
+  }, [characterPreview.spec]);
+
+  const handleDuplicateCharacterToProject = useCallback((spec: CharacterWorkshopSpec) => {
+    const suffix = Math.floor(Date.now() % 10000);
+    const cloned: CharacterWorkshopSpec = {
+      ...spec,
+      id: `${spec.id}_copy_${suffix}`,
+      name: `${spec.name} (Bản sao)`,
+      accessories: [...spec.accessories],
+      catFeatures: { ...spec.catFeatures },
+      palette: { ...spec.palette },
+    };
+    setProjectWorkspace((prev) => upsertCustomCharacter(prev, cloned).workspace);
+  }, []);
+
+  const handleOpenCharacterInWorkshop = useCallback(
+    (spec: CharacterWorkshopSpec, actionMode?: CharacterActionMode) => {
+      setIsPlaying(false);
+      setCharacterPreview((prev) => ({
+        ...prev,
+        spec: {
+          ...spec,
+          accessories: [...spec.accessories],
+          catFeatures: { ...spec.catFeatures },
+          palette: { ...spec.palette },
+        },
+        referenceArchetypeId: spec.archetype,
+        actionMode: actionMode ?? prev.actionMode,
+        fitTrigger: prev.fitTrigger + 1,
+      }));
+      setActiveDrawer('character');
+    },
+    []
+  );
+
+  const handleOpenSceneInStudio = useCallback((sceneId: string, timeOfDay?: TimeOfDayV3) => {
+    const nextSpec = getSceneSpecV3(sceneId);
+    const defaultMark =
+      nextSpec.stageMarks.find((m) => m.id === 'center')?.id ?? nextSpec.stageMarks[0]!.id;
+    setIsPlaying(false);
+    viewportRef.current?.resetOrbitOffset();
+    setScenePreview((prev) => ({
+      ...prev,
+      sceneId: nextSpec.id,
+      timeOfDay: timeOfDay ?? prev.timeOfDay,
+      activeMarkId: defaultMark,
+      scaleOverride: null,
+      lensOverride: null,
+      azimuthOffsetDeg: 0,
+      elevationOffsetDeg: 0,
+    }));
+    setActiveDrawer('scene');
+  }, []);
+
+  const handleTestPropInSceneStudio = useCallback((prop: InteractivePropMeta) => {
+    setIsPlaying(false);
+    setScenePreview((prev) => {
+      if (prop.kind === 'seat') {
+        return {
+          ...prev,
+          selectedSeatId: prop.id,
+          actorInteraction: 'walk_sit_drink_stand_walk',
+        };
+      }
+      if (prop.kind === 'door') {
+        return {
+          ...prev,
+          actorInteraction: 'walk_open_door_enter',
+        };
+      }
+      if (prop.kind === 'drinkware') {
+        return {
+          ...prev,
+          selectedPropId: prop.id,
+          actorInteraction: 'walk_sit_drink_stand_walk',
+        };
+      }
+      if (prop.kind === 'readable') {
+        return {
+          ...prev,
+          selectedPropId: prop.id,
+          actorInteraction: prop.id === 'laptop_open' ? 'sit_work_laptop' : 'walk_sit_read_stand_walk',
+        };
+      }
+      return {
+        ...prev,
+        selectedPropId: prop.id,
+        actorInteraction: 'hold_lamp_point',
+      };
+    });
+    setActiveDrawer('scene');
+  }, []);
+
+  const handleRunChoreographyInSceneStudio = useCallback((choreoId: SceneInteractionDemoId) => {
+    setIsPlaying(false);
+    setScenePreview((prev) => ({
+      ...prev,
+      actorInteraction: choreoId,
+    }));
+    setActiveDrawer('scene');
+  }, []);
+
+  const handlePreviewSfxFromProject = useCallback((sfxId: string) => {
+    if (!audioRef.current) return;
+    audioRef.current.toggle(true);
+    setAudioEnabled(true);
+    audioRef.current.triggerSfx(sfxId);
+  }, []);
+
+  const handleInsertSnippetIntoScript = useCallback((snippet: string) => {
+    setScriptMarkdown((prev) => `${prev.trimEnd()}\n${snippet}\n`);
   }, []);
 
   const inspectorMode: 'stage' | 'character' | 'scene' =
@@ -400,132 +817,218 @@ export default function App() {
         ? 'scene'
         : 'stage';
 
+  const handleSelectNav = (id: Exclude<ActiveDrawer, 'qa' | 'export'>) => {
+    if (id === 'character' || id === 'scene' || id === 'project') setIsPlaying(false);
+    setActiveDrawer(id === 'none' ? 'none' : activeDrawer === id ? 'none' : id);
+    setMobileNavOpen(false);
+  };
+
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#141210] text-[#f5f2eb] overflow-hidden">
-      {/* Strict 3-Zone Top Bar Contract (Wordmark — 5 clean nav tabs — 1 primary CTA) */}
-      <header className="h-14 shrink-0 flex items-center justify-between gap-6 px-6 border-b border-white/10 bg-[#181512] z-40">
-        {/* Zone 1: Brand Wordmark */}
-        <button
-          type="button"
-          onClick={() => setActiveDrawer('none')}
-          className="font-display text-lg font-bold tracking-tight text-[#f5f2eb] whitespace-nowrap shrink-0 hover:text-[#ffd84a] transition-colors"
-        >
-          {CHANNEL_CONFIG.channelName}
-        </button>
-
-        {/* Zone 2: 5 concise single-line nav links */}
-        <nav className="hidden md:flex items-center gap-7 text-sm font-medium">
-          {(
-            [
-              ['none', 'Sân khấu'],
-              ['character', 'Nhân vật'],
-              ['scene', 'Bối cảnh'],
-              ['script', 'Kịch bản'],
-              ['qa', 'QA 21 cổng'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                if (id === 'character' || id === 'scene') setIsPlaying(false);
-                setActiveDrawer(id === 'none' ? 'none' : activeDrawer === id ? 'none' : id);
-              }}
-              className={`whitespace-nowrap shrink-0 transition-colors ${
-                activeDrawer === id
-                  ? 'text-[#ffd84a]'
-                  : 'text-[#b8afa3] hover:text-[#f5f2eb]'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
-
-        {/* Zone 3: 1 Primary CTA */}
-        <div className="shrink-0">
+    <div className="h-screen w-screen flex flex-col bg-[var(--ui-bg)] text-[var(--ui-text)] overflow-hidden transition-colors duration-200">
+      {/* Strict 3-Zone Top Bar Contract (Wordmark — 5 clean nav tabs — Theme Toggle + 1 primary CTA) */}
+      <header className="relative h-14 shrink-0 flex items-center justify-between gap-4 px-4 sm:px-6 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] z-40 transition-colors duration-200">
+        {/* Zone 1: Brand Wordmark + Mobile Menu Trigger */}
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => setActiveDrawer(activeDrawer === 'export' ? 'none' : 'export')}
-            className="px-4 py-2 text-xs font-semibold text-[#141210] bg-[#f97316] hover:bg-[#ea580c] rounded-md transition-colors whitespace-nowrap shrink-0"
+            onClick={() => setMobileNavOpen((prev) => !prev)}
+            aria-label={mobileNavOpen ? 'Đóng điều hướng' : 'Mở điều hướng'}
+            className="md:hidden p-1.5 rounded-md text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)] hover:bg-[var(--ui-surface-2)] transition-colors"
+          >
+            {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveDrawer('none');
+              setMobileNavOpen(false);
+            }}
+            className="font-display text-lg font-bold tracking-tight text-[var(--ui-text)] whitespace-nowrap shrink-0 hover:text-[var(--ui-highlight)] transition-colors"
+          >
+            {CHANNEL_CONFIG.channelName}
+          </button>
+        </div>
+
+        {/* Zone 2: 5 concise single-line nav links with crisp active underline */}
+        <nav className="hidden md:flex items-center gap-6 h-full text-sm font-medium" aria-label="Điều hướng Studio">
+          {NAV_TABS.map((tab) => {
+            const active = activeDrawer === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => handleSelectNav(tab.id)}
+                className={`relative h-full flex items-center whitespace-nowrap shrink-0 transition-colors ${
+                  active
+                    ? 'text-[var(--ui-highlight)] font-semibold'
+                    : 'text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)]'
+                }`}
+              >
+                {tab.label}
+                {active && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute bottom-0 left-0 right-0 h-0.5 bg-[var(--ui-accent)] rounded-t"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Zone 3: Theme Switcher + 1 Primary CTA */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={
+              theme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'
+            }
+            title={theme === 'dark' ? 'Chuyển sang giao diện Sáng' : 'Chuyển sang giao diện Tối'}
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-md border border-[var(--ui-border)] bg-[var(--ui-surface-2)] text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)] hover:bg-[var(--ui-surface-hover)] transition-colors whitespace-nowrap shrink-0"
+          >
+            {theme === 'dark' ? (
+              <>
+                <Sun className="w-3.5 h-3.5 text-[var(--ui-highlight)]" />
+                <span className="hidden sm:inline">Sáng</span>
+              </>
+            ) : (
+              <>
+                <Moon className="w-3.5 h-3.5 text-[var(--ui-highlight)]" />
+                <span className="hidden sm:inline">Tối</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setActiveDrawer(activeDrawer === 'export' ? 'none' : 'export');
+            }}
+            className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              activeDrawer === 'export'
+                ? 'bg-[var(--ui-accent-hover)] text-[var(--ui-accent-fg)] ring-2 ring-[var(--ui-accent-border)]'
+                : 'bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] text-[var(--ui-accent-fg)]'
+            }`}
           >
             Đóng gói
           </button>
         </div>
+
+        {/* Mobile Navigation Dropdown (<md) */}
+        {mobileNavOpen && (
+          <div className="md:hidden absolute top-14 left-0 right-0 z-50 border-b border-[var(--ui-border-strong)] bg-[var(--ui-surface)] px-4 py-2.5 flex items-center gap-1.5 overflow-x-auto ui-panel-shadow">
+            {NAV_TABS.map((tab) => {
+              const active = activeDrawer === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectNav(tab.id)}
+                  className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                    active
+                      ? 'bg-[var(--ui-highlight-bg)] text-[var(--ui-highlight)] border border-[var(--ui-highlight-border)] font-semibold'
+                      : 'bg-[var(--ui-surface-2)] text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </header>
 
       {/* Main Unobstructed 3D Stage */}
       <main className="relative flex-1 min-h-0">
         {/* Quiet top-left metadata strip (no pills, no dots) */}
-        <div className="pointer-events-none absolute top-4 left-5 z-20 flex flex-wrap items-center gap-2 text-xs text-[#d6cec2] bg-[#141210]/85 px-3 py-1.5 rounded-md border border-white/10 tabular-nums">
+        <div className="pointer-events-none absolute top-4 left-4 sm:left-5 z-20 flex flex-wrap items-center gap-2 text-xs text-[var(--ui-text-secondary)] bg-[var(--ui-surface)]/92 backdrop-blur-sm px-3 py-1.5 rounded-md border border-[var(--ui-border)] shadow-sm tabular-nums">
           {inspectorMode === 'stage' ? (
             <>
-              <span className="font-mono font-semibold text-[#ffd84a]">{currentShot.shot_id}</span>
-              <span aria-hidden="true" className="text-[#787066]">
+              <span className="font-mono font-semibold text-[var(--ui-highlight)]">
+                {currentShot.shot_id}
+              </span>
+              <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
                 ·
               </span>
               <span>{currentShot.env}</span>
-              <span aria-hidden="true" className="text-[#787066]">
+              <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
                 ·
               </span>
-              <span>{currentShot.speaker}{currentShot.partner ? ` + ${currentShot.partner}` : ''}</span>
-              <span aria-hidden="true" className="text-[#787066]">
+              <span>
+                {currentShot.speaker}
+                {currentShot.partner ? ` + ${currentShot.partner}` : ''}
+                {currentShot.extras && currentShot.extras.length > 0
+                  ? ` (+${currentShot.extras.length})`
+                  : ''}
+              </span>
+              <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
                 ·
               </span>
               <span>{overrideAction ?? currentShot.action}</span>
-              <span aria-hidden="true" className="text-[#787066]">
+              {currentShot.scene_objects && currentShot.scene_objects.length > 0 && (
+                <>
+                  <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
+                    ·
+                  </span>
+                  <span>{currentShot.scene_objects.length} vật thể 3D</span>
+                </>
+              )}
+              <span aria-hidden="true" className="text-[var(--ui-text-muted)] hidden sm:inline">
                 ·
               </span>
-              <span className="font-mono text-[#9c9286]">
-                {telemetry.drawCalls} draw calls · {lookDev.steppedTwos ? 'On Twos' : 'Smooth'} ·{' '}
+              <span className="font-mono text-[var(--ui-text-muted)] hidden sm:inline">
+                {telemetry.drawCalls} DC · {lookDev.steppedTwos ? 'On Twos' : 'Smooth'} ·{' '}
                 {telemetry.grounded ? 'Bám sàn OK' : 'Lệch sàn'}
               </span>
             </>
           ) : inspectorMode === 'character' ? (
             <>
-              <span className="font-mono font-semibold text-[#ffd84a]">
+              <span className="font-mono font-semibold text-[var(--ui-highlight)]">
                 {characterPreview.spec.name}
               </span>
-              <span aria-hidden="true" className="text-[#787066]">
+              <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
                 ·
               </span>
               <span>
                 {EXPRESSIONS_REGISTRY.getOrThrow(characterPreview.spec.expression).label} /{' '}
                 {characterPreview.spec.viseme}
               </span>
-              <span aria-hidden="true" className="text-[#787066]">
+              <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
                 ·
               </span>
               <span>Xoay {characterPreview.turnaroundYawDeg}°</span>
               {characterLiveStats && (
                 <>
-                  <span aria-hidden="true" className="text-[#787066]">
+                  <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
                     ·
                   </span>
-                  <span className="font-mono text-[#a89f94]">
-                    SIG {characterLiveStats.signature.slice(0, 8)} · {characterLiveStats.drawCalls} DC
+                  <span className="font-mono text-[var(--ui-text-muted)]">
+                    SIG {characterLiveStats.signature.slice(0, 8)} · {characterLiveStats.drawCalls}{' '}
+                    DC
                   </span>
                 </>
               )}
             </>
           ) : (
             <>
-              <span className="font-semibold text-[#ffd84a]">
+              <span className="font-semibold text-[var(--ui-highlight)]">
                 {getSceneSpecV3(scenePreview.sceneId).titleVi}
               </span>
-              <span aria-hidden="true" className="text-[#787066]">
+              <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
                 ·
               </span>
               <span>{scenePreview.timeOfDay}</span>
-              <span aria-hidden="true" className="text-[#787066]">
+              <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
                 ·
               </span>
               <span>{scenePreview.viewMode}</span>
-              <span aria-hidden="true" className="text-[#787066]">
+              <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
                 ·
               </span>
               <span className="font-mono">{scenePreview.aspect}</span>
-              <span aria-hidden="true" className="text-[#787066]">
+              <span aria-hidden="true" className="text-[var(--ui-text-muted)]">
                 ·
               </span>
               <span>Seed #{scenePreview.seed}</span>
@@ -547,6 +1050,7 @@ export default function App() {
           lookDev={lookDev}
           inspectorMode={inspectorMode}
           characterPreview={characterPreview}
+          customCharacters={projectWorkspace.customCharacters}
           onChangeCharacterPreview={setCharacterPreview}
           onCharacterWorkshopStats={setCharacterLiveStats}
           scenePreview={scenePreview}
@@ -554,12 +1058,21 @@ export default function App() {
           onSceneCameraStatus={setSceneCameraStatus}
           onFrameAdvance={handleFrameAdvance}
           onTelemetryUpdate={setTelemetry}
+          placedAssets={activeEpisodePlacedAssets}
+          assetById={sharedAssetById}
+          projectGraphicStyle={projectWorkspace.projectGraphicStyle}
+          selectedPlacedAssetId={layerBarOpen ? selectedPlacedAssetId : null}
+          onSelectPlacedAsset={(id) => {
+            setSelectedPlacedAssetId(id);
+            if (id) setLayerBarOpen(true);
+          }}
+          onUpdatePlacedAsset={handleUpdatePlacedAsset}
         />
 
         {/* Collapsible Bottom Control Dock (only in Stage mode so Character/Scene workshops stay clean) */}
         {inspectorMode === 'stage' && (
           <div
-            className={`fixed left-1/2 -translate-x-1/2 z-20 w-[94vw] max-w-[1020px] transition-transform duration-200 ${
+            className={`fixed left-1/2 -translate-x-1/2 z-20 w-[94vw] max-w-[1040px] transition-transform duration-200 ${
               dockCollapsed ? 'translate-y-[calc(100%-26px)] bottom-3' : 'bottom-4 translate-y-0'
             }`}
           >
@@ -567,7 +1080,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setDockCollapsed((c) => !c)}
-                className="flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-[#b8afa3] hover:text-[#f5f2eb] bg-[#1a1714] border border-b-0 border-white/12 rounded-t-md transition-colors whitespace-nowrap"
+                className="flex items-center gap-1.5 px-3 py-1 text-[11px] font-medium text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)] bg-[var(--ui-surface)] border border-b-0 border-[var(--ui-border-strong)] rounded-t-md transition-colors whitespace-nowrap"
               >
                 {dockCollapsed ? (
                   <>
@@ -583,7 +1096,7 @@ export default function App() {
               </button>
             </div>
 
-            <div className="bg-[#1a1714] border border-white/12 rounded-lg p-3.5 shadow-2xl space-y-2.5">
+            <div className="bg-[var(--ui-surface)]/96 backdrop-blur-sm border border-[var(--ui-border-strong)] rounded-lg p-3.5 ui-panel-shadow space-y-2.5">
               {/* Row 1: Transport & Shot-Segmented Timeline */}
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-1 shrink-0">
@@ -591,7 +1104,8 @@ export default function App() {
                     type="button"
                     onClick={() => handleStepShot(-1)}
                     aria-label="Shot trước"
-                    className="p-2 text-[#c2b9ad] hover:text-[#f5f2eb] hover:bg-white/5 rounded-md transition-colors"
+                    title="Shot trước"
+                    className="p-2 text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)] hover:bg-[var(--ui-surface-2)] rounded-md transition-colors"
                   >
                     <SkipBack className="w-4 h-4" />
                   </button>
@@ -599,7 +1113,8 @@ export default function App() {
                     type="button"
                     onClick={() => setIsPlaying((p) => !p)}
                     aria-label={isPlaying ? 'Tạm dừng' : 'Phát'}
-                    className="p-2 text-[#141210] bg-[#ffd84a] hover:bg-[#facc15] rounded-md transition-colors"
+                    title="Phát / Tạm dừng (Space)"
+                    className="p-2 text-[var(--ui-play-fg)] bg-[var(--ui-play-bg)] hover:bg-[var(--ui-play-hover)] rounded-md transition-colors"
                   >
                     {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                   </button>
@@ -607,14 +1122,15 @@ export default function App() {
                     type="button"
                     onClick={() => handleStepShot(1)}
                     aria-label="Shot tiếp theo"
-                    className="p-2 text-[#c2b9ad] hover:text-[#f5f2eb] hover:bg-white/5 rounded-md transition-colors"
+                    title="Shot tiếp theo"
+                    className="p-2 text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)] hover:bg-[var(--ui-surface-2)] rounded-md transition-colors"
                   >
                     <SkipForward className="w-4 h-4" />
                   </button>
                 </div>
 
-                <div className="flex-1 flex flex-col gap-1 min-w-0">
-                  <div className="flex h-2.5 w-full rounded overflow-hidden bg-[#2b2621] gap-px">
+                <div className="flex-1 flex flex-col gap-1.5 min-w-0">
+                  <div className="flex h-2.5 w-full rounded overflow-hidden bg-[var(--ui-track)] gap-px">
                     {activePlan.shots.map((s) => {
                       const widthPct =
                         ((s.time.end_frame - s.time.start_frame) /
@@ -632,7 +1148,9 @@ export default function App() {
                           }}
                           style={{ width: `${widthPct}%` }}
                           className={`h-full transition-colors ${
-                            active ? 'bg-[#f97316]' : 'bg-[#463f38] hover:bg-[#665c52]'
+                            active
+                              ? 'bg-[var(--ui-accent)]'
+                              : 'bg-[var(--ui-segment)] hover:bg-[var(--ui-segment-hover)]'
                           }`}
                         />
                       );
@@ -648,24 +1166,24 @@ export default function App() {
                       setCurrentFrame(Number(e.target.value));
                     }}
                     aria-label="Thanh thời gian khung hình"
-                    className="w-full accent-[#ffd84a] h-1.5 cursor-pointer"
+                    className="w-full accent-[var(--ui-accent)] h-1.5 cursor-pointer"
                   />
                 </div>
 
-                <div className="font-mono text-xs text-[#d6cec2] tabular-nums whitespace-nowrap shrink-0">
+                <div className="font-mono text-xs text-[var(--ui-text-secondary)] tabular-nums whitespace-nowrap shrink-0">
                   {formatTimecode(currentFrame, activePlan.fps)} /{' '}
                   {formatTimecode(activePlan.total_frames, activePlan.fps)}
                 </div>
               </div>
 
               {/* Row 2: Episode, Format, Tier, Look-Dev A/B switches, Actions & Quick Still */}
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/8 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-[var(--ui-border)] text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <select
                     aria-label="Chọn tập phim"
                     value={selectedPresetSlug}
                     onChange={(e) => handleSelectEpisode(e.target.value)}
-                    className="bg-[#24201c] text-[#f5f2eb] border border-white/10 rounded-md px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#f97316]"
+                    className="bg-[var(--ui-surface-2)] text-[var(--ui-text)] border border-[var(--ui-border)] rounded-md px-2.5 py-1.5 text-xs focus:outline-none focus:border-[var(--ui-accent)]"
                   >
                     {EPISODE_PRESETS.map((p) => (
                       <option key={p.slug} value={p.slug}>
@@ -682,7 +1200,7 @@ export default function App() {
                       setCurrentFrame(0);
                       setIsPlaying(false);
                     }}
-                    className="bg-[#24201c] text-[#f5f2eb] border border-white/10 rounded-md px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#f97316]"
+                    className="bg-[var(--ui-surface-2)] text-[var(--ui-text)] border border-[var(--ui-border)] rounded-md px-2.5 py-1.5 text-xs focus:outline-none focus:border-[var(--ui-accent)]"
                   >
                     <option value="full_16x9">FULL 16:9</option>
                     {shortPlans.map((sp, i) => (
@@ -692,7 +1210,7 @@ export default function App() {
                     ))}
                   </select>
 
-                  <div className="flex items-center p-0.5 bg-[#24201c] border border-white/10 rounded-md">
+                  <div className="flex items-center p-0.5 bg-[var(--ui-surface-2)] border border-[var(--ui-border)] rounded-md">
                     {(['low', 'mid', 'high'] as const).map((tier) => (
                       <button
                         key={tier}
@@ -700,8 +1218,8 @@ export default function App() {
                         onClick={() => setQualityTier(tier)}
                         className={`px-2 py-1 text-xs rounded transition-colors whitespace-nowrap ${
                           qualityTier === tier
-                            ? 'bg-[#f97316] text-[#141210] font-semibold'
-                            : 'text-[#b8afa3] hover:text-[#f5f2eb]'
+                            ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)] font-semibold'
+                            : 'text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)]'
                         }`}
                       >
                         {tier}
@@ -723,10 +1241,10 @@ export default function App() {
                         key={k}
                         type="button"
                         onClick={() => setLookDev((prev) => ({ ...prev, [k]: !prev[k] }))}
-                        className={`px-2 py-1 rounded border text-[11px] transition-colors whitespace-nowrap ${
+                        className={`px-2 py-1 rounded border text-[11px] font-medium transition-colors whitespace-nowrap ${
                           lookDev[k]
-                            ? 'border-[#ffd84a]/60 text-[#ffd84a] bg-[#ffd84a]/10'
-                            : 'border-white/10 text-[#8f857a] bg-[#24201c]'
+                            ? 'border-[var(--ui-highlight-border)] text-[var(--ui-highlight)] bg-[var(--ui-highlight-bg)]'
+                            : 'border-[var(--ui-border)] text-[var(--ui-text-muted)] bg-[var(--ui-surface-2)] hover:text-[var(--ui-text)]'
                         }`}
                       >
                         {label}
@@ -742,7 +1260,11 @@ export default function App() {
                     onChange={(e) =>
                       setOverrideAction((e.target.value || null) as ActionType | null)
                     }
-                    className="bg-[#24201c] text-[#d6cec2] border border-white/10 rounded-md px-2 py-1.5 text-xs focus:outline-none"
+                    className={`rounded-md px-2 py-1.5 text-xs border focus:outline-none ${
+                      overrideAction
+                        ? 'bg-[var(--ui-highlight-bg)] text-[var(--ui-highlight)] border-[var(--ui-highlight-border)] font-medium'
+                        : 'bg-[var(--ui-surface-2)] text-[var(--ui-text-secondary)] border-[var(--ui-border)]'
+                    }`}
                   >
                     <option value="">Hành động: Shot</option>
                     {ALL_ACTIONS.map((a) => (
@@ -758,7 +1280,11 @@ export default function App() {
                     onChange={(e) =>
                       setOverrideCamera((e.target.value || null) as CameraIntent | null)
                     }
-                    className="bg-[#24201c] text-[#d6cec2] border border-white/10 rounded-md px-2 py-1.5 text-xs focus:outline-none"
+                    className={`rounded-md px-2 py-1.5 text-xs border focus:outline-none ${
+                      overrideCamera
+                        ? 'bg-[var(--ui-highlight-bg)] text-[var(--ui-highlight)] border-[var(--ui-highlight-border)] font-medium'
+                        : 'bg-[var(--ui-surface-2)] text-[var(--ui-text-secondary)] border-[var(--ui-border)]'
+                    }`}
                   >
                     <option value="">Góc máy: Shot</option>
                     {ALL_CAMERA_INTENTS.map((c) => (
@@ -772,10 +1298,10 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setShowSafeArea((s) => !s)}
-                      className={`px-2 py-1.5 rounded-md border transition-colors whitespace-nowrap ${
+                      className={`px-2 py-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap ${
                         showSafeArea
-                          ? 'border-[#ffd84a]/60 text-[#ffd84a] bg-[#ffd84a]/10'
-                          : 'border-white/10 text-[#9c9286] bg-[#24201c]'
+                          ? 'border-[var(--ui-highlight-border)] text-[var(--ui-highlight)] bg-[var(--ui-highlight-bg)]'
+                          : 'border-[var(--ui-border)] text-[var(--ui-text-muted)] bg-[var(--ui-surface-2)] hover:text-[var(--ui-text)]'
                       }`}
                     >
                       An toàn
@@ -784,9 +1310,24 @@ export default function App() {
 
                   <button
                     type="button"
+                    onClick={() => setLayerBarOpen((v) => !v)}
+                    title="Quản lý lớp tài nguyên, transform & keyframe trên Cảnh"
+                    className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-md border text-xs font-medium transition-colors whitespace-nowrap ${
+                      layerBarOpen || activeEpisodePlacedAssets.length > 0
+                        ? 'border-[var(--ui-highlight-border)] text-[var(--ui-highlight)] bg-[var(--ui-highlight-bg)]'
+                        : 'border-[var(--ui-border)] text-[var(--ui-text-secondary)] bg-[var(--ui-surface-2)] hover:text-[var(--ui-text)]'
+                    }`}
+                  >
+                    <Layers className="w-3.5 h-3.5" />
+                    Lớp ({activeEpisodePlacedAssets.length})
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleExportStill}
                     title="Chụp ảnh tĩnh khung hình hiện tại (PNG)"
-                    className="p-1.5 rounded-md border border-white/10 text-[#d6cec2] bg-[#24201c] hover:text-[#ffd84a] transition-colors"
+                    aria-label="Chụp ảnh tĩnh khung hình hiện tại"
+                    className="p-1.5 rounded-md border border-[var(--ui-border)] text-[var(--ui-text-secondary)] bg-[var(--ui-surface-2)] hover:text-[var(--ui-highlight)] hover:border-[var(--ui-highlight-border)] transition-colors"
                   >
                     <Camera className="w-4 h-4" />
                   </button>
@@ -795,10 +1336,11 @@ export default function App() {
                     type="button"
                     onClick={handleToggleAudio}
                     title="Bật/tắt âm thanh SFX & nhạc nền"
+                    aria-label={audioEnabled ? 'Tắt âm thanh' : 'Bật âm thanh'}
                     className={`p-1.5 rounded-md border transition-colors ${
                       audioEnabled
-                        ? 'border-[#ffd84a]/60 text-[#ffd84a] bg-[#ffd84a]/10'
-                        : 'border-white/10 text-[#9c9286] bg-[#24201c] hover:text-[#f5f2eb]'
+                        ? 'border-[var(--ui-highlight-border)] text-[var(--ui-highlight)] bg-[var(--ui-highlight-bg)]'
+                        : 'border-[var(--ui-border)] text-[var(--ui-text-muted)] bg-[var(--ui-surface-2)] hover:text-[var(--ui-text)]'
                     }`}
                   >
                     {audioEnabled ? (
@@ -815,8 +1357,9 @@ export default function App() {
                       setOverrideCamera(null);
                       viewportRef.current?.resetOrbitOffset();
                     }}
-                    title="Đặt lại góc máy về mặc định"
-                    className="p-1.5 rounded-md border border-white/10 text-[#9c9286] bg-[#24201c] hover:text-[#f5f2eb] transition-colors"
+                    title="Đặt lại góc máy và hành động về mặc định"
+                    aria-label="Đặt lại góc máy và hành động về mặc định"
+                    className="p-1.5 rounded-md border border-[var(--ui-border)] text-[var(--ui-text-muted)] bg-[var(--ui-surface-2)] hover:text-[var(--ui-text)] transition-colors"
                   >
                     <RotateCcw className="w-4 h-4" />
                   </button>
@@ -828,6 +1371,56 @@ export default function App() {
       </main>
 
       {/* Studio Drawers */}
+      {activeDrawer === 'project' && (
+        <ProjectManagerDrawer
+          workspace={projectWorkspace}
+          catalog={projectCatalog}
+          activeCharacterSpec={characterPreview.spec}
+          onUpdateWorkspace={setProjectWorkspace}
+          onSaveCurrentCharacterToProject={handleSaveCurrentCharacterToProject}
+          onDuplicateCharacter={handleDuplicateCharacterToProject}
+          onDeleteCustomCharacter={(uid) =>
+            setProjectWorkspace((prev) => deleteCustomCharacter(prev, uid))
+          }
+          onOpenCharacterInWorkshop={handleOpenCharacterInWorkshop}
+          onOpenSceneInStudio={handleOpenSceneInStudio}
+          onTestPropInSceneStudio={handleTestPropInSceneStudio}
+          onRunChoreographyInSceneStudio={handleRunChoreographyInSceneStudio}
+          onApplyStageAction={(act) => {
+            setOverrideAction(act);
+            setActiveDrawer('none');
+            setIsPlaying(true);
+          }}
+          onPreviewSfx={handlePreviewSfxFromProject}
+          onInsertSnippetIntoScript={handleInsertSnippetIntoScript}
+          onAddAssetToScene={handleAddAssetToScene}
+          onClose={() => setActiveDrawer('none')}
+        />
+      )}
+
+      {inspectorMode === 'stage' && layerBarOpen && (
+        <SceneAssetLayerBar
+          placedAssets={activeEpisodePlacedAssets}
+          assetById={sharedAssetById}
+          selectedInstanceId={selectedPlacedAssetId}
+          currentFrame={currentFrame}
+          totalFrames={activePlan.total_frames}
+          hasClipboard={clipboardPlacedAsset !== null}
+          onSelectInstance={setSelectedPlacedAssetId}
+          onUpdatePlaced={handleUpdatePlacedAsset}
+          onDeletePlaced={handleDeletePlacedAsset}
+          onDuplicatePlaced={handleDuplicatePlacedAsset}
+          onCopyPlaced={handleCopyPlacedAsset}
+          onPastePlaced={handlePastePlacedAsset}
+          onJumpToFrame={(frame) => {
+            setIsPlaying(false);
+            setCurrentFrame(Math.max(0, Math.min(activePlan.total_frames - 1, frame)));
+          }}
+          onOpenAssetLibrary={() => setActiveDrawer('project')}
+          onClose={() => setLayerBarOpen(false)}
+        />
+      )}
+
       {activeDrawer === 'character' && (
         <CharacterCreatorDrawer
           open={activeDrawer === 'character'}
@@ -836,6 +1429,7 @@ export default function App() {
           onChangePreview={setCharacterPreview}
           onExportSpecJson={handleExportCharacterSpecJson}
           onCaptureCharacterSheet={handleCaptureCharacterSheet}
+          onSaveToProject={handleSaveCurrentCharacterToProject}
           onClose={() => setActiveDrawer('none')}
         />
       )}
@@ -856,15 +1450,33 @@ export default function App() {
           scriptMarkdown={scriptMarkdown}
           onChangeScript={setScriptMarkdown}
           onResetScript={() => handleSelectEpisode(selectedPresetSlug)}
+          onLoadStarterScript={handleLoadStarterScript}
           parsedScript={parseResult.script}
           issues={parseResult.issues}
-          plan={activePlan}
-          manifest={STORYTELLING_MANIFEST}
+          fullPlan={fullPlan}
+          shortPlans={shortPlans}
+          activePlan={activePlan}
+          manifest={runtimeManifest}
           qualityTier={qualityTier}
           currentShotId={currentShot.shot_id}
+          agentGuide={agentGuide}
+          agentPromptMarkdown={agentPromptMarkdown}
+          isRenderingVideo={isRenderingVideo}
+          videoProgress={videoProgress}
+          videoError={videoError}
+          renderedVideo={renderedVideo}
+          onStartRenderVideo={handleStartRenderVideo}
+          onCancelRenderVideo={handleCancelRenderVideo}
+          onDownloadTextFile={downloadTextFile}
+          onDownloadDataUrl={downloadDataUrl}
           onJumpToShot={(startFrame) => {
             setIsPlaying(false);
             setCurrentFrame(startFrame);
+          }}
+          onPreviewOnStage={() => {
+            setCurrentFrame(0);
+            setActiveDrawer('none');
+            setIsPlaying(true);
           }}
           onToggleLockShot={(shotId) =>
             setLockedShotIds((prev) => ({ ...prev, [shotId]: !prev[shotId] }))
@@ -897,7 +1509,19 @@ export default function App() {
           pkg={releasePackage}
           qaReport={qaResult.report}
           thumbnailDataUrl={thumbnailDataUrl}
+          renderedVideo={renderedVideo}
+          isRenderingVideo={isRenderingVideo}
+          videoProgress={videoProgress}
           onGenerateThumbnail={handleGenerateThumbnail}
+          onRenderFullVideo={() =>
+            handleStartRenderVideo({
+              planKey: 'full_16x9',
+              includeCaptions: true,
+              fps: 24,
+              resolution: 'hd',
+            })
+          }
+          onCancelRenderVideo={handleCancelRenderVideo}
           onDownloadTextFile={downloadTextFile}
           onDownloadDataUrl={downloadDataUrl}
           onClose={() => setActiveDrawer('none')}

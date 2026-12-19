@@ -40,11 +40,19 @@ export function createTimberTruss(params: {
       g.add(rafter);
     }
 
-    // Two knee struts (con rường)
+    // Two knee struts (con rường) connecting king post base cleanly to rafter underside
     for (const side of [-1, 1]) {
-      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.08, 0.09), woodMat);
-      strut.position.set(side * spanM * 0.22, riseM * 0.25, 0);
-      strut.rotation.z = side * 0.45;
+      const x0 = side * 0.05;
+      const y0 = 0.06;
+      const x1 = side * halfSpan * 0.34;
+      const y1 = Math.max(y0 + 0.06, riseM * 0.62 - 0.05);
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const strutLen = Math.hypot(dx, dy);
+      const strutAng = Math.atan2(dy, dx);
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(strutLen, 0.075, 0.085), woodMat);
+      strut.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0);
+      strut.rotation.z = strutAng;
       strut.name = `${name}_strut_${side < 0 ? 'w' : 'e'}`;
       g.add(strut);
     }

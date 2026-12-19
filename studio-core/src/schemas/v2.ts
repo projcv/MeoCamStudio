@@ -177,6 +177,7 @@ export const InteractionVerbSchema = z.enum([
   'carry',
   'open_door',
   'sit',
+  'stand_up',
   'point_at',
   'hand_over',
   'read',

@@ -52,17 +52,41 @@ export const ScriptFrontmatterSchema = z.object({
   highlights: z.array(HighlightRangeSchema).default([]),
 });
 
+export const ScriptObjectInteractionSchema = z.enum([
+  'none',
+  'hold_in_hand',
+  'sit_on',
+  'walk_and_interact',
+  'look_at',
+  'follow_character',
+]);
+
+export const ScriptSceneObjectSchema = z.object({
+  asset_id: z.string().min(1),
+  x: z.number().default(0.95),
+  y: z.number().default(0),
+  z: z.number().default(0.45),
+  scale: z.number().positive().default(1),
+  rot_y: z.number().default(0),
+  anim: z.string().default('idle'),
+  interact: ScriptObjectInteractionSchema.default('none'),
+  actor: z.enum(['speaker', 'partner']).default('speaker'),
+});
+
 export const ScriptLineSchema = z.object({
   id: z.string().regex(/^L\d{3,}$/),
   scene: z.string().min(1),
   mood: MoodSchema,
   speaker: z.string().min(1).default('narrator'),
   visual: z.array(z.string().min(1)).min(1),
+  camera_intent: CameraIntentSchema.optional(),
   action: ActionSchema.optional(),
   act: z.array(InteractionStepSchema).default([]),
   fx: z.array(Fx2dTypeSchema).default([]),
   look_at: z.string().optional(),
   partner: z.string().optional(),
+  extras: z.array(z.string().min(1)).default([]),
+  scene_objects: z.array(ScriptSceneObjectSchema).default([]),
   time_of_day: TimeOfDaySchema.optional(),
   sfx: z.array(z.string().min(1)).default([]),
   inlineTags: z.array(z.string()).default([]),
@@ -134,6 +158,8 @@ export const ShotSchema = z.object({
   action: ActionSchema,
   speaker: z.string().min(1).default('narrator'),
   partner: z.string().nullable().default(null),
+  extras: z.array(z.string().min(1)).default([]),
+  scene_objects: z.array(ScriptSceneObjectSchema).default([]),
   holding_prop: z.string().nullable().default(null),
   act: z.array(InteractionStepSchema).default([]),
   fx: z.array(Fx2dTypeSchema).default([]),
@@ -295,6 +321,7 @@ export const QaReportSchema = z.object({
   overall_pass: z.boolean(),
 });
 
+export type ScriptSceneObject = z.infer<typeof ScriptSceneObjectSchema>;
 export type ParsedScript = z.infer<typeof ParsedScriptSchema>;
 export type ScriptLine = z.infer<typeof ScriptLineSchema>;
 export type ScriptFrontmatter = z.infer<typeof ScriptFrontmatterSchema>;

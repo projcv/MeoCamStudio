@@ -123,9 +123,11 @@ export function buildSceneV3(
     },
     setCutawayWalls(wallIds: readonly string[]) {
       shell.setCutawayWalls(wallIds);
+      lighting.setHiddenWalls(shell.getHiddenWallIds());
     },
     updateDollhouseFade(camPos: Vec3, enabled: boolean) {
       shell.updateDollhouseFade(camPos, enabled);
+      lighting.setHiddenWalls(shell.getHiddenWallIds());
     },
     dispose() {
       const disposedGeoms = new Set<THREE.BufferGeometry>();

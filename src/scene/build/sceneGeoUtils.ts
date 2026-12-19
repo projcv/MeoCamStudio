@@ -112,6 +112,7 @@ export class SceneMaterialPool {
 export interface BatchTransform {
   readonly pos?: readonly [number, number, number];
   readonly rot?: readonly [number, number, number];
+  readonly order?: THREE.EulerOrder;
   readonly scale?: readonly [number, number, number];
 }
 
@@ -162,7 +163,7 @@ export class SceneGeometryBatcher {
       transform?.rot?.[0] ?? 0,
       transform?.rot?.[1] ?? 0,
       transform?.rot?.[2] ?? 0,
-      'XYZ'
+      transform?.order ?? 'XYZ'
     );
     this.tmpQuat.setFromEuler(this.tmpEuler);
     this.tmpScale.set(

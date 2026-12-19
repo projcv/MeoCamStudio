@@ -22,6 +22,7 @@ export interface BuiltSceneLighting {
   readonly group: THREE.Group;
   readonly getState: () => SceneLightingState;
   readonly applyTimeOfDay: (time: TimeOfDayV3, targetScene?: THREE.Scene) => SceneLightingState;
+  readonly setHiddenWalls: (hiddenWallIds: ReadonlySet<string>) => void;
 }
 
 function getLightingRigParams(spec: SceneSpecV3, time: TimeOfDayV3) {
@@ -151,6 +152,7 @@ export function buildSceneLighting(
 
   // Subtle volumetric light shafts through interior windows
   const shaftMats: THREE.MeshBasicMaterial[] = [];
+  const shaftMeshes: { mesh: THREE.Mesh; wallId: string }[] = [];
   if (spec.kind === 'interior') {
     const hw = spec.dimsReal.w * 0.5;
     const hd = spec.dimsReal.d * 0.5;
@@ -169,25 +171,26 @@ export function buildSceneLighting(
       const geom = new THREE.PlaneGeometry(op.widthM * 0.9, shaftLen);
       const mesh = new THREE.Mesh(geom, shaftMat);
       mesh.name = `light_shaft_${op.id}`;
-      mesh.userData = { isLightShaft: true, nonColliding: true, skipRaster: true };
+      mesh.userData = { isLightShaft: true, nonColliding: true, skipRaster: true, wallId: op.wall };
+      // Use 'YXZ' so pitch (Rx) slopes inward along local +Z BEFORE yaw (Ry) aligns to West/East walls
+      mesh.rotation.order = 'YXZ';
 
       const centerY = op.sillM + op.heightM * 0.45 - 0.3;
       if (op.wall === 'north') {
         mesh.position.set(op.offsetM, centerY, -hd + shaftLen * 0.45);
-        mesh.rotation.x = -Math.PI * 0.32;
+        mesh.rotation.set(-Math.PI * 0.32, 0, 0);
       } else if (op.wall === 'south') {
         mesh.position.set(op.offsetM, centerY, hd - shaftLen * 0.45);
-        mesh.rotation.x = Math.PI * 0.32;
+        mesh.rotation.set(-Math.PI * 0.32, Math.PI, 0);
       } else if (op.wall === 'west') {
         mesh.position.set(-hw + shaftLen * 0.45, centerY, op.offsetM);
-        mesh.rotation.y = Math.PI * 0.5;
-        mesh.rotation.x = -Math.PI * 0.32;
+        mesh.rotation.set(-Math.PI * 0.32, Math.PI * 0.5, 0);
       } else {
         mesh.position.set(hw - shaftLen * 0.45, centerY, op.offsetM);
-        mesh.rotation.y = -Math.PI * 0.5;
-        mesh.rotation.x = -Math.PI * 0.32;
+        mesh.rotation.set(-Math.PI * 0.32, -Math.PI * 0.5, 0);
       }
       group.add(mesh);
+      shaftMeshes.push({ mesh, wallId: op.wall });
     }
   }
 
@@ -247,5 +250,10 @@ export function buildSceneLighting(
     group,
     getState: () => currentState,
     applyTimeOfDay,
+    setHiddenWalls(hiddenWallIds: ReadonlySet<string>) {
+      for (const item of shaftMeshes) {
+        item.mesh.visible = !hiddenWallIds.has(item.wallId);
+      }
+    },
   };
 }

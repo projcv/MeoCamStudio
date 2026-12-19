@@ -19,6 +19,9 @@ export const CANONICAL_SCENE_IDS = [
   'alley_fog',
   'corridor_night',
   'bedroom_old',
+  'war_battlefield',
+  'prehistoric_valley',
+  'tropical_island',
 ] as const;
 
 export type CanonicalSceneId = (typeof CANONICAL_SCENE_IDS)[number];
@@ -54,6 +57,12 @@ export const SCENE_ID_ALIASES: Readonly<Record<string, CanonicalSceneId>> = {
   market_dawn: 'market_edge',
   bedroom_old: 'bedroom_old',
   old_bedroom: 'bedroom_old',
+  war_battlefield: 'war_battlefield',
+  battlefield: 'war_battlefield',
+  prehistoric_valley: 'prehistoric_valley',
+  dino_valley: 'prehistoric_valley',
+  tropical_island: 'tropical_island',
+  island_beach: 'tropical_island',
 };
 
 /** Strictly resolves any scene id/alias to CanonicalSceneId; throws on invalid id (Rule 5). */
@@ -62,7 +71,7 @@ export function resolveCanonicalSceneId(rawId: string): CanonicalSceneId {
   const mapped = SCENE_ID_ALIASES[key];
   if (!mapped) {
     throw new Error(
-      `[SceneSpec] Unknown scene id "${rawId}". Expected one of: ${CANONICAL_SCENE_IDS.join(', ')} (or plan aliases village_yard_dusk, market_dawn, old_bedroom).`
+      `[SceneSpec] Unknown scene id "${rawId}". Expected one of: ${CANONICAL_SCENE_IDS.join(', ')} (or plan aliases village_yard_dusk, market_dawn, old_bedroom, battlefield, dino_valley, island_beach).`
     );
   }
   return mapped;
@@ -107,6 +116,9 @@ export const SCENE_TOKENS = {
     village_yard: { w: 24.0, h: 3.6, peakH: 4.8, d: 22.0 },
     market_edge: { w: 7.6, h: 3.8, peakH: 4.5, d: 20.0 },
     bedroom_old: { w: 5.6, h: 3.1, peakH: 3.6, d: 5.0 },
+    war_battlefield: { w: 24.0, h: 5.0, peakH: 6.5, d: 24.0 },
+    prehistoric_valley: { w: 24.0, h: 5.2, peakH: 6.8, d: 24.0 },
+    tropical_island: { w: 24.0, h: 4.8, peakH: 6.2, d: 24.0 },
   },
 
   /** Architectural detailing constants (B2 & B4) */

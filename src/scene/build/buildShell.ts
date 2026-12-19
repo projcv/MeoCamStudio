@@ -31,6 +31,7 @@ export interface BuiltShell {
   readonly group: THREE.Group;
   readonly setCutawayWalls: (wallIds: readonly string[]) => void;
   readonly updateDollhouseFade: (camPos: Vec3, enabled: boolean) => void;
+  readonly getHiddenWallIds: () => ReadonlySet<string>;
 }
 
 interface ShellPalette {
@@ -226,6 +227,45 @@ function getShellPalette(spec: SceneSpecV3): ShellPalette {
         accentHex: '#dea542',
         glowHex: '#ffcc72',
         apronHex: '#928a7b',
+      };
+    case 'war_battlefield':
+      return {
+        wallHex: '#8d836b',
+        wainscotHex: '#524938',
+        floorHex: '#7d7258',
+        rugHex: '#615742',
+        woodHex: '#523b26',
+        stoneHex: '#777368',
+        tileHex: '#635c4b',
+        accentHex: '#c28b38',
+        glowHex: '#ffb85c',
+        apronHex: '#6e644d',
+      };
+    case 'prehistoric_valley':
+      return {
+        wallHex: '#84785f',
+        wainscotHex: '#4f4030',
+        floorHex: '#56753f',
+        rugHex: '#6e5234',
+        woodHex: '#4e3522',
+        stoneHex: '#575350',
+        tileHex: '#7c482c',
+        accentHex: '#ea580c',
+        glowHex: '#ff9442',
+        apronHex: '#4b6637',
+      };
+    case 'tropical_island':
+      return {
+        wallHex: '#e6d3a7',
+        wainscotHex: '#8a623c',
+        floorHex: '#e2c587',
+        rugHex: '#c7a465',
+        woodHex: '#755032',
+        stoneHex: '#9c9689',
+        tileHex: '#c96f3a',
+        accentHex: '#0ea5e9',
+        glowHex: '#ffe08a',
+        apronHex: '#d9bc7e',
       };
     case 'village_yard':
     default:
@@ -516,9 +556,10 @@ function buildSeamlessExteriorApron(
   pal: ShellPalette,
   seed: number,
   receiveShadow: boolean
-): THREE.Group {
+): { apron: THREE.Group; porchGroups: Map<string, THREE.Group> } {
   const apron = new THREE.Group();
   apron.name = 'seamless_exterior_apron';
+  const porchGroups = new Map<string, THREE.Group>();
   const { w, d } = spec.dimsReal;
   const hw = w * 0.5;
   const hd = d * 0.5;
@@ -588,36 +629,51 @@ function buildSeamlessExteriorApron(
   }
 
   // Veranda timber colonnade & tiled eave trim on traditional / campus scenes
+  // Built as per-side porch groups so hiding North/South walls in Dollhouse mode also hides that porch
   const isTraditionalOrCampus =
     spec.exterior.biome === 'village' ||
     spec.exterior.biome === 'campus' ||
     spec.exterior.biome === 'temple_hills';
 
   if (isTraditionalOrCampus) {
-    const postDist = 2.6;
-    const postH = Math.min(spec.dimsReal.h, 3.2);
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        batch.add(curbMat, new THREE.CylinderGeometry(0.14, 0.16, 0.2, 8), {
-          pos: [sx * (hw + postDist), 0.1, sz * (hd + postDist)],
+    const postDist = 1.65;
+    const postH = Math.min(spec.dimsReal.h, 3.1);
+    for (const sz of [-1, 1]) {
+      const sideId = sz < 0 ? 'north' : 'south';
+      const porchGroup = new THREE.Group();
+      porchGroup.name = `porch_${sideId}`;
+      const porchBatch = new SceneGeometryBatcher();
+
+      // Corner & center veranda timber columns on stone bases
+      for (const px of [-(hw + 0.35), 0, hw + 0.35]) {
+        porchBatch.add(curbMat, new THREE.CylinderGeometry(0.13, 0.15, 0.2, 8), {
+          pos: [px, 0.1, sz * (hd + postDist)],
         });
-        batch.add(woodMat, new THREE.CylinderGeometry(0.08, 0.095, postH, 8), {
-          pos: [sx * (hw + postDist), postH * 0.5, sz * (hd + postDist)],
+        porchBatch.add(woodMat, new THREE.CylinderGeometry(0.075, 0.09, postH, 8), {
+          pos: [px, postH * 0.5, sz * (hd + postDist)],
+        });
+        // Horizontal tie rafter linking veranda column back into the house wall
+        porchBatch.add(woodMat, new THREE.BoxGeometry(0.1, 0.11, postDist + 0.18), {
+          pos: [px, postH - 0.12, sz * (hd + postDist * 0.5)],
         });
       }
-    }
-    // Horizontal veranda eave beam + narrow tiled awning strip along north & south porch
-    for (const sz of [-1, 1]) {
-      batch.add(woodMat, new THREE.CylinderGeometry(0.08, 0.095, postH, 8), {
-        pos: [0, postH * 0.5, sz * (hd + postDist)],
+      // Horizontal veranda eave beam + continuous sloped clay-tile porch awning anchored to house wall
+      porchBatch.add(woodMat, new THREE.BoxGeometry((hw + 0.45) * 2, 0.13, 0.13), {
+        pos: [0, postH - 0.08, sz * (hd + postDist)],
       });
-      batch.add(woodMat, new THREE.BoxGeometry((hw + postDist) * 2, 0.14, 0.14), {
-        pos: [0, postH - 0.1, sz * (hd + postDist)],
-      });
-      batch.add(tileMat, new THREE.BoxGeometry((hw + postDist) * 2 + 0.6, 0.12, 1.35), {
-        pos: [0, postH + 0.08, sz * (hd + postDist - 0.45)],
+      porchBatch.add(tileMat, new THREE.BoxGeometry((hw + 0.72) * 2, 0.1, postDist + 0.55), {
+        pos: [0, postH + 0.14, sz * (hd + postDist * 0.54)],
         rot: [sz * 0.24, 0, 0],
       });
+
+      porchBatch.flushToGroup(porchGroup, {
+        namePrefix: `porch_${sideId}_part`,
+        userData: { nonColliding: true, wallId: sideId },
+        castShadow: false,
+        receiveShadow,
+      });
+      porchGroups.set(sideId, porchGroup);
+      apron.add(porchGroup);
     }
   }
 
@@ -672,7 +728,7 @@ function buildSeamlessExteriorApron(
     receiveShadow,
   });
 
-  return apron;
+  return { apron, porchGroups };
 }
 
 /**
@@ -1370,6 +1426,92 @@ function buildExteriorArchitecture(
     detailBatch.add(lacquerRedMat, new THREE.BoxGeometry(2.1, 0.44, 0.18), {
       pos: [0, 2.86, hd - 0.38],
     });
+  } else if (spec.id === 'tropical_island') {
+    // Golden sandy tropical island shoreline + shallow lagoon rim + leaning coconut palms + wooden jetty
+    const sandMat = pool.getToon({ color: '#e6ca8e', layer: 'back' });
+    const lagoonMat = pool.getToon({ color: '#29b6c7', layer: 'back' });
+    const palmTrunkMat = pool.getToon({ color: '#825b38', map: woodTex, layer: 'back' });
+    const palmLeafMatA = pool.getToon({ color: '#2b8a3e', layer: 'back' });
+    const palmLeafMatB = pool.getToon({ color: '#40a84c', layer: 'back' });
+    const coconutMat = pool.getToon({ color: '#5c3a1e', layer: 'mid' });
+
+    // Raised sandy island mound & turquoise lagoon shelf around the perimeter
+    solidBatch.add(lagoonMat, new THREE.CylinderGeometry(18.5, 20.5, 0.08, 28), {
+      pos: [0, -0.02, 0],
+    });
+    solidBatch.add(sandMat, new THREE.CylinderGeometry(13.2, 15.2, 0.22, 24), {
+      pos: [0, -0.08, 0.5],
+    });
+
+    // Timber island jetty stretching north over the turquoise lagoon
+    const jettyW = 3.8;
+    const jettyLen = 8.4;
+    for (let i = 0; i < 16; i++) {
+      const pz = -5.6 - i * (jettyLen / 16);
+      solidBatch.add(woodMat, new THREE.BoxGeometry(jettyW, 0.11, 0.44), {
+        pos: [0, 0.14, pz],
+      });
+    }
+    for (let p = 0; p < 4; p++) {
+      const pz = -6.0 - p * 2.5;
+      for (const sx of [-1, 1]) {
+        solidBatch.add(woodDarkMat, new THREE.CylinderGeometry(0.11, 0.13, 1.45, 8), {
+          pos: [sx * (jettyW * 0.46), 0.18, pz],
+        });
+        if (p === 0 || p === 3) {
+          detailBatch.add(warmAmberMat, new THREE.SphereGeometry(0.14, 8, 6), {
+            pos: [sx * (jettyW * 0.46), 1.05, pz],
+          });
+        }
+      }
+    }
+
+    // Ring of leaning tropical coconut palms & coastal boulders
+    const palmCount = 14;
+    for (let i = 0; i < palmCount; i++) {
+      const ang = (i / palmCount) * Math.PI * 2 + 0.18;
+      // Keep north jetty opening & south camera corridor clear
+      if ((ang > 4.2 && ang < 5.2) || (ang > 1.25 && ang < 1.9)) continue;
+      const rad = 9.4 + (i % 3) * 1.4;
+      const px = Math.cos(ang) * rad;
+      const pz = Math.sin(ang) * rad;
+      const leanDirX = -Math.cos(ang) * 0.35;
+      const leanDirZ = -Math.sin(ang) * 0.35;
+      const segs = 5;
+      let cx = px;
+      let cz = pz;
+      let cy = 0.0;
+      for (let s = 0; s < segs; s++) {
+        const segH = 1.05;
+        cx += leanDirX * (0.28 + s * 0.06);
+        cz += leanDirZ * (0.28 + s * 0.06);
+        cy += segH * 0.88;
+        detailBatch.add(palmTrunkMat, new THREE.CylinderGeometry(0.15 - s * 0.014, 0.19 - s * 0.014, segH, 7), {
+          pos: [cx, cy - segH * 0.35, cz],
+        });
+      }
+      // 3 coconuts under the crown
+      for (let c = 0; c < 3; c++) {
+        const ca = (c / 3) * Math.PI * 2;
+        detailBatch.add(coconutMat, new THREE.SphereGeometry(0.15, 7, 6), {
+          pos: [cx + Math.cos(ca) * 0.22, cy + 0.08, cz + Math.sin(ca) * 0.22],
+        });
+      }
+      // 6 radially arching palm fronds anchored to the crown top (YXZ pitches outward & downward)
+      for (let f = 0; f < 6; f++) {
+        const fa = (f / 6) * Math.PI * 2 + i * 0.3;
+        detailBatch.add(f % 2 === 0 ? palmLeafMatA : palmLeafMatB, new THREE.BoxGeometry(0.46, 0.08, 2.35), {
+          pos: [cx + Math.cos(fa) * 1.12, cy - 0.12, cz + Math.sin(fa) * 1.12],
+          rot: [0.26, Math.PI * 0.5 - fa, 0],
+          order: 'YXZ',
+        });
+      }
+      if (i % 2 === 0) {
+        detailBatch.add(stoneMat, new THREE.DodecahedronGeometry(0.68 + (i % 3) * 0.2, 0), {
+          pos: [px * 0.92, 0.28, pz * 0.92],
+        });
+      }
+    }
   } else if (spec.kind === 'waterfront') {
     // Individually planked timber dock pier + cross-stringers + rope-wrapped pilings + bamboo sampan
     const pierW = 5.6;
@@ -1430,13 +1572,159 @@ function buildExteriorArchitecture(
       pos: [boatX, 0.15, boatZ],
       rot: [0, 0.18, 0],
     });
-    detailBatch.add(bambooMat, new THREE.CylinderGeometry(0.62, 0.64, 1.9, 10, 1, false, 0, Math.PI), {
-      pos: [boatX, 0.38, boatZ - 0.1],
-      rot: [Math.PI * 0.5, 0.18, 0],
+    detailBatch.add(bambooMat, new THREE.CylinderGeometry(0.62, 0.64, 1.9, 10, 1, false, -Math.PI * 0.5, Math.PI), {
+      pos: [boatX, 0.18, boatZ - 0.1],
+      rot: [-Math.PI * 0.5, 0.18, 0],
+      order: 'YXZ',
     });
     detailBatch.add(warmGlowMat, new THREE.SphereGeometry(0.13, 8, 6), {
       pos: [boatX - 0.12, 0.56, boatZ + 1.0],
     });
+  } else if (spec.id === 'war_battlefield') {
+    // Sandbag defense perimeter, steel anti-tank Czech hedgehogs, wooden lookout posts & trench duckboards
+    const sandbagMatA = pool.getToon({ color: '#bca272', layer: 'back' });
+    const sandbagMatB = pool.getToon({ color: '#a88f62', layer: 'back' });
+    const oliveSteelMat = pool.getToon({ color: '#4c5b3c', layer: 'back' });
+    const rustedSteelMat = pool.getToon({ color: '#474c52', layer: 'back' });
+    const crateWoodMat = pool.getToon({ color: '#6b5336', map: woodTex, layer: 'back' });
+
+    // Perimeter ring of sandbag emplacements & Czech hedgehogs
+    const sectorCount = 12;
+    for (let i = 0; i < sectorCount; i++) {
+      const ang = (i / sectorCount) * Math.PI * 2;
+      if (ang > 1.15 && ang < 1.98) continue;
+      const rad = 9.8 + (i % 2) * 1.25;
+      const sx = Math.cos(ang) * rad;
+      const sz = Math.sin(ang) * rad;
+      const yaw = -ang + Math.PI * 0.5;
+
+      // 3-course stacked sandbag wall segment
+      for (let row = 0; row < 3; row++) {
+        for (let b = -1; b <= 1; b++) {
+          const off = (b + (row % 2) * 0.28) * 0.72;
+          const bx = sx + Math.cos(yaw) * off;
+          const bz = sz - Math.sin(yaw) * off;
+          detailBatch.add(
+            (row + b) % 2 === 0 ? sandbagMatA : sandbagMatB,
+            new THREE.BoxGeometry(0.68, 0.26, 0.42),
+            { pos: [bx, 0.14 + row * 0.24, bz], rot: [0, yaw, 0] }
+          );
+        }
+      }
+
+      // Steel anti-tank Czech hedgehog (3 crossed girders) on alternating sectors
+      if (i % 2 === 0) {
+        const hx = Math.cos(ang) * (rad + 1.85);
+        const hz = Math.sin(ang) * (rad + 1.85);
+        detailBatch.add(rustedSteelMat, new THREE.BoxGeometry(0.14, 1.55, 0.14), {
+          pos: [hx, 0.65, hz],
+          rot: [0.62, ang, 0.45],
+        });
+        detailBatch.add(rustedSteelMat, new THREE.BoxGeometry(0.14, 1.55, 0.14), {
+          pos: [hx, 0.65, hz],
+          rot: [-0.62, ang + 1.05, 0.45],
+        });
+        detailBatch.add(rustedSteelMat, new THREE.BoxGeometry(0.14, 1.55, 0.14), {
+          pos: [hx, 0.65, hz],
+          rot: [0.45, ang + 2.1, -0.62],
+        });
+      }
+    }
+
+    // Two timber military watchtowers flanking the northern horizon
+    for (const side of [-1, 1]) {
+      const tx = side * 9.5;
+      const tz = -9.2;
+      for (const lx of [-0.75, 0.75]) {
+        for (const lz of [-0.75, 0.75]) {
+          solidBatch.add(woodDarkMat, new THREE.CylinderGeometry(0.09, 0.11, 4.4, 6), {
+            pos: [tx + lx, 2.2, tz + lz],
+          });
+        }
+      }
+      solidBatch.add(crateWoodMat, new THREE.BoxGeometry(2.1, 0.18, 2.1), {
+        pos: [tx, 3.25, tz],
+      });
+      solidBatch.add(oliveSteelMat, new THREE.BoxGeometry(2.45, 0.22, 2.45), {
+        pos: [tx, 4.65, tz],
+      });
+      detailBatch.add(warmAmberMat, new THREE.SphereGeometry(0.16, 8, 6), {
+        pos: [tx, 4.18, tz + 0.85],
+      });
+    }
+
+    // Timber trench duckboard walkway leading from south entry
+    for (let k = 0; k < 10; k++) {
+      detailBatch.add(crateWoodMat, new THREE.BoxGeometry(1.45, 0.06, 0.34), {
+        pos: [0, 0.03, 2.8 + k * 0.85],
+      });
+    }
+  } else if (spec.id === 'prehistoric_valley') {
+    // Primordial basalt spires, distant smoking volcanic peaks & giant Jurassic tree-ferns
+    const basaltMat = pool.getToon({ color: '#4b4744', map: stoneTex, layer: 'back' });
+    const volcanoMat = pool.getToon({ color: '#3b3432', layer: 'back' });
+    const lavaGlowMat = pool.getToon({
+      color: '#ff6a1a',
+      emissive: '#ff4500',
+      emissiveIntensity: 0.95,
+      layer: 'mid',
+    });
+    const fernMatA = pool.getToon({ color: '#2b6b3f', layer: 'back' });
+    const fernMatB = pool.getToon({ color: '#468c4c', layer: 'back' });
+
+    // Three dramatic volcanic peaks framing the northern skyline
+    const peaks: [number, number, number, number][] = [
+      [-11.5, -16.5, 5.4, 9.2],
+      [1.2, -19.0, 6.8, 12.2],
+      [12.8, -15.5, 4.8, 8.0],
+    ];
+    for (const [vx, vz, vr, vh] of peaks) {
+      solidBatch.add(volcanoMat, new THREE.CylinderGeometry(vr * 0.22, vr, vh, 8), {
+        pos: [vx, vh * 0.5 - 0.1, vz],
+      });
+      detailBatch.add(lavaGlowMat, new THREE.CylinderGeometry(vr * 0.20, vr * 0.14, 0.35, 8), {
+        pos: [vx, vh - 0.15, vz],
+      });
+      detailBatch.add(lavaGlowMat, new THREE.BoxGeometry(0.55, vh * 0.72, 0.35), {
+        pos: [vx, vh * 0.52, vz + vr * 0.44],
+        rot: [-0.38, 0, 0],
+      });
+    }
+
+    // Ring of giant prehistoric tree-ferns & jagged basalt spires
+    const ringCount = 16;
+    for (let i = 0; i < ringCount; i++) {
+      const ang = (i / ringCount) * Math.PI * 2 + 0.15;
+      if (ang > 1.2 && ang < 1.9) continue;
+      const rad = 9.8 + (i % 3) * 1.6;
+      const fx = Math.cos(ang) * rad;
+      const fz = Math.sin(ang) * rad;
+
+      if (i % 3 === 0) {
+        // Jagged hexagonal basalt rock formation
+        const spireH = 2.6 + (i % 4) * 0.9;
+        detailBatch.add(basaltMat, new THREE.CylinderGeometry(0.45, 1.15, spireH, 6), {
+          pos: [fx, spireH * 0.5, fz],
+        });
+        detailBatch.add(basaltMat, new THREE.CylinderGeometry(0.32, 0.78, spireH * 0.65, 6), {
+          pos: [fx + 0.9, spireH * 0.32, fz - 0.4],
+        });
+      } else {
+        // Giant Jurassic tree-fern with layered radiating fronds
+        const trunkH = 3.2 + (i % 3) * 0.85;
+        detailBatch.add(woodDarkMat, new THREE.CylinderGeometry(0.18, 0.34, trunkH, 7), {
+          pos: [fx, trunkH * 0.5, fz],
+        });
+        for (let f = 0; f < 6; f++) {
+          const fa = (f / 6) * Math.PI * 2;
+          detailBatch.add(f % 2 === 0 ? fernMatA : fernMatB, new THREE.BoxGeometry(0.68, 0.12, 2.45), {
+            pos: [fx + Math.cos(fa) * 1.18, trunkH - 0.22, fz + Math.sin(fa) * 1.18],
+            rot: [0.26, Math.PI * 0.5 - fa, 0],
+            order: 'YXZ',
+          });
+        }
+      }
+    }
   } else if (spec.kind === 'forest') {
     // Multi-species woodland: pines + spreading broadleaf multi-lobe trees + mossy rocks + wildflower trail
     const mossRockMat = pool.getToon({ color: '#6b7265', map: stoneTex, layer: 'back' });
@@ -1551,15 +1839,36 @@ export function buildSceneShell(
   });
   group.add(floorGroup);
 
-  // 2. Track per-wall groups & cutaway state
+  // 2. Track per-wall groups, attached exterior porches, gable fills, portal rooms & cutaway state
   const wallGroups = new Map<string, THREE.Group>();
+  const porchSideGroups = new Map<string, THREE.Group>();
+  const gableFills: THREE.Mesh[] = [];
+  const portalGroups: THREE.Group[] = [];
   let explicitCutaways = new Set<string>();
   let dollhouseHidden = new Set<string>();
+  let dollhouseActive = false;
+
+  const getHiddenWallIds = (): ReadonlySet<string> => {
+    const combined = new Set<string>();
+    for (const id of explicitCutaways) combined.add(id);
+    for (const id of dollhouseHidden) combined.add(id);
+    return combined;
+  };
 
   const syncWallVisibility = () => {
+    const hiddenWalls = getHiddenWallIds();
     for (const [id, wg] of wallGroups.entries()) {
-      const hidden = explicitCutaways.has(id) || dollhouseHidden.has(id);
-      wg.visible = !hidden;
+      wg.visible = !hiddenWalls.has(id);
+    }
+    for (const [sideId, pg] of porchSideGroups.entries()) {
+      pg.visible = !hiddenWalls.has(sideId);
+    }
+    const roofVisible = !hiddenWalls.has('roof');
+    for (const gable of gableFills) {
+      gable.visible = roofVisible;
+    }
+    for (const portal of portalGroups) {
+      portal.visible = !dollhouseActive;
     }
   };
 
@@ -1688,8 +1997,34 @@ export function buildSceneShell(
             });
             portal.position.set(op.offsetM, 0, -wallSpec.thicknessM * 0.5);
             wg.add(portal);
+            portalGroups.push(portal);
           }
         }
+      }
+
+      // Seal triangular gable end-walls on North/South walls for pitched timber roofs
+      const isGableRoof =
+        spec.shell.roof.kind === 'exposed_timber_gable' ||
+        spec.shell.roof.kind === 'beamed_corridor';
+      if (isGableRoof && (wallSpec.id === 'north' || wallSpec.id === 'south')) {
+        const gablePeak = Math.max(h + 0.25, peakH) + 0.06;
+        const gableShape = new THREE.Shape();
+        gableShape.moveTo(-placement.span * 0.5, wallH);
+        gableShape.lineTo(placement.span * 0.5, wallH);
+        gableShape.lineTo(0, gablePeak);
+        gableShape.closePath();
+        const gableGeo = new THREE.ExtrudeGeometry(gableShape, {
+          depth: wallSpec.thicknessM,
+          bevelEnabled: false,
+        });
+        gableGeo.translate(0, 0, -wallSpec.thicknessM * 0.5);
+        const gableMesh = new THREE.Mesh(gableGeo, wallMat);
+        gableMesh.name = `wall_${wallSpec.id}_gable`;
+        gableMesh.receiveShadow = receiveShadow;
+        gableMesh.castShadow = true;
+        gableMesh.userData = { wallId: wallSpec.id, nonColliding: true };
+        wg.add(gableMesh);
+        gableFills.push(gableMesh);
       }
 
       wallGroups.set(wallSpec.id, wg);
@@ -1735,18 +2070,24 @@ export function buildSceneShell(
 
   // 5. Seamless exterior transition apron around interior rooms OR rich exterior architecture
   if (spec.kind === 'interior') {
-    group.add(buildSeamlessExteriorApron(spec, pal, seed, receiveShadow));
+    const { apron, porchGroups } = buildSeamlessExteriorApron(spec, pal, seed, receiveShadow);
+    for (const [sideId, pg] of porchGroups.entries()) {
+      porchSideGroups.set(sideId, pg);
+    }
+    group.add(apron);
   } else {
     group.add(buildExteriorArchitecture(spec, pal, seed, receiveShadow));
   }
 
   return {
     group,
+    getHiddenWallIds,
     setCutawayWalls(wallIds: readonly string[]) {
       explicitCutaways = new Set(wallIds);
       syncWallVisibility();
     },
     updateDollhouseFade(camPos: Vec3, enabled: boolean) {
+      dollhouseActive = enabled;
       dollhouseHidden.clear();
       if (enabled && spec.kind === 'interior') {
         const margin = 0.25;
@@ -1754,7 +2095,7 @@ export function buildSceneShell(
         if (camPos[2] < -hd + margin) dollhouseHidden.add('north');
         if (camPos[0] > hw - margin) dollhouseHidden.add('east');
         if (camPos[0] < -hw + margin) dollhouseHidden.add('west');
-        if (camPos[1] > h + 0.3) dollhouseHidden.add('roof');
+        if (camPos[1] > h - 0.15) dollhouseHidden.add('roof');
       }
       syncWallVisibility();
     },

@@ -10,7 +10,8 @@
  */
 
 import * as THREE from 'three';
-import { solveTwoBoneArmIK, solveWristOrientation } from '../../engine/rig/ik';
+import { solveTwoBoneArmIK } from '../../engine/rig/ik';
+import { sampleBodyProfileRadius } from '../registry/bodyTypes';
 import type { ResolvedCharacterSpec } from '../resolve/resolveSpec';
 import type { VisemeId } from '../spec/CharacterSpec';
 import { CHARACTER_TOKENS } from '../tokens';
@@ -56,14 +57,38 @@ export interface GroundedCheckResult {
   readonly toleranceH: number;
 }
 
-// Reusable scratch vectors (Zero-GC in animation loop)
+// Reusable scratch math objects (Zero-GC in animation loop)
+const _NEG_Y = new THREE.Vector3(0, -1, 0);
 const _targetR = new THREE.Vector3();
 const _targetL = new THREE.Vector3();
-const _readyPos = new THREE.Vector3();
-const _arcPos = new THREE.Vector3();
-const _mouthPos = new THREE.Vector3();
+const _readyCupHip = new THREE.Vector3();
+const _arcCupHip = new THREE.Vector3();
+const _mouthCupHip = new THREE.Vector3();
+const _cupTargetHip = new THREE.Vector3();
+const _handTargetHip = new THREE.Vector3();
+const _cupOffsetLocal = new THREE.Vector3(-0.015, 0.048, 0.095);
+const _cupOffsetInHip = new THREE.Vector3();
 const _poleR = new THREE.Vector3();
 const _poleL = new THREE.Vector3();
+const _tmpDirA = new THREE.Vector3();
+const _tmpDirB = new THREE.Vector3();
+const _qHip = new THREE.Quaternion();
+const _qHipInv = new THREE.Quaternion();
+const _qDesiredCupRoot = new THREE.Quaternion();
+const _qUpperStraight = new THREE.Quaternion();
+const _qElbowStraight = new THREE.Quaternion();
+const _qRestUpper = new THREE.Quaternion();
+const _qRestUpperInv = new THREE.Quaternion();
+const _qRestLower = new THREE.Quaternion();
+const _qArmFinal = new THREE.Quaternion();
+const _qElbowFinal = new THREE.Quaternion();
+const _qParentHand = new THREE.Quaternion();
+const _qHandFinal = new THREE.Quaternion();
+const _eulerTmp = new THREE.Euler(0, 0, 0, 'XYZ');
+const _footLBox = new THREE.Box3();
+const _footRBox = new THREE.Box3();
+
+const CUP_BODY_RADIUS = 0.074;
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = THREE.MathUtils.clamp((x - edge0) / Math.max(1e-5, edge1 - edge0), 0, 1);
@@ -87,6 +112,116 @@ function quadBezierInto(
 }
 
 /**
+ * Computes exact seated pelvis drop and hip Z setback for `sit_drink`.
+ * Exported so WorkshopStage3D can align its studio stool top right beneath the character's seated hips.
+ */
+export function computeWorkshopSitMetrics(resolved: ResolvedCharacterSpec): {
+  sitTheta: number;
+  sitDrop: number;
+  seatedPelvisY: number;
+  hipBackZ: number;
+} {
+  const { pelvisY, legLen } = resolved.derived;
+  const sitTheta = 1.50; // ~86° natural horizontal thigh angle
+  const halfLeg = legLen * 0.5;
+  const sitDrop = halfLeg * (1 - Math.cos(sitTheta));
+  const seatedPelvisY = pelvisY - sitDrop;
+  const hipBackZ = -halfLeg * 0.36;
+  return { sitTheta, sitDrop, seatedPelvisY, hipBackZ };
+}
+
+/**
+ * Guarantees a cup center point in `hipPivot` local space stays strictly outside BOTH
+ * the torso/belly outfit shell AND the chibi head ellipsoid (+ safety margin).
+ */
+function pushCupClearOfBodyAndHead(
+  cupHip: THREE.Vector3,
+  resolved: ResolvedCharacterSpec,
+  headLocalY: number,
+  extraMargin = 0.032
+): void {
+  const { torsoH, headRadiusX, headRadiusY, headRadiusZ } = resolved.derived;
+  const { profile, depthRatio } = resolved.body.params;
+
+  // 1. Torso / belly + outfit shell clearance
+  if (cupHip.y >= -0.10 && cupHip.y <= torsoH + 0.12) {
+    const tY = THREE.MathUtils.clamp(cupHip.y / Math.max(0.05, torsoH), 0, 1);
+    const bodyR = sampleBodyProfileRadius(profile, tY);
+    const outfitShellMargin = 0.055;
+    const clearX = bodyR + outfitShellMargin + CUP_BODY_RADIUS + extraMargin;
+    const clearZ = bodyR * depthRatio + outfitShellMargin + CUP_BODY_RADIUS + extraMargin;
+    const nx = cupHip.x / Math.max(0.05, clearX);
+    if (Math.abs(nx) < 0.98) {
+      const minZ = clearZ * Math.sqrt(Math.max(0.02, 1 - nx * nx));
+      if (cupHip.z < minZ) {
+        cupHip.z = minZ;
+      }
+    }
+  }
+
+  // 2. Head ellipsoid clearance (prevents cup from ever being swallowed by giant chibi heads)
+  const headClearX = headRadiusX + CUP_BODY_RADIUS + extraMargin;
+  const headClearY = headRadiusY + CUP_BODY_RADIUS + extraMargin;
+  const headClearZ = headRadiusZ + CUP_BODY_RADIUS + extraMargin;
+  const hnx = cupHip.x / Math.max(0.05, headClearX);
+  const hny = (cupHip.y - headLocalY) / Math.max(0.05, headClearY);
+  const planarSq = hnx * hnx + hny * hny;
+  if (planarSq < 0.995) {
+    const minHeadZ = headClearZ * Math.sqrt(Math.max(0.01, 1 - planarSq));
+    if (cupHip.z < minHeadZ) {
+      cupHip.z = minHeadZ;
+    }
+  }
+}
+
+/**
+ * Applies exact 2-bone IK to an arm whose rest-pose segments (`elbowPivot.position`, `handGroup.position`)
+ * are curved outward rather than lying straight along `-Y`.
+ */
+function applyCurvedArmIK(
+  armPivot: THREE.Group,
+  elbowPivot: THREE.Group | undefined,
+  handGroup: THREE.Group,
+  targetInShoulder: THREE.Vector3,
+  side: 1 | -1,
+  pole: THREE.Vector3,
+  reachScale: number
+): void {
+  const e0 = elbowPivot ? elbowPivot.position : _NEG_Y;
+  const h0 = handGroup.position;
+  const rawUpperLen = elbowPivot ? Math.max(0.02, e0.length()) : 0.25;
+  const rawLowerLen = elbowPivot ? Math.max(0.02, h0.length()) : 0.25;
+  const upperLen = rawUpperLen * reachScale;
+  const lowerLen = rawLowerLen * reachScale;
+
+  const ik = solveTwoBoneArmIK(targetInShoulder, upperLen, lowerLen, side, pole);
+  _eulerTmp.set(ik.shoulderPitchX, ik.shoulderYawY, ik.shoulderRollZ, 'XYZ');
+  _qUpperStraight.setFromEuler(_eulerTmp);
+
+  if (elbowPivot) {
+    _tmpDirA.copy(e0).normalize();
+    _qRestUpper.setFromUnitVectors(_tmpDirA, _NEG_Y);
+    _qRestUpperInv.copy(_qRestUpper).invert();
+
+    _tmpDirB.copy(h0).normalize();
+    _qRestLower.setFromUnitVectors(_tmpDirB, _NEG_Y);
+
+    _eulerTmp.set(-ik.elbowBend, 0, 0, 'XYZ');
+    _qElbowStraight.setFromEuler(_eulerTmp);
+
+    // armPivot maps e0 -> Q_upper * (0, -upperLen, 0)
+    _qArmFinal.copy(_qUpperStraight).multiply(_qRestUpper);
+    armPivot.quaternion.copy(_qArmFinal);
+
+    // elbowPivot undoes Q_rest_upper, applies hinge -elbowBend, and aligns h0 with -Y
+    _qElbowFinal.copy(_qRestUpperInv).multiply(_qElbowStraight).multiply(_qRestLower);
+    elbowPivot.quaternion.copy(_qElbowFinal);
+  } else {
+    armPivot.quaternion.copy(_qUpperStraight);
+  }
+}
+
+/**
  * Applies deterministic frame-driven primary + secondary motion.
  * Calling twice with the same `(parts, resolved, frame, action, wind)` produces identical transforms.
  */
@@ -102,7 +237,25 @@ export function applyCharacterSecondaryAnim(
   const baseLean = resolved.derived.leanRad;
   const expr = resolved.expression.params;
   const isFloorRobe = resolved.outfit.params.lower === 'robe_floor';
-  const { pelvisY, legLen, armLen, headRadiusY, headRadiusZ } = resolved.derived;
+  const { pelvisY, torsoH, legLen, armLen, headRadiusY, headRadiusZ } = resolved.derived;
+
+  // Snapshot original build-time arm pivot positions once so shoulder protraction resets 100% idempotently
+  if (!parts.armPivotR.userData.basePos) {
+    parts.armPivotR.userData.basePos = [
+      parts.armPivotR.position.x,
+      parts.armPivotR.position.y,
+      parts.armPivotR.position.z,
+    ];
+  }
+  if (!parts.armPivotL.userData.basePos) {
+    parts.armPivotL.userData.basePos = [
+      parts.armPivotL.position.x,
+      parts.armPivotL.position.y,
+      parts.armPivotL.position.z,
+    ];
+  }
+  const baseArmR = parts.armPivotR.userData.basePos as [number, number, number];
+  const baseArmL = parts.armPivotL.userData.basePos as [number, number, number];
 
   // Reset base transforms cleanly so repeated calls are 100% idempotent
   parts.hipPivot.position.set(0, pelvisY, 0);
@@ -112,10 +265,16 @@ export function applyCharacterSecondaryAnim(
   parts.headPivot.rotation.set(0, 0, headTiltRad);
   parts.headPivot.position.x = 0;
 
+  parts.armPivotL.position.set(baseArmL[0], baseArmL[1], baseArmL[2]);
+  parts.armPivotR.position.set(baseArmR[0], baseArmR[1], baseArmR[2]);
+  parts.armPivotL.scale.set(1, 1, 1);
+  parts.armPivotR.scale.set(1, 1, 1);
   parts.armPivotL.rotation.set(0, 0, 0);
   parts.armPivotR.rotation.set(0, 0, 0);
   if (parts.elbowPivotL) parts.elbowPivotL.rotation.set(0, 0, 0);
   if (parts.elbowPivotR) parts.elbowPivotR.rotation.set(0, 0, 0);
+  parts.handGroupL.scale.set(1, 1, 1);
+  parts.handGroupR.scale.set(1, 1, 1);
   parts.handGroupL.rotation.set(0, 0, 0);
   parts.handGroupR.rotation.set(0, 0, 0);
 
@@ -125,6 +284,8 @@ export function applyCharacterSecondaryAnim(
   if (parts.kneePivotR) parts.kneePivotR.rotation.set(0, 0, 0);
   parts.legPivotL.position.y = pelvisY;
   parts.legPivotR.position.y = pelvisY;
+  parts.legPivotL.position.z = 0;
+  parts.legPivotR.position.z = 0;
 
   const isDrinkAction = action === 'drink_cup' || action === 'sit_drink';
   if (parts.actionCupGroup) {
@@ -211,64 +372,76 @@ export function applyCharacterSecondaryAnim(
     bodySpeed = 0.28;
   } else if (isDrinkAction) {
     // 5-PHASE STRICT BIOMECHANICAL TEACUP DRINKING (150-frame / 5.0s deterministic cycle):
-    // 1. [0.00..0.14] Anticipate & glance down at level cup in front of waist
-    // 2. [0.14..0.36] Curved upright lift (cup strictly level 0° tilt — zero spill!)
-    // 3. [0.36..0.62] Lip contact + synchronized cup tilt (-0.56 rad) + head tilt back (-0.16 rad) + 'UW' sip viseme + liquid lowers
+    // 1. [0.00..0.14] Anticipate & glance down at level cup in front of waist/belly
+    // 2. [0.14..0.36] Curved upright lift strictly outside belly & head (cup strictly level 0° tilt!)
+    // 3. [0.36..0.62] Lip contact + synchronized cup tilt (-0.52 rad) + head tilt back (-0.15 rad) + 'UW' sip viseme + liquid lowers
     // 4. [0.62..0.74] Level cup BACK to 0° BEFORE pulling away + gentle swallow nod
-    // 5. [0.74..1.00] Upright lowering back to ready pose & settle
+    // 5. [0.74..1.00] Upright lowering along clearance arc & settle
     const cycleFrames = 150;
     const normFrame = ((frame % cycleFrames) + cycleFrames) % cycleFrames;
     const u = normFrame / cycleFrames;
 
-    // Sitting posture for `sit_drink`: hip flexion + knee flexion keeping soles strictly on y = 0
+    // Sitting posture for `sit_drink`: crisp ~86° thigh bend, vertical shins, hips shifted back over stool, soles on y=0
     if (action === 'sit_drink') {
       sitFactor = 1.0;
-      const sitTheta = 1.32;
-      const halfLeg = legLen * 0.5;
-      const sitDrop = halfLeg * (1 - Math.cos(sitTheta));
-      parts.hipPivot.position.y = pelvisY - sitDrop;
-      parts.legPivotL.position.y = pelvisY - sitDrop;
-      parts.legPivotR.position.y = pelvisY - sitDrop;
-      parts.legPivotL.rotation.x = -sitTheta;
-      parts.legPivotR.rotation.x = -sitTheta;
-      if (parts.kneePivotL) parts.kneePivotL.rotation.x = sitTheta;
-      if (parts.kneePivotR) parts.kneePivotR.rotation.x = sitTheta;
+      const sit = computeWorkshopSitMetrics(resolved);
+      parts.hipPivot.position.y = sit.seatedPelvisY;
+      parts.hipPivot.position.z = sit.hipBackZ;
+      parts.legPivotL.position.y = sit.seatedPelvisY;
+      parts.legPivotR.position.y = sit.seatedPelvisY;
+      parts.legPivotL.position.z = sit.hipBackZ;
+      parts.legPivotR.position.z = sit.hipBackZ;
+      parts.legPivotL.rotation.x = -sit.sitTheta;
+      parts.legPivotR.rotation.x = -sit.sitTheta;
+      if (parts.kneePivotL) parts.kneePivotL.rotation.x = sit.sitTheta;
+      if (parts.kneePivotR) parts.kneePivotR.rotation.x = sit.sitTheta;
     }
 
-    // Measure actual arm segment lengths from rig pivots (works for all 10 bodyTypes!)
-    const upperLen = parts.elbowPivotR ? parts.elbowPivotR.position.length() : armLen * 0.5;
-    const lowerLen = parts.elbowPivotR ? parts.handGroupR.position.length() : armLen * 0.5;
-    const totalArm = upperLen + lowerLen;
-    const shoulderX = parts.armPivotR.position.x;
-    const shoulderY = parts.armPivotR.position.y;
+    // Read cup local center from buildCharacter userData so math always matches geometry
+    const storedCenter = parts.actionCupGroup?.userData.cupCenterLocal as
+      | [number, number, number]
+      | undefined;
+    if (storedCenter) {
+      _cupOffsetLocal.set(storedCenter[0], storedCenter[1], storedCenter[2]);
+    } else {
+      _cupOffsetLocal.set(-0.015, 0.048, 0.095);
+    }
 
-    // Ready pose (holding cup comfortably in front of right waist)
-    _readyPos.set(
-      -shoulderX * 0.35,
-      -totalArm * 0.44,
-      Math.max(0.28, totalArm * 0.48)
-    );
-
-    // Mouth contact pose in right-shoulder local coordinates:
-    // Cup sits at (-0.085, +0.095 rim, +0.04) relative to handGroupR, so wrist sits slightly right & below mouth
     const headLocalY = parts.headPivot.position.y;
-    const mouthYRelShoulder = headLocalY - headRadiusY * 0.32 - shoulderY - 0.085;
-    const mouthZRelShoulder = Math.max(0.32, headRadiusZ + 0.08);
-    const mouthXRelShoulder = -shoulderX + 0.085;
-    _mouthPos.set(mouthXRelShoulder, mouthYRelShoulder, mouthZRelShoulder);
-
-    // Clamp mouth target smoothly inside anatomical max reach so even child/short_stocky never over-extend
-    const maxSafeReach = totalArm * 0.94;
-    if (_mouthPos.length() > maxSafeReach) {
-      _mouthPos.setLength(maxSafeReach);
+    let maxTorsoRadius = 0.25;
+    for (let i = 0; i <= 8; i++) {
+      maxTorsoRadius = Math.max(
+        maxTorsoRadius,
+        sampleBodyProfileRadius(resolved.body.params.profile, i / 8)
+      );
     }
+    const torsoFrontZ = maxTorsoRadius * resolved.body.params.depthRatio + 0.055;
 
-    // Clearance arc control point: swings forward (+Z) and slightly right (+X) so cup never clips chest or chin!
-    _arcPos.set(
-      (_readyPos.x + _mouthPos.x) * 0.5 + 0.11,
-      (_readyPos.y + _mouthPos.y) * 0.5 + 0.04,
-      Math.max(_readyPos.z, _mouthPos.z) + 0.13
+    // 1. Ready cup position in `hipPivot` local space (always cleanly in front of belly & waist)
+    _readyCupHip.set(
+      Math.max(0.14, baseArmR[0] * 0.56),
+      Math.max(0.10, torsoH * 0.42),
+      Math.max(0.36, torsoFrontZ + CUP_BODY_RADIUS + 0.06)
     );
+    pushCupClearOfBodyAndHead(_readyCupHip, resolved, headLocalY, 0.036);
+
+    // 2. Mouth sip cup position in `hipPivot` local space:
+    // Cup center stays strictly outside head front (+Z), with rim (+0.059 Y) right at mouth height!
+    const mouthYInHip = headLocalY - headRadiusY * 0.30;
+    _mouthCupHip.set(
+      0.03,
+      mouthYInHip - 0.042,
+      headRadiusZ + CUP_BODY_RADIUS + 0.042
+    );
+    pushCupClearOfBodyAndHead(_mouthCupHip, resolved, headLocalY, 0.036);
+
+    // 3. Clearance arc control point (swings out forward + slightly right so cup never clips chest or chin)
+    _arcCupHip.set(
+      Math.max(_readyCupHip.x, _mouthCupHip.x) + 0.09,
+      (_readyCupHip.y + _mouthCupHip.y) * 0.5 + 0.02,
+      Math.max(_readyCupHip.z, _mouthCupHip.z) + 0.11
+    );
+    pushCupClearOfBodyAndHead(_arcCupHip, resolved, headLocalY, 0.042);
 
     let cupWorldTiltX = 0;
     let cupLiquidLevel = 1.0;
@@ -277,28 +450,31 @@ export function applyCharacterSecondaryAnim(
     let torsoYaw = 0;
     let torsoLeanDelta = 0;
     let activeViseme: VisemeId | null = null;
+    let reachLiftBlend = 0;
 
     if (u < 0.14) {
       // Phase 1: Anticipate & glance down at cup
       const p = smoothstep(0.0, 0.14, u);
       const breath = Math.sin(p * Math.PI);
-      _targetR.copy(_readyPos);
-      _targetR.y -= breath * 0.025;
-      headPitch = 0.16 * breath;
+      _cupTargetHip.copy(_readyCupHip);
+      _cupTargetHip.y -= breath * 0.02;
+      headPitch = 0.15 * breath;
       headYaw = -0.07 * breath;
-      torsoLeanDelta = 0.025 * breath;
+      torsoLeanDelta = 0.02 * breath;
       cupWorldTiltX = 0;
       cupLiquidLevel = 1.0;
+      reachLiftBlend = 0.15 * breath;
     } else if (u < 0.36) {
       // Phase 2: Smooth curved upright lift toward lips (STRICTLY LEVEL — 0° tilt!)
       const p = smoothstep(0.14, 0.36, u);
-      quadBezierInto(_targetR, _readyPos, _arcPos, _mouthPos, p);
+      quadBezierInto(_cupTargetHip, _readyCupHip, _arcCupHip, _mouthCupHip, p);
       torsoYaw = -0.14 * p;
-      torsoLeanDelta = 0.03 * Math.sin(p * Math.PI);
-      headPitch = 0.08 * (1 - p);
+      torsoLeanDelta = 0.025 * Math.sin(p * Math.PI);
+      headPitch = 0.07 * (1 - p);
       headYaw = -0.05 * (1 - p);
       cupWorldTiltX = 0;
       cupLiquidLevel = 1.0;
+      reachLiftBlend = p;
     } else if (u < 0.62) {
       // Phase 3: Lip contact + synchronized cup tilt + head tilt back + sip mouth + liquid lowering
       const p = (u - 0.36) / 0.26;
@@ -306,77 +482,123 @@ export function applyCharacterSecondaryAnim(
       const tiltOut = 1 - smoothstep(0.76, 1.0, p);
       const sipCurve = tiltIn * tiltOut;
 
-      _targetR.copy(_mouthPos);
-      _targetR.y += 0.022 * sipCurve;
-      _targetR.z -= 0.022 * sipCurve;
+      _cupTargetHip.copy(_mouthCupHip);
+      _cupTargetHip.y += 0.032 * sipCurve;
+      // Keep cup center safely outside head while rim tips cleanly into lips!
+      _cupTargetHip.z += 0.008 * sipCurve;
 
       torsoYaw = -0.14;
-      torsoLeanDelta = -0.03 * sipCurve;
-      cupWorldTiltX = -0.56 * sipCurve;
-      headPitch = -0.17 * sipCurve;
+      torsoLeanDelta = -0.025 * sipCurve;
+      cupWorldTiltX = -0.52 * sipCurve;
+      headPitch = -0.15 * sipCurve;
       activeViseme = sipCurve > 0.25 ? 'UW' : 'MBP';
       cupLiquidLevel = 1.0 - 0.44 * smoothstep(0.14, 0.86, p);
+      reachLiftBlend = 1.0;
     } else if (u < 0.74) {
       // Phase 4: Cup is ALREADY LEVEL (0°), pull slightly away & perform gentle swallow nod
       const p = smoothstep(0.62, 0.74, u);
       const swallow = Math.sin(p * Math.PI);
-      _targetR.copy(_mouthPos);
-      _targetR.z += 0.055 * p;
-      _targetR.y -= 0.025 * p;
+      _cupTargetHip.copy(_mouthCupHip);
+      _cupTargetHip.z += 0.055 * p;
+      _cupTargetHip.y -= 0.022 * p;
 
       torsoYaw = -0.14 * (1 - p * 0.25);
       headPitch = 0.095 * swallow;
       cupWorldTiltX = 0;
       activeViseme = 'MBP';
       cupLiquidLevel = 0.56;
+      reachLiftBlend = 1.0 - p * 0.12;
     } else {
       // Phase 5: Smooth upright lowering along clearance arc & settle
       const p = smoothstep(0.74, 1.0, u);
-      quadBezierInto(_targetR, _mouthPos, _arcPos, _readyPos, p);
+      quadBezierInto(_cupTargetHip, _mouthCupHip, _arcCupHip, _readyCupHip, p);
       torsoYaw = -0.105 * (1 - p);
       torsoLeanDelta = Math.sin(p * Math.PI) * 0.015;
       cupWorldTiltX = 0;
       activeViseme = null;
-      // Gently refill liquid only at the very end of the loop when resting
       cupLiquidLevel = p > 0.92 ? THREE.MathUtils.lerp(0.56, 1.0, (p - 0.92) / 0.08) : 0.56;
+      reachLiftBlend = (1 - p) * 0.88;
     }
+
+    // Re-enforce body & head ellipsoid clearance on the interpolated trajectory point!
+    pushCupClearOfBodyAndHead(_cupTargetHip, resolved, headLocalY, 0.032);
 
     const totalTorsoPitch = baseLean + torsoLeanDelta;
-    parts.hipPivot.rotation.x = totalTorsoPitch;
-    parts.hipPivot.rotation.y = torsoYaw;
-    parts.headPivot.rotation.x = headPitch;
-    parts.headPivot.rotation.y = headYaw - torsoYaw * 0.65;
+    parts.hipPivot.rotation.set(totalTorsoPitch, torsoYaw, 0);
+    parts.headPivot.rotation.set(headPitch, headYaw - torsoYaw * 0.65, headTiltRad);
 
-    // Solve exact 3D 2-bone IK for right arm
-    _poleR.set(0.62, -0.56, -0.52);
-    const ikR = solveTwoBoneArmIK(_targetR, upperLen, lowerLen, 1, _poleR);
-    parts.armPivotR.rotation.set(ikR.shoulderPitchX, ikR.shoulderYawY, ikR.shoulderRollZ);
+    // Exact hip & desired cup orientations so cup stays strictly level (0° pitch/roll) in character root space
+    _eulerTmp.set(totalTorsoPitch, torsoYaw, 0, 'XYZ');
+    _qHip.setFromEuler(_eulerTmp);
+    _qHipInv.copy(_qHip).invert();
+
+    _eulerTmp.set(cupWorldTiltX, 0, 0, 'XYZ');
+    _qDesiredCupRoot.setFromEuler(_eulerTmp);
+
+    // Convert desired cup center in hip space -> exact handGroupR origin in hip space
+    _cupOffsetInHip
+      .copy(_cupOffsetLocal)
+      .applyQuaternion(_qDesiredCupRoot)
+      .applyQuaternion(_qHipInv);
+    _handTargetHip.copy(_cupTargetHip).sub(_cupOffsetInHip);
+
+    // Anatomical shoulder protraction within torso silhouette so arm emerges naturally forward
+    const maxProtractZ = Math.min(0.22, torsoFrontZ * 0.46);
+    const shoulderProtractZ = maxProtractZ * (0.35 + 0.65 * reachLiftBlend);
+    parts.armPivotR.position.set(baseArmR[0], baseArmR[1], baseArmR[2] + shoulderProtractZ);
+
+    // Compute exact shoulder-relative target & shear-free cartoon reach adaptation for extreme chibi proportions
+    const rawUpperLen = parts.elbowPivotR ? parts.elbowPivotR.position.length() : armLen * 0.5;
+    const rawLowerLen = parts.elbowPivotR ? parts.handGroupR.position.length() : armLen * 0.5;
+    const rawTotalArm = Math.max(0.08, rawUpperLen + rawLowerLen);
+
+    _targetR.copy(_handTargetHip).sub(parts.armPivotR.position);
+    const requiredDist = _targetR.length();
+    // Uniform scale on armPivotR + exact inverse uniform scale on handGroupR:
+    // zero shear, rigid rotations, exact original cup/hand size, and guaranteed reach for short-armed chibi!
+    const reachScale =
+      requiredDist > rawTotalArm * 0.92
+        ? THREE.MathUtils.clamp(requiredDist / (rawTotalArm * 0.92), 1.0, 2.65)
+        : 1.0;
+
+    parts.armPivotR.scale.setScalar(reachScale);
+    parts.handGroupR.scale.setScalar(1 / reachScale);
+
+    // Solve exact curved-arm 2-bone IK for right arm
+    _poleR.set(0.66, -0.52, -0.52);
+    applyCurvedArmIK(
+      parts.armPivotR,
+      parts.elbowPivotR,
+      parts.handGroupR,
+      _targetR,
+      1,
+      _poleR,
+      reachScale
+    );
+
+    // Exact world-frame wrist orientation: Q_hand = (Q_hip * Q_arm * Q_elbow)^-1 * Q_desiredCupRoot
+    _qParentHand.copy(_qHip).multiply(parts.armPivotR.quaternion);
     if (parts.elbowPivotR) {
-      parts.elbowPivotR.rotation.x = -ikR.elbowBend;
+      _qParentHand.multiply(parts.elbowPivotR.quaternion);
     }
+    _qHandFinal.copy(_qParentHand).invert().multiply(_qDesiredCupRoot);
+    parts.handGroupR.quaternion.copy(_qHandFinal);
 
-    // Solve exact wrist orientation so teacup stays strictly UPRIGHT when carrying & tilts cleanly on sip!
-    const wristR = solveWristOrientation({
-      torsoPitchX: totalTorsoPitch,
-      shoulderPitchX: ikR.shoulderPitchX,
-      shoulderYawY: ikR.shoulderYawY,
-      shoulderRollZ: ikR.shoulderRollZ,
-      elbowBend: ikR.elbowBend,
-      desiredPitchX: cupWorldTiltX,
-      desiredYawY: 0,
-      desiredRollZ: 0,
-    });
-    parts.handGroupR.rotation.set(wristR.wristRotX, wristR.wristRotY, wristR.wristRotZ);
-
-    // Subtle counterbalance left arm (resting on lap when sitting, relaxed waist poise when standing)
+    // Subtle counterbalance left arm (resting naturally on lap when sitting, relaxed waist poise when standing)
     const upperLenL = parts.elbowPivotL ? parts.elbowPivotL.position.length() : armLen * 0.5;
     const lowerLenL = parts.elbowPivotL ? parts.handGroupL.position.length() : armLen * 0.5;
     if (action === 'sit_drink') {
-      _targetL.set(0.06, -(upperLenL + lowerLenL) * 0.54, (upperLenL + lowerLenL) * 0.44);
+      _targetL.set(0.06, -(upperLenL + lowerLenL) * 0.52, (upperLenL + lowerLenL) * 0.48);
       _poleL.set(-0.62, -0.55, -0.52);
-      const ikL = solveTwoBoneArmIK(_targetL, upperLenL, lowerLenL, -1, _poleL);
-      parts.armPivotL.rotation.set(ikL.shoulderPitchX, ikL.shoulderYawY, ikL.shoulderRollZ);
-      if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -ikL.elbowBend;
+      applyCurvedArmIK(
+        parts.armPivotL,
+        parts.elbowPivotL,
+        parts.handGroupL,
+        _targetL,
+        -1,
+        _poleL,
+        1.0
+      );
     } else {
       parts.armPivotL.rotation.set(-0.10, 0.04, -0.09);
       if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -0.28;
@@ -386,8 +608,8 @@ export function applyCharacterSecondaryAnim(
     if (parts.actionCupGroup) {
       const liquidObj = parts.actionCupGroup.getObjectByName('tea_liquid');
       if (liquidObj) {
-        const baseY = typeof liquidObj.userData.baseY === 'number' ? liquidObj.userData.baseY : 0.042;
-        const fullY = typeof liquidObj.userData.fullY === 'number' ? liquidObj.userData.fullY : 0.092;
+        const baseY = typeof liquidObj.userData.baseY === 'number' ? liquidObj.userData.baseY : 0.044;
+        const fullY = typeof liquidObj.userData.fullY === 'number' ? liquidObj.userData.fullY : 0.098;
         liquidObj.position.y = THREE.MathUtils.lerp(baseY, fullY, cupLiquidLevel);
         liquidObj.visible = cupLiquidLevel > 0.05;
       }
@@ -446,10 +668,10 @@ export function applyCharacterSecondaryAnim(
 
   // Guarantee grounded stance during walk/sit: settle stance foot strictly onto y = 0 (zero float, zero sink!)
   parts.root.updateMatrixWorld(true);
-  const footLBox = new THREE.Box3().setFromObject(parts.footGroupL);
-  const footRBox = new THREE.Box3().setFromObject(parts.footGroupR);
-  const minL = footLBox.isEmpty() ? 0 : footLBox.min.y;
-  const minR = footRBox.isEmpty() ? 0 : footRBox.min.y;
+  _footLBox.setFromObject(parts.footGroupL);
+  _footRBox.setFromObject(parts.footGroupR);
+  const minL = _footLBox.isEmpty() ? 0 : _footLBox.min.y;
+  const minR = _footRBox.isEmpty() ? 0 : _footRBox.min.y;
   const lowest = Math.min(minL, minR);
   if (lowest > 0.0005) {
     parts.hipPivot.position.y -= lowest;

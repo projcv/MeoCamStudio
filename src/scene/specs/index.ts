@@ -18,6 +18,9 @@ import { ALLEY_FOG_SPEC } from './alley_fog';
 import { VILLAGE_YARD_DUSK_SPEC } from './village_yard_dusk';
 import { MARKET_DAWN_SPEC } from './market_dawn';
 import { OLD_BEDROOM_SPEC } from './old_bedroom';
+import { WAR_BATTLEFIELD_SPEC } from './war_battlefield';
+import { PREHISTORIC_VALLEY_SPEC } from './prehistoric_valley';
+import { TROPICAL_ISLAND_SPEC } from './tropical_island';
 
 export const SCENE_SPECS_V3: Readonly<Record<CanonicalSceneId, SceneSpecV3>> = {
   cafe_corner: CAFE_CORNER_SPEC,
@@ -34,6 +37,9 @@ export const SCENE_SPECS_V3: Readonly<Record<CanonicalSceneId, SceneSpecV3>> = {
   village_yard: VILLAGE_YARD_DUSK_SPEC,
   market_edge: MARKET_DAWN_SPEC,
   bedroom_old: OLD_BEDROOM_SPEC,
+  war_battlefield: WAR_BATTLEFIELD_SPEC,
+  prehistoric_valley: PREHISTORIC_VALLEY_SPEC,
+  tropical_island: TROPICAL_ISLAND_SPEC,
 };
 
 export const ALL_SCENE_SPECS_V3: readonly SceneSpecV3[] = CANONICAL_SCENE_IDS.map(
@@ -61,4 +67,7 @@ export {
   VILLAGE_YARD_DUSK_SPEC,
   MARKET_DAWN_SPEC,
   OLD_BEDROOM_SPEC,
+  WAR_BATTLEFIELD_SPEC,
+  PREHISTORIC_VALLEY_SPEC,
+  TROPICAL_ISLAND_SPEC,
 };

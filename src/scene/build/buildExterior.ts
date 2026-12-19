@@ -316,9 +316,10 @@ export function buildSceneExterior(
             pos: [px, 0.08, pz],
             rot: [0, ang + 0.6, 0],
           });
-          worldBatch.add(wallWarmMat, new THREE.CylinderGeometry(0.55, 0.55, 1.7, 8, 1, false, 0, Math.PI), {
-            pos: [px, 0.42, pz],
-            rot: [Math.PI * 0.5, ang + 0.6, 0],
+          worldBatch.add(wallWarmMat, new THREE.CylinderGeometry(0.55, 0.55, 1.7, 8, 1, false, -Math.PI * 0.5, Math.PI), {
+            pos: [px, 0.26, pz],
+            rot: [-Math.PI * 0.5, ang + 0.6, 0],
+            order: 'YXZ',
           });
         }
       } else {

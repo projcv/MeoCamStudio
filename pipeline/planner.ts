@@ -104,10 +104,23 @@ function buildShotRangePlan(
     const sceneChanged = line.scene !== first.scene;
     const moodChanged = line.mood !== first.mood;
     const speakerChanged = line.speaker !== first.speaker;
+    const cameraChanged = Boolean(line.camera_intent && line.camera_intent !== first.camera_intent);
+    const extrasChanged = (line.extras?.join(',') ?? '') !== (first.extras?.join(',') ?? '');
+    const objectsChanged =
+      JSON.stringify(line.scene_objects ?? []) !== JSON.stringify(first.scene_objects ?? []);
     const hasDistinctAct = (line.act?.length ?? 0) > 0 && (first.act?.length ?? 0) > 0;
     const exceedsMax = candidateDuration > TOKENS.shot.maxSec;
 
-    if (sceneChanged || moodChanged || speakerChanged || hasDistinctAct || exceedsMax) {
+    if (
+      sceneChanged ||
+      moodChanged ||
+      speakerChanged ||
+      cameraChanged ||
+      extrasChanged ||
+      objectsChanged ||
+      hasDistinctAct ||
+      exceedsMax
+    ) {
       groups.push(bucket);
       bucket = [line];
     } else {
@@ -156,13 +169,16 @@ function buildShotRangePlan(
     const holdingProp = visuals.find((v) => handGripProps.has(v)) ?? null;
     const isSceneStart = firstLine.scene !== prevScene;
 
-    const cameraIntent = chooseNextCameraIntent(
-      isSceneStart,
-      prevIntent,
-      prevPrevIntent,
-      holdingProp !== null,
-      i
-    );
+    const explicitCamera = groupLines.find((l) => l.camera_intent)?.camera_intent;
+    const cameraIntent: CameraIntent =
+      explicitCamera ??
+      chooseNextCameraIntent(
+        isSceneStart,
+        prevIntent,
+        prevPrevIntent,
+        holdingProp !== null,
+        i
+      );
 
     const explicitAction = groupLines.find((l) => l.action)?.action;
     const action = explicitAction ?? chooseDefaultAction(firstLine.mood, holdingProp !== null);
@@ -179,6 +195,20 @@ function buildShotRangePlan(
     const actSteps = groupLines.flatMap((l) => l.act ?? []);
     const fxList = Array.from(new Set(groupLines.flatMap((l) => l.fx ?? [])));
     const partner = groupLines.find((l) => l.partner)?.partner ?? null;
+    const extras = Array.from(
+      new Set(
+        groupLines
+          .flatMap((l) => l.extras ?? [])
+          .filter((cid) => cid !== firstLine.speaker && cid !== partner)
+      )
+    );
+    const sceneObjectsMap = new Map<string, (typeof firstLine.scene_objects)[number]>();
+    for (const gl of groupLines) {
+      for (const obj of gl.scene_objects ?? []) {
+        sceneObjectsMap.set(`${obj.asset_id}:${obj.actor}:${obj.x}:${obj.z}`, obj);
+      }
+    }
+    const sceneObjects = Array.from(sceneObjectsMap.values());
     const lookAt = groupLines.find((l) => l.look_at)?.look_at ?? null;
     const timeOfDay = groupLines.find((l) => l.time_of_day)?.time_of_day;
 
@@ -195,12 +225,14 @@ function buildShotRangePlan(
       line_ids: lineIds,
       env: firstLine.scene,
       required_visual: visuals,
-      assets: [firstLine.scene, ...visuals],
+      assets: [firstLine.scene, ...visuals, ...sceneObjects.map((o) => o.asset_id)],
       camera_intent: cameraIntent,
       mood: firstLine.mood,
       action,
       speaker: firstLine.speaker,
       partner,
+      extras,
+      scene_objects: sceneObjects,
       holding_prop: holdingProp,
       act: actSteps,
       fx: fxList,
@@ -317,6 +349,8 @@ export function computeShotChunkHash(
     act: shot.act,
     fx: shot.fx,
     partner: shot.partner,
+    extras: shot.extras,
+    scene_objects: shot.scene_objects,
     time_of_day: shot.time_of_day,
     lineTexts,
     tier,

@@ -1,0 +1,238 @@
+import 'dotenv/config';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import { createServer as createViteServer } from 'vite';
+import { GoogleGenAI } from '@google/genai';
+import { z } from 'zod';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const GenerateAssetRequestSchema = z.object({
+  prompt: z.string().min(2).max(500),
+  category: z.enum([
+    'animals',
+    'vehicles',
+    'tools',
+    'equipment',
+    'plants',
+    'props',
+    'furniture',
+    'environment',
+  ]),
+  style: z
+    .enum(['2d_cartoon', 'pixel_art', 'flat_design', 'hand_drawn', 'vector_2d'])
+    .default('2d_cartoon'),
+  facing: z.enum(['left', 'right', 'front', 'back']).default('right'),
+  variantCount: z.number().int().min(1).max(3).default(2),
+  animations: z.array(z.string()).default(['idle', 'interact']),
+  transparentBackground: z.boolean().default(true),
+});
+
+function sanitizeSvg(rawSvg: string): string {
+  if (!rawSvg || typeof rawSvg !== 'string') return '';
+  let clean = rawSvg.trim();
+  clean = clean.replace(
+    /<\s*(script|foreignObject|iframe|object|embed)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi,
+    ''
+  );
+  clean = clean.replace(/<\s*(script|foreignObject|iframe|object|embed)[^>]*\/\s*>/gi, '');
+  clean = clean.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  clean = clean.replace(
+    /(?:href|xlink:href|src)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi,
+    ''
+  );
+  const start = clean.indexOf('<svg');
+  const end = clean.lastIndexOf('</svg>');
+  if (start === -1 || end === -1) return '';
+  return clean.slice(start, end + 6);
+}
+
+const STYLE_DIRECTIONS: Record<string, string> = {
+  '2d_cartoon':
+    '2D cartoon animation style with bold dark ink outlines (stroke="#17131a" stroke-width="4" stroke-linejoin="round"), cel shading highlights, expressive charming proportions.',
+  pixel_art:
+    'Crisp 16-bit Pixel Art constructed strictly out of aligned square <rect> pixels on a 24x24 grid scaled inside viewBox="0 0 240 240" (each pixel = 10x10), shape-rendering="crispEdges", zero blurry gradients.',
+  flat_design:
+    'Modern geometric Flat Design with clean vector shapes, subtle tonal layering, and no heavy black outlines.',
+  hand_drawn:
+    'Warm storybook hand-drawn illustration with soft organic paths and charcoal brown outlines (#2b221e).',
+  vector_2d:
+    'Polished clean Vector 2D graphic with crisp balanced strokes (#1e293b) and clean specular highlights.',
+};
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '6mb' }));
+
+  app.post('/api/assets/generate', async (req, res) => {
+    const parsed = GenerateAssetRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Thông số yêu cầu tạo tài nguyên không hợp lệ.',
+        details: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) {
+      res.status(503).json({
+        error:
+          'Chưa cấu hình GEMINI_API_KEY trên máy chủ. Hãy thiết lập biến môi trường GEMINI_API_KEY để sử dụng tính năng tạo tài nguyên bằng AI.',
+      });
+      return;
+    }
+
+    const { prompt, category, style, facing, variantCount, animations } = parsed.data;
+
+    try {
+      const ai = new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: { 'User-Agent': 'aistudio-build' },
+        },
+      });
+
+      const responseSchema = {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          description: { type: 'string' },
+          subCategory: { type: 'string' },
+          tags: { type: 'array', items: { type: 'string' } },
+          recommendedAnimations: {
+            type: 'array',
+            items: {
+              type: 'string',
+              enum: [
+                'idle',
+                'move',
+                'walk',
+                'run',
+                'jump',
+                'rotate',
+                'interact',
+                'activate',
+                'deactivate',
+                'custom',
+              ],
+            },
+          },
+          recommendedInteractions: { type: 'array', items: { type: 'string' } },
+          variants: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                label: { type: 'string' },
+                primaryColor: { type: 'string' },
+                secondaryColor: { type: 'string' },
+                accentColor: { type: 'string' },
+                svgCode: { type: 'string' },
+              },
+              required: ['label', 'primaryColor', 'secondaryColor', 'accentColor', 'svgCode'],
+            },
+          },
+        },
+        required: [
+          'name',
+          'description',
+          'subCategory',
+          'tags',
+          'recommendedAnimations',
+          'recommendedInteractions',
+          'variants',
+        ],
+      };
+
+      const systemInstruction = `You are a senior 2D Animation Studio asset artist.
+Generate crisp, richly detailed, self-contained SVG sprites with 100% TRANSPARENT background (NO background rectangle, NO sky, NO ground box).
+Every SVG MUST use xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240", centered cleanly within coordinates 24..216, with zero <script> or external links.
+Output Vietnamese name, description, subCategory, tags, and variant labels.`;
+
+      const userPrompt = `Create ${variantCount} distinct color/design variant(s) of an animation studio asset:
+- Subject: ${prompt}
+- Category: ${category}
+- Visual Style: ${STYLE_DIRECTIONS[style] ?? STYLE_DIRECTIONS['2d_cartoon']}
+- Facing Direction: ${facing}
+- Planned Animation States: ${animations.join(', ')}
+Make each variant visually expressive, clean, layered, and immediately usable on an animated stage with transparent background.`;
+
+      const interaction = await ai.interactions.create({
+        model: 'gemini-helium',
+        store: false,
+        system_instruction: systemInstruction,
+        input: userPrompt,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: responseSchema,
+        },
+      });
+
+      const outputText = interaction.output_text;
+      if (!outputText) {
+        throw new Error('Gemini không trả về nội dung JSON hợp lệ.');
+      }
+
+      const rawResult = JSON.parse(outputText);
+      const variants = Array.isArray(rawResult.variants)
+        ? rawResult.variants
+            .map((v: Record<string, unknown>, idx: number) => ({
+              label: typeof v.label === 'string' && v.label ? v.label : `Biến thể ${idx + 1}`,
+              primaryColor: typeof v.primaryColor === 'string' ? v.primaryColor : '#e07b39',
+              secondaryColor: typeof v.secondaryColor === 'string' ? v.secondaryColor : '#334155',
+              accentColor: typeof v.accentColor === 'string' ? v.accentColor : '#ffd84a',
+              svgCode: sanitizeSvg(typeof v.svgCode === 'string' ? v.svgCode : ''),
+            }))
+            .filter((v: { svgCode: string }) => v.svgCode.length > 0)
+        : [];
+
+      if (variants.length === 0) {
+        throw new Error('Không trích xuất được đồ họa SVG hợp lệ từ phản hồi AI.');
+      }
+
+      res.json({
+        name: typeof rawResult.name === 'string' ? rawResult.name : prompt.slice(0, 40),
+        description: typeof rawResult.description === 'string' ? rawResult.description : prompt,
+        subCategory: typeof rawResult.subCategory === 'string' ? rawResult.subCategory : category,
+        tags: Array.isArray(rawResult.tags) ? rawResult.tags.map(String) : [category],
+        recommendedAnimations: Array.isArray(rawResult.recommendedAnimations)
+          ? rawResult.recommendedAnimations
+          : animations,
+        recommendedInteractions: Array.isArray(rawResult.recommendedInteractions)
+          ? rawResult.recommendedInteractions
+          : ['pick_up', 'interact'],
+        variants,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      res.status(500).json({
+        error: `Lỗi khi gọi Gemini AI tạo tài nguyên: ${msg}`,
+      });
+    }
+  });
+
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Méo Cam 3D Studio server listening on http://0.0.0.0:${port}`);
+  });
+}
+
+void startServer();

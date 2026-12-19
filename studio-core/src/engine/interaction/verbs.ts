@@ -9,6 +9,14 @@ import { applyEasingCurve, quantizeFrame } from '../style/quantize';
 import { planWalkPath, samplePathAtProgress, type ObstacleAABB } from './nav';
 import { getInteractivePropMeta } from '../../packs/storytelling/propCatalog';
 
+export interface SeatTargetSpec {
+  readonly pos: readonly [number, number, number];
+  /** Forward facing yaw (rad) of the chair so the actor turns their back to the backrest before sitting */
+  readonly yaw?: number;
+  /** Top surface height of the seat in world units (meters in V3 scenes) */
+  readonly seatHeightWorldY?: number;
+}
+
 export interface InteractionEvalContext {
   frame: number;
   shotStartFrame: number;
@@ -16,6 +24,8 @@ export interface InteractionEvalContext {
   steps: readonly InteractionStep[];
   stageMarks: Record<string, readonly [number, number, number]>;
   propScenePositions: Record<string, readonly [number, number, number]>;
+  /** Optional seat definitions with facing yaw & exact seat top height for natural sit/stand alignment */
+  seatTargets?: Record<string, SeatTargetSpec>;
   obstacles?: readonly ObstacleAABB[];
   /** Scale from character native units to scene world units (1.0 in v2 scenes, ~0.48 in real-meter V3 scenes) */
   actorWorldScale?: number;
@@ -86,6 +96,8 @@ export interface InteractionFrameState {
   /** Smooth [0..1] seated pose blend (0 = standing, 1 = seated with bent hips/knees & grounded feet) */
   sitBlend: number;
   isSeated: boolean;
+  /** Active chair seat top height in world units when seated/sitting (null when standing) */
+  seatHeightWorldY: number | null;
   /** Smooth [0..1] walk locomotion weight so feet stride naturally during walk_to */
   walkWeight: number;
   walkPhaseRad: number;
@@ -125,6 +137,13 @@ function lerpAngle(a: number, b: number, t: number): number {
  * right (`side = 1`) or left (`side = -1`) shoulder local coordinate frame, accounting for
  * actor position, yaw, scale, and torso lean.
  */
+function wrapAngleDelta(rad: number): number {
+  let diff = rad;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
 function worldToShoulderLocal(
   worldTarget: THREE.Vector3,
   actorPos: THREE.Vector3,
@@ -133,7 +152,8 @@ function worldToShoulderLocal(
   torsoLeanX: number,
   torsoYawY: number,
   sitBlend: number,
-  side: -1 | 1 = 1
+  side: -1 | 1 = 1,
+  seatHeightWorldY: number | null = null
 ): THREE.Vector3 {
   const invScale = 1 / Math.max(0.05, actorScale);
   const dx = (worldTarget.x - actorPos.x) * invScale;
@@ -147,13 +167,19 @@ function worldToShoulderLocal(
   const localX = dx * cosY + dz * sinY;
   const localZ = -dx * sinY + dz * cosY;
 
-  // Shoulder origin in character-local units
-  const pelvisY =
-    TOKENS.limb.legLength + TOKENS.limb.footHeight - sitBlend * (TOKENS.limb.legLength * 0.42);
+  // Shoulder origin in character-local units (respecting exact chair seat height when seated!)
+  const standingPelvisY = TOKENS.limb.legLength + TOKENS.limb.footHeight;
+  const defaultSeatedPelvisY = standingPelvisY - TOKENS.limb.legLength * 0.40;
+  const seatedPelvisY =
+    seatHeightWorldY !== null
+      ? Math.max(TOKENS.limb.footHeight + TOKENS.limb.legLength * 0.52, seatHeightWorldY * invScale + 0.048)
+      : defaultSeatedPelvisY;
+  const pelvisY = THREE.MathUtils.lerp(standingPelvisY, seatedPelvisY, sitBlend);
+  const seatedBackZ = -sitBlend * 0.065;
   const shoulderHeightAbovePelvis = TOKENS.body.standard.height * TOKENS.limb.shoulderYRatio;
   const shoulderX = side * TOKENS.limb.shoulderSpacing;
   const shoulderY = pelvisY + shoulderHeightAbovePelvis * Math.cos(torsoLeanX);
-  const shoulderZ = shoulderHeightAbovePelvis * Math.sin(torsoLeanX);
+  const shoulderZ = seatedBackZ + shoulderHeightAbovePelvis * Math.sin(torsoLeanX);
 
   return new THREE.Vector3(localX - shoulderX, dy - shoulderY, localZ - shoulderZ);
 }
@@ -239,6 +265,7 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
   let doorOpenAngleRad = 0;
   let sitBlend = 0;
   let isSeated = false;
+  let seatHeightWorldY: number | null = null;
   let walkWeight = 0;
   let walkPhaseRad = 0;
   let activeVerb: InteractionVerb | null = null;
@@ -271,6 +298,7 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       doorOpenAngleRad,
       sitBlend,
       isSeated,
+      seatHeightWorldY,
       walkWeight,
       walkPhaseRad,
       triggeredFx,
@@ -292,7 +320,8 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
     drink: 1.75,
     point_at: 0.9,
     open_door: 1.25,
-    sit: 1.1,
+    sit: 1.15,
+    stand_up: 0.95,
     hand_over: 1.1,
   };
   const explicitTimed = ctx.steps.every((s) => s.start_frame !== undefined && s.end_frame !== undefined);
@@ -302,9 +331,10 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
   const lowerLen = TOKENS.limb.armLength * 0.5;
 
   // Canonical comfortable hold target in right-shoulder local space (chest-front, well clear of torso)
-  const holdRestTarget = new THREE.Vector3(-0.08, -0.18, 0.44);
-  // Canonical mouth lip contact target in right-shoulder local space (with -0.16 rad torsoYaw bringing shoulder forward)
-  const mouthTarget = new THREE.Vector3(-0.27, 0.32, 0.44);
+  const holdRestTarget = new THREE.Vector3(-0.06, -0.16, 0.50);
+  // Canonical mouth lip contact target in right-shoulder local space:
+  // z = 0.56 keeps drinkware cleanly outside chibi head front (+0.48..0.52) so the cup never clips into face!
+  const mouthTarget = new THREE.Vector3(-0.22, 0.28, 0.56);
 
   let cursorF = 0;
 
@@ -346,23 +376,41 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       case 'walk_to': {
         const mark = ctx.stageMarks[arg0] ?? [0, 0, 0.2];
         const startPos = { x: actorPos.x, z: actorPos.z };
+        const startedSeated = isSeated || sitBlend > 0.01;
+
+        // If actor is seated when walk_to begins, automatically stand up cleanly in the first 22% before walking!
+        let walkRawU = rawU;
+        if (startedSeated) {
+          const standU = smoothstep(0.0, 0.22, rawU);
+          sitBlend = 1 - standU;
+          isSeated = sitBlend >= 0.5;
+          if (sitBlend <= 0.02) {
+            seatHeightWorldY = null;
+          }
+          if (isActive && rawU < 0.24) {
+            torsoLeanX = Math.sin(standU * Math.PI) * 0.20;
+          }
+          walkRawU = clamp01((rawU - 0.18) / 0.82);
+        }
+
+        const walkProgress = startedSeated ? applyEasingCurve(walkRawU, profile.easing) : progress;
         const path = planWalkPath(startPos, { x: mark[0], z: mark[2] }, ctx.obstacles ?? []);
-        const sampled = samplePathAtProgress(path, progress);
+        const sampled = samplePathAtProgress(path, walkProgress);
         const totalPathDist = Math.hypot(mark[0] - startPos.x, mark[2] - startPos.z);
 
         actorPos.set(sampled.pos.x, 0, sampled.pos.z);
 
-        if (rawU > 0 && rawU < 1 && totalPathDist > 0.05) {
-          actorYaw = lerpAngle(actorYaw, sampled.yaw, Math.min(1, rawU * 4.5));
+        if (walkRawU > 0 && walkRawU < 1 && totalPathDist > 0.05) {
+          actorYaw = lerpAngle(actorYaw, sampled.yaw, Math.min(1, walkRawU * 4.5));
           if (isActive) {
             // Smooth start/stop walk envelope so feet never snap abruptly
-            walkWeight = smoothstep(0.0, 0.14, rawU) * (1 - smoothstep(0.86, 1.0, rawU));
-            walkPhaseRad = (rawU * Math.max(1.2, totalPathDist / (0.45 * actorScale))) * Math.PI * 2;
-            if (rawU > 0.15 && rawU < 0.85) {
+            walkWeight = smoothstep(0.0, 0.14, walkRawU) * (1 - smoothstep(0.86, 1.0, walkRawU));
+            walkPhaseRad = (walkRawU * Math.max(1.2, totalPathDist / (0.45 * actorScale))) * Math.PI * 2;
+            if (walkRawU > 0.15 && walkRawU < 0.85) {
               triggeredFx.push('dust_puff');
             }
           }
-        } else if (rawU >= 1 && totalPathDist > 0.05) {
+        } else if (walkRawU >= 1 && totalPathDist > 0.05) {
           actorYaw = sampled.yaw;
         }
         break;
@@ -399,9 +447,10 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
           ];
         const gripWorld = new THREE.Vector3(gripArr[0], gripArr[1], gripArr[2]);
 
-        // Smoothly orient body toward the prop before/during reach so arm never twists behind back
+        // Smoothly orient toward the prop: if standing, turn body; if SEATED, keep legs locked to chair and turn torso only!
         const toPropYaw = Math.atan2(gripWorld.x - actorPos.x, gripWorld.z - actorPos.z);
-        if (rawU > 0) {
+        const seatedRelPropYaw = isSeated ? THREE.MathUtils.clamp(wrapAngleDelta(toPropYaw - actorYaw), -0.52, 0.52) : 0;
+        if (rawU > 0 && !isSeated) {
           actorYaw = lerpAngle(actorYaw, toPropYaw, smoothstep(0.0, 0.24, rawU));
         }
 
@@ -429,7 +478,10 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
 
           const leanAmount = (smoothstep(0.12, 0.46, rawU) * (1 - liftT)) * 0.16;
           torsoLeanX = leanAmount;
-          torsoYawY = -0.10 * reachT * (1 - liftT * 0.5);
+          torsoYawY = isSeated
+            ? seatedRelPropYaw * reachT * (1 - liftT * 0.85)
+            : -0.10 * reachT * (1 - liftT * 0.5);
+          headTurnY = isSeated ? seatedRelPropYaw * 0.45 * reachT * (1 - liftT * 0.8) : 0;
           headNodX = 0.22 * smoothstep(0.0, 0.30, rawU) * (1 - liftT * 0.75);
           gazePitchDeg = -18 * smoothstep(0.0, 0.30, rawU) * (1 - liftT * 0.75);
 
@@ -442,7 +494,8 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
             torsoLeanX,
             torsoYawY,
             sitBlend,
-            1
+            1,
+            seatHeightWorldY
           );
           const maxR = (upperLen + lowerLen) * 0.92;
           const propLocal =
@@ -651,7 +704,8 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
         const surfaceWorld = new THREE.Vector3(surfArr[0], surfArr[1], surfArr[2]);
 
         const toSurfYaw = Math.atan2(surfaceWorld.x - actorPos.x, surfaceWorld.z - actorPos.z);
-        if (rawU > 0) {
+        const seatedRelSurfYaw = isSeated ? THREE.MathUtils.clamp(wrapAngleDelta(toSurfYaw - actorYaw), -0.52, 0.52) : 0;
+        if (rawU > 0 && !isSeated) {
           actorYaw = lerpAngle(actorYaw, toSurfYaw, smoothstep(0.0, 0.22, rawU));
         }
 
@@ -675,7 +729,10 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
           const retractT = smoothstep(0.66, 0.98, rawU);
           const leanAmount = smoothstep(0.14, 0.54, rawU) * (1 - retractT) * 0.16;
           torsoLeanX = leanAmount;
-          torsoYawY = -0.08 * (1 - retractT);
+          torsoYawY = isSeated
+            ? seatedRelSurfYaw * placeT * (1 - retractT)
+            : -0.08 * (1 - retractT);
+          headTurnY = isSeated ? seatedRelSurfYaw * 0.45 * placeT * (1 - retractT) : 0;
           headNodX = 0.20 * smoothstep(0.0, 0.35, rawU) * (1 - retractT);
           gazePitchDeg = -16 * smoothstep(0.0, 0.35, rawU) * (1 - retractT);
 
@@ -687,7 +744,8 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
             torsoLeanX,
             torsoYawY,
             sitBlend,
-            1
+            1,
+            seatHeightWorldY
           );
           const maxR = (upperLen + lowerLen) * 0.92;
           const surfLocal =
@@ -933,20 +991,83 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       }
 
       case 'sit': {
-        const seat = ctx.stageMarks[arg0] ?? ctx.stageMarks.chair_seat ?? ctx.propScenePositions.chair_wood ?? [0.4, 0, -0.4];
-        const moveU = smoothstep(0.0, 0.30, rawU);
+        const seatSpec = ctx.seatTargets?.[arg0] ?? ctx.seatTargets?.chair_spot;
+        const seat =
+          seatSpec?.pos ??
+          ctx.stageMarks[arg0] ??
+          ctx.stageMarks.chair_seat ??
+          ctx.propScenePositions.chair_wood ??
+          [0.4, 0, -0.4];
+        const moveU = smoothstep(0.0, 0.36, rawU);
+        const startDist = Math.hypot(seat[0] - actorPos.x, seat[2] - actorPos.z);
         actorPos.set(
           THREE.MathUtils.lerp(actorPos.x, seat[0], moveU),
           0,
           THREE.MathUtils.lerp(actorPos.z, seat[2], moveU)
         );
+        // Turn cleanly so back faces chair backrest BEFORE lowering pelvis onto seat!
+        if (seatSpec?.yaw !== undefined && rawU > 0) {
+          const turnU = smoothstep(0.04, 0.42, rawU);
+          actorYaw = lerpAngle(actorYaw, seatSpec.yaw, turnU);
+        }
+        if (seatSpec?.seatHeightWorldY !== undefined) {
+          seatHeightWorldY = seatSpec.seatHeightWorldY;
+        }
         // Controlled descent with forward CoG balance lean at midpoint, straightening once seated!
-        sitBlend = smoothstep(0.28, 0.86, rawU);
+        sitBlend = smoothstep(0.34, 0.88, rawU);
         isSeated = sitBlend >= 0.5;
         if (isActive) {
+          const pivotStepEnv = smoothstep(0.02, 0.14, rawU) * (1 - smoothstep(0.28, 0.42, rawU));
+          if (startDist > 0.04 || seatSpec?.yaw !== undefined) {
+            walkWeight = pivotStepEnv * 0.45;
+            walkPhaseRad = rawU * Math.PI * 3.0;
+          }
           const descentBalance = Math.sin(sitBlend * Math.PI);
-          torsoLeanX = descentBalance * 0.22;
+          torsoLeanX = descentBalance * 0.24;
           contactDistanceCH = 0.01;
+        }
+        break;
+      }
+
+      case 'stand_up': {
+        // Biomechanical sit-to-stand:
+        // [0.00..0.24] Anticipate: torso leans forward to shift center of mass over feet
+        // [0.18..0.76] Rise smoothly off chair (sitBlend 1 -> 0), straightening knees & torso
+        // [0.58..1.00] Small forward step clear of the chair edge so actor can walk away cleanly
+        const wasSeated = isSeated || sitBlend > 0.01;
+        const stepOutTarget = ctx.stageMarks[arg0];
+        const forwardClearX = actorPos.x + Math.sin(actorYaw) * 0.26 * actorScale;
+        const forwardClearZ = actorPos.z + Math.cos(actorYaw) * 0.26 * actorScale;
+        const standTargetX = stepOutTarget ? stepOutTarget[0] : forwardClearX;
+        const standTargetZ = stepOutTarget ? stepOutTarget[2] : forwardClearZ;
+
+        if (wasSeated) {
+          const riseU = smoothstep(0.18, 0.76, rawU);
+          sitBlend = 1 - riseU;
+          isSeated = sitBlend >= 0.5;
+          if (sitBlend <= 0.02) {
+            seatHeightWorldY = null;
+          }
+
+          const stepU = smoothstep(0.58, 1.0, rawU);
+          actorPos.set(
+            THREE.MathUtils.lerp(actorPos.x, standTargetX, stepU),
+            0,
+            THREE.MathUtils.lerp(actorPos.z, standTargetZ, stepU)
+          );
+
+          if (isActive) {
+            const forwardMomentum =
+              smoothstep(0.0, 0.24, rawU) * (1 - smoothstep(0.42, 0.80, rawU));
+            torsoLeanX = forwardMomentum * 0.25;
+            headNodX = forwardMomentum * 0.08;
+            walkWeight = smoothstep(0.58, 0.72, rawU) * (1 - smoothstep(0.90, 1.0, rawU)) * 0.65;
+            walkPhaseRad = clamp01((rawU - 0.56) / 0.44) * Math.PI * 1.6;
+            if (holdingPropId) {
+              rightArmIK = buildUprightHoldArmIK(torsoLeanX, upperLen, lowerLen, holdingPropId, rawU * Math.PI);
+            }
+            contactDistanceCH = 0.01;
+          }
         }
         break;
       }
@@ -1096,6 +1217,7 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
     doorOpenAngleRad,
     sitBlend,
     isSeated,
+    seatHeightWorldY,
     walkWeight,
     walkPhaseRad,
     triggeredFx,
