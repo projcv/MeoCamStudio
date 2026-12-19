@@ -16,7 +16,13 @@ import {
   isActorBlinking,
 } from '../../studio-core/src/engine/actions/types';
 import { evaluateLipSyncAtTime, type TtsAudioMap } from '../studio/lipSync';
-import { exportSeekableMp4, isWebCodecsMp4Supported } from '../studio/mp4Exporter';
+import { drawKaraokeCaptionOnCanvas } from '../studio/karaokeCaption';
+import {
+  checkFfmpegServerAvailable,
+  exportFfmpegMp4,
+  exportSeekableMp4,
+  isWebCodecsMp4Supported,
+} from '../studio/mp4Exporter';
 import { applyCameraRigFrame } from '../../studio-core/src/engine/CameraRig3D';
 import { WorkshopStage3D } from '../../studio-core/src/engine/creator/WorkshopStage3D';
 import { OcclusionFadeController } from '../../studio-core/src/engine/creator/occlusionFade';
@@ -314,41 +320,6 @@ function workshopSpecToStageSpec(ws: CharacterWorkshopSpec): CharacterSpec {
   });
 }
 
-function drawCaptionOnCanvas(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  accentWordIndex: number,
-  width: number,
-  height: number,
-  isPortrait: boolean
-): void {
-  const fontSize = isPortrait ? Math.round(width * 0.056) : Math.round(height * 0.058);
-  const yCenter = Math.round(height * (isPortrait ? 0.72 : 0.84));
-  const words = text.split(' ').filter(Boolean);
-  ctx.save();
-  ctx.font = `800 ${fontSize}px "Bricolage Grotesque", "Plus Jakarta Sans", sans-serif`;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = Math.max(6, Math.round(fontSize * 0.2));
-  ctx.strokeStyle = TOKENS.colors.captionStroke;
-
-  const spaceW = ctx.measureText(' ').width;
-  const wordWidths = words.map((w) => ctx.measureText(w).width);
-  const totalW =
-    wordWidths.reduce((sum, w) => sum + w, 0) + Math.max(0, words.length - 1) * spaceW;
-  let cursorX = (width - totalW) / 2;
-
-  words.forEach((word, idx) => {
-    ctx.strokeText(word, cursorX, yCenter);
-    ctx.fillStyle =
-      idx === accentWordIndex ? TOKENS.colors.captionAccent : TOKENS.colors.captionPrimary;
-    ctx.fillText(word, cursorX, yCenter);
-    cursorX += (wordWidths[idx] ?? 0) + spaceW;
-  });
-  ctx.restore();
-}
-
 function detectSoftwareWebGL(): boolean {
   try {
     const canvas = document.createElement('canvas');
@@ -414,7 +385,13 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         frame: number,
         customShot?: Shot,
         customAspect?: AspectMode,
-        hideHelpers?: boolean
+        hideHelpers?: boolean,
+        renderOverrides?: {
+          timings?: Timings;
+          ttsAudioMap?: TtsAudioMap;
+          plan?: ShotPlan;
+          qualityTier?: QualityTier;
+        }
       ) => void;
     } | null>(null);
 
@@ -768,10 +745,16 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         frame: number,
         customShot?: Shot,
         customAspect?: AspectMode,
-        hideHelpers?: boolean
+        hideHelpers?: boolean,
+        renderOverrides?: {
+          timings?: Timings;
+          ttsAudioMap?: TtsAudioMap;
+          plan?: ShotPlan;
+          qualityTier?: QualityTier;
+        }
       ) => {
         const p = propsRef.current;
-        const tier = p.qualityTier;
+        const tier: QualityTier = renderOverrides?.qualityTier ?? p.qualityTier;
         const mode = customShot ? 'stage' : p.inspectorMode;
 
         if (tier !== lastAppliedTier) {
@@ -1667,6 +1650,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         let stagePropWorldPositions: Record<string, readonly [number, number, number]> = {};
         let stageNavObstacles: BuiltSceneV2['navObstacles'] = [];
         let activeBuiltV2: BuiltSceneV2 | null = null;
+        let activeBuiltV3: BuiltSceneV3 | null = null;
 
         if (useV2Stage) {
           sceneV3Root.visible = false;
@@ -1705,6 +1689,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
                 ? 'dusk'
                 : 'day';
           const builtV3 = getOrBuildSceneV3(shot.env, 101, v3Time, tier);
+          activeBuiltV3 = builtV3;
           const v3Key = `${shot.env}:101`;
           if (activeSceneV3Key !== v3Key) {
             activeSceneV3Key = v3Key;
@@ -2214,12 +2199,20 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         }
 
         // Lip-sync active status & Vietnamese phoneme/RMS viseme from timings.json + VieNeu-TTS WAV
-        const activeTimeSec = frame / p.plan.fps;
+        const activePlanForEval = renderOverrides?.plan ?? p.plan;
+        const activeTimingsForEval = renderOverrides?.timings ?? p.timings;
+        const activeTtsMapForEval = renderOverrides?.ttsAudioMap ?? p.ttsAudioMap;
+        const activeTimeSec = frame / activePlanForEval.fps;
         const baseOffset =
-          p.plan.format === 'short_9x16' && p.plan.shots[0]
-            ? (p.timings.lines.find((l) => l.id === p.plan.shots[0]!.line_ids[0])?.start ?? 0)
+          activePlanForEval.format === 'short_9x16' && activePlanForEval.shots[0]
+            ? (activeTimingsForEval.lines.find((l) => l.id === activePlanForEval.shots[0]!.line_ids[0])?.start ?? 0)
             : 0;
-        const lipSync = evaluateLipSyncAtTime(activeTimeSec, p.timings, baseOffset, p.ttsAudioMap);
+        const lipSync = evaluateLipSyncAtTime(
+          activeTimeSec,
+          activeTimingsForEval,
+          baseOffset,
+          activeTtsMapForEval
+        );
         const isTalking = lipSync.isTalking;
 
         const rawAction = customShot ? shot.action : (p.overrideAction ?? shot.action);
@@ -2323,12 +2316,33 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         // Camera Rig evaluation (smooth, NEVER stepped on twos!)
         const shotLocalFrame = stageShotLocalFrame;
         const shotTotalFrames = stageShotTotalFrames;
+        const v3RoomBounds =
+          activeBuiltV3 && activeBuiltV3.spec.camVolume.length > 0
+            ? activeBuiltV3.spec.camVolume.reduce(
+                (acc, b) => ({
+                  minX: Math.min(acc.minX, b.min[0]),
+                  maxX: Math.max(acc.maxX, b.max[0]),
+                  minY: Math.min(acc.minY, b.min[1]),
+                  maxY: Math.max(acc.maxY, b.max[1]),
+                  minZ: Math.min(acc.minZ, b.min[2]),
+                  maxZ: Math.max(acc.maxZ, b.max[2]),
+                }),
+                {
+                  minX: activeBuiltV3.spec.camVolume[0]!.min[0],
+                  maxX: activeBuiltV3.spec.camVolume[0]!.max[0],
+                  minY: activeBuiltV3.spec.camVolume[0]!.min[1],
+                  maxY: activeBuiltV3.spec.camVolume[0]!.max[1],
+                  minZ: activeBuiltV3.spec.camVolume[0]!.min[2],
+                  maxZ: activeBuiltV3.spec.camVolume[0]!.max[2],
+                }
+              )
+            : null;
         applyCameraRigFrame(camera, {
           intent: cameraToRun,
           aspect,
           shotLocalFrame,
           shotTotalFrames,
-          fps: p.plan.fps,
+          fps: activePlanForEval.fps,
           orbitOffsetAzimuth: customShot ? 0 : orbitRef.current.azimuth,
           orbitOffsetElevation: customShot ? 0 : orbitRef.current.elevation,
           orbitZoomScale: customShot ? 1 : orbitRef.current.zoom,
@@ -2342,31 +2356,299 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           cameraParams: shot.camera_params,
           roomBounds: useV2Stage
             ? { minX: -6.8, maxX: 6.8, minY: 0.45, maxY: 5.8, minZ: -6.8, maxZ: 7.8 }
-            : null,
+            : v3RoomBounds,
         });
         if (!useV2Stage) {
-          // Pull camera offset from subject anchor into V3 real-meter scale so framing stays crisp
+          // Wide, balanced V3 real-meter framing so BOTH 16:9 and 9:16 show full character headroom,
+          // ears, partner (when conversing), and surrounding room context without clipping walls.
+          const isPortraitAspect = aspect === '9x16';
           const anchorV3 = targetWorldOverride ?? [
             primaryActor.root.position.x,
             primaryActor.root.position.y,
             primaryActor.root.position.z,
           ];
-          const ax = anchorV3[0];
+          // Count actors/companions in frame so multi-character scenes automatically step back further.
+          // Exception: `cam=reaction` focuses tightly on the speaker's facial expression!
+          const isReactionShot = cameraToRun === 'reaction';
+          const actorCount = isReactionShot
+            ? 1
+            : 1 + (hasPartner ? 1 : 0) + (shot.extras?.length ?? 0) + (shot.crowd ? 1 : 0);
+          const multiDistFactor = actorCount >= 3 ? 1.38 : actorCount === 2 ? 1.2 : 1.0;
+          const multiHeightFactor = actorCount >= 3 ? 1.3 : actorCount === 2 ? 1.16 : 1.0;
+
+          // Blend look target toward partner when conversing; keep reaction shots locked on speaker's expression
+          const partnerBlend =
+            hasPartner && secondarySubjectWorld && cameraToRun !== 'insert' && !isReactionShot
+              ? cameraToRun === 'establishing_wide' || cameraToRun === 'reveal_pullback'
+                ? 0.48
+                : cameraToRun === 'ots' || cameraToRun === 'readable_action'
+                  ? 0.38
+                  : 0.25
+              : 0;
+          const ax =
+            partnerBlend > 0 && secondarySubjectWorld
+              ? anchorV3[0] * (1 - partnerBlend) + secondarySubjectWorld[0] * partnerBlend
+              : anchorV3[0];
           const ay = anchorV3[1];
-          const az = anchorV3[2];
+          const az =
+            partnerBlend > 0 && secondarySubjectWorld
+              ? anchorV3[2] * (1 - partnerBlend) + secondarySubjectWorld[2] * partnerBlend
+              : anchorV3[2];
+
+          const isWideIntent =
+            cameraToRun === 'establishing_wide' ||
+            cameraToRun === 'reveal_pullback' ||
+            cameraToRun === 'high_angle';
+          const framingScale =
+            (cameraToRun === 'insert'
+              ? meterScale * 1.15
+              : isReactionShot
+                ? meterScale * (isPortraitAspect ? 1.28 : 1.18)
+                : isWideIntent
+                  ? meterScale * (isPortraitAspect ? 1.56 : 1.38)
+                  : meterScale * (isPortraitAspect ? 1.54 : 1.36)) * multiDistFactor;
+
           const savedQuat = camera.quaternion.clone();
-          camera.position.set(
-            ax + (camera.position.x - ax) * meterScale,
-            ay + (camera.position.y - ay) * meterScale,
-            az + (camera.position.z - az) * meterScale
+          let cx = ax + (camera.position.x - anchorV3[0]) * framingScale;
+          let cy = ay + (camera.position.y - anchorV3[1]) * framingScale;
+          let cz = az + (camera.position.z - anchorV3[2]) * framingScale;
+
+          // Strong minimum horizontal distance scaled up for multi-character shots, tighter for reaction expressions
+          const baseMinDist =
+            cameraToRun === 'insert'
+              ? 1.7
+              : isReactionShot
+                ? isPortraitAspect
+                  ? 3.1
+                  : 2.6
+                : isWideIntent
+                  ? isPortraitAspect
+                    ? 4.8
+                    : 4.3
+                  : cameraToRun === 'readable_action' || cameraToRun === 'ots'
+                    ? isPortraitAspect
+                      ? 4.2
+                      : 3.6
+                    : isPortraitAspect
+                      ? 3.8
+                      : 3.2;
+          const minDist = baseMinDist * multiDistFactor;
+          let dx = cx - ax;
+          let dz = cz - az;
+          let hDist = Math.hypot(dx, dz);
+          if (hDist > 0.01 && hDist < minDist) {
+            const boost = minDist / hDist;
+            cx = ax + dx * boost;
+            cz = az + dz * boost;
+            dx = cx - ax;
+            dz = cz - az;
+            hDist = minDist;
+          }
+
+          // Strict anti-back-of-head guard: always keep camera inside the speaker's front hemisphere (dot >= 0.55)
+          // Only skip if explicit pan/tilt/dutch_angle overrides orientation (never skip for dolly/pause!).
+          const hasExplicitCamOrient = Boolean(
+            shot.camera_params?.pan || shot.camera_params?.tilt || shot.camera_params?.dutch_angle
           );
-          // Preserve pan/tilt/dutch_angle orientation computed by CameraRig3D when advanced camera params are active
-          if (shot.camera_params) {
+          if (!hasExplicitCamOrient && cameraToRun !== 'insert' && hDist > 0.2) {
+            const spkX = primaryActor.root.position.x;
+            const spkZ = primaryActor.root.position.z;
+            const spkYaw = primaryActor.root.rotation.y;
+            const fwdX = Math.sin(spkYaw);
+            const fwdZ = Math.cos(spkYaw);
+            const toCamX = cx - spkX;
+            const toCamZ = cz - spkZ;
+            const toCamLen = Math.hypot(toCamX, toCamZ) || 1;
+            const dotFront = (fwdX * toCamX + fwdZ * toCamZ) / toCamLen;
+            if (dotFront < 0.55) {
+              const sideOffset =
+                hasPartner && secondarySubjectWorld && !isReactionShot
+                  ? Math.sin(
+                      Math.atan2(secondarySubjectWorld[0] - spkX, secondarySubjectWorld[2] - spkZ) -
+                        spkYaw
+                    ) >= 0
+                    ? 0.42
+                    : -0.42
+                  : isReactionShot
+                    ? 0.16
+                    : 0.28;
+              const frontYaw = spkYaw + sideOffset;
+              cx = ax + Math.sin(frontYaw) * hDist;
+              cz = az + Math.cos(frontYaw) * hDist;
+            }
+          }
+
+          // Natural camera target height:
+          // On 9:16 portrait, lower targetY slightly so the character sits cleanly in the UPPER-MIDDLE
+          // safe zone (20%–68%) ABOVE the karaoke caption & YouTube Shorts bottom bar (no wasted ceiling!).
+          const targetY = isPortraitAspect
+            ? ay + (isReactionShot ? 0.78 : isWideIntent ? 0.72 : cameraToRun === 'insert' ? 0.72 : 0.75)
+            : ay + (isReactionShot ? 1.04 : isWideIntent ? 0.95 : cameraToRun === 'insert' ? 0.85 : 0.98);
+          cy = Math.max(
+            targetY + (isPortraitAspect ? 0.16 : 0.08),
+            Math.min(targetY + (isWideIntent ? 0.65 : 0.38), cy)
+          );
+
+          // Clamp strictly inside V3 room camVolume so camera never goes behind/inside walls
+          if (activeBuiltV3 && activeBuiltV3.spec.camVolume.length > 0) {
+            const clamped = clampToCamVolume(activeBuiltV3.spec, [cx, cy, cz]);
+            cx = clamped[0];
+            cy = clamped[1];
+            cz = clamped[2];
+          }
+          camera.position.set(cx, cy, cz);
+
+          // Post-clamp frontal safeguard: for solo speakers (no partner, not walking/opening door),
+          // guarantee they face within ~38° of the camera (postDot >= 0.78) so outro/monologues NEVER turn sideways or away!
+          if (!hasExplicitCamOrient && !hasPartner && cameraToRun !== 'insert') {
+            const spkX = primaryActor.root.position.x;
+            const spkZ = primaryActor.root.position.z;
+            const spkYaw = primaryActor.root.rotation.y;
+            const toCamX = cx - spkX;
+            const toCamZ = cz - spkZ;
+            const toCamLen = Math.hypot(toCamX, toCamZ) || 1;
+            const postDot = (Math.sin(spkYaw) * toCamX + Math.cos(spkYaw) * toCamZ) / toCamLen;
+            const isLocomoting =
+              (interactionState?.walkWeight ?? 0) > 0.15 ||
+              interactionState?.activeVerb === 'walk_to' ||
+              interactionState?.activeVerb === 'run_to' ||
+              interactionState?.activeVerb === 'open_door';
+            if (postDot < 0.78 && !isLocomoting) {
+              const faceCamYaw = Math.atan2(toCamX, toCamZ) - 0.1;
+              primaryActor.root.rotation.y = faceCamYaw;
+              primaryActor.root.updateMatrixWorld(true);
+            }
+          }
+
+          // Dynamic FOV with strict anti-fisheye ceiling (<= 58°) so 9:16 never stretches/pinches walls
+          const actualDist = Math.max(0.8, Math.hypot(cx - ax, cz - az));
+          const minVisibleHeightM =
+            (cameraToRun === 'insert'
+              ? 1.7
+              : isReactionShot
+                ? isPortraitAspect
+                  ? 2.25
+                  : 2.05
+                : isWideIntent
+                  ? isPortraitAspect
+                    ? 3.05
+                    : 2.85
+                  : cameraToRun === 'readable_action' || cameraToRun === 'ots'
+                    ? isPortraitAspect
+                      ? 2.75
+                      : 2.55
+                    : isPortraitAspect
+                      ? 2.6
+                      : 2.4) * Math.min(1.18, multiHeightFactor);
+          const requiredFovDeg =
+            (2 * Math.atan(minVisibleHeightM / (2 * actualDist)) * 180) / Math.PI;
+          const minFovForContext = isReactionShot
+            ? 42
+            : isWideIntent
+              ? 48
+              : cameraToRun === 'insert'
+                ? 40
+                : 45;
+          const targetFov = Math.min(58, Math.max(minFovForContext, requiredFovDeg));
+          if (Math.abs(camera.fov - targetFov) > 0.25) {
+            camera.fov = targetFov;
+            camera.updateProjectionMatrix();
+          }
+
+          // Preserve explicit pan/tilt/dutch_angle orientation; otherwise aim directly at subject target
+          if (hasExplicitCamOrient) {
             camera.quaternion.copy(savedQuat);
           } else {
-            camera.lookAt(ax, ay + 1.05 * meterScale, az);
+            camera.lookAt(ax, targetY, az);
           }
           camera.updateMatrixWorld();
+
+          // Full occlusion check (walls + foreground furniture/desks/tables):
+          // 1) Hide blocking walls via cutaway
+          // 2) Step camera cleanly past foreground furniture blocking chest or waist rays!
+          if (activeBuiltV3) {
+            const wallTargets: THREE.Object3D[] = [];
+            const furnitureTargets: THREE.Object3D[] = [];
+            activeBuiltV3.root.traverse((obj) => {
+              if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
+              const nameChain = `${obj.name} ${obj.parent?.name ?? ''}`;
+              if (obj.userData?.wallSide || /wall/i.test(nameChain)) {
+                wallTargets.push(obj);
+              } else if (!/floor|ground|rug|carpet|ceiling|roof|sky|backdrop|light|beam/i.test(nameChain)) {
+                furnitureTargets.push(obj);
+              }
+            });
+
+            const checkTargets = [
+              new THREE.Vector3(ax, targetY, az),
+              new THREE.Vector3(ax, ay + 0.45, az),
+            ];
+            const blockingWalls = new Set<string>();
+            let deepestFurnitureHitDist = -1;
+            let mainRayDir: THREE.Vector3 | null = null;
+            let mainRayFullDist = 0;
+
+            for (let ri = 0; ri < checkTargets.length; ri++) {
+              const rayFrom = camera.position.clone();
+              const rayTo = checkTargets[ri]!;
+              const rayVec = rayTo.clone().sub(rayFrom);
+              const rayDist = rayVec.length();
+              if (rayDist <= 0.35) continue;
+              const rayDir = rayVec.normalize();
+              if (ri === 0) {
+                mainRayDir = rayDir.clone();
+                mainRayFullDist = rayDist;
+              }
+              const ray = new THREE.Raycaster(rayFrom, rayDir, 0.02, rayDist - 0.22);
+
+              if (wallTargets.length > 0) {
+                for (const h of ray.intersectObjects(wallTargets, false)) {
+                  let cur: THREE.Object3D | null = h.object;
+                  while (cur) {
+                    const ws = cur.userData?.wallSide;
+                    if (ws === 'north' || ws === 'south' || ws === 'east' || ws === 'west') {
+                      blockingWalls.add(ws);
+                      break;
+                    }
+                    const m = /^(?:wall_)?(north|south|east|west)\b/i.exec(cur.name);
+                    if (m && m[1]) {
+                      blockingWalls.add(m[1].toLowerCase());
+                      break;
+                    }
+                    cur = cur.parent;
+                  }
+                }
+              }
+
+              if (furnitureTargets.length > 0 && cameraToRun !== 'insert') {
+                const fHits = ray.intersectObjects(furnitureTargets, false);
+                for (const fh of fHits) {
+                  // Only treat obstacles closer to the camera (foreground blockers) as occluders
+                  if (fh.distance < rayDist * 0.72 && fh.distance > deepestFurnitureHitDist) {
+                    deepestFurnitureHitDist = fh.distance;
+                  }
+                }
+              }
+            }
+
+            activeBuiltV3.setCutawayWalls(
+              Array.from(blockingWalls) as Parameters<BuiltSceneV3['setCutawayWalls']>[0]
+            );
+
+            // Step camera forward past any foreground desk/table blocking the lower half of the shot
+            if (deepestFurnitureHitDist > 0 && mainRayDir && mainRayFullDist > 1.8) {
+              const maxStep = Math.max(0, mainRayFullDist - 1.55);
+              const stepIn = Math.min(maxStep, deepestFurnitureHitDist + 0.35);
+              if (stepIn > 0.1) {
+                camera.position.addScaledVector(mainRayDir, stepIn);
+                camera.position.y = Math.max(camera.position.y, targetY + 0.22);
+                if (!hasExplicitCamOrient) {
+                  camera.lookAt(ax, targetY, az);
+                }
+                camera.updateMatrixWorld();
+              }
+            }
+          }
         }
 
         const primaryYawRelCam = computeYawRelativeToCameraDeg(
@@ -2656,25 +2938,29 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               ...(shot.fx ?? []),
               ...(interactionState?.triggeredFx ?? []),
             ])
-          );
+          )
+            .filter((fxType) => String(fxType) !== 'dust_puff')
+            .slice(0, 1); // Strictly at most 1 status FX icon on head at a time
           primaryActor.getHeadTopWorldPos(tempHeadTop);
+          const fxScaleFactor = primaryActor.root.scale.y || 1;
           combinedFx.forEach((fxType, idx) => {
             const isGroundFx = fxType === 'dust_puff';
+            const sideSign = idx % 2 === 0 ? 1 : -1;
             const anchor = isGroundFx
               ? new THREE.Vector3(
-                  primaryActor.root.position.x - 0.18,
-                  0.22,
-                  primaryActor.root.position.z + 0.12
+                  primaryActor.root.position.x - 0.18 * fxScaleFactor,
+                  0.22 * fxScaleFactor,
+                  primaryActor.root.position.z + 0.12 * fxScaleFactor
                 )
               : new THREE.Vector3(
-                  tempHeadTop.x + (idx === 0 ? 0.36 : -0.36),
-                  tempHeadTop.y + 0.08,
+                  tempHeadTop.x + sideSign * 0.42 * fxScaleFactor,
+                  tempHeadTop.y - 0.06 * fxScaleFactor,
                   tempHeadTop.z
                 );
             fxRequests.push({
               type: fxType,
               anchorWorldPos: anchor,
-              scale: isGroundFx ? 0.52 : 0.44,
+              scale: (isGroundFx ? 0.52 : 0.42) * fxScaleFactor,
             });
           });
         }
@@ -3184,9 +3470,15 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               )
             : 0;
 
+        const activeTtsMapForRender = options.ttsAudioMap ?? propsRef.current.ttsAudioMap;
         const drawCompositeFrame = (frame: number) => {
           const shot = findShotForFrame(targetPlan, frame);
-          eng.renderDeterministicFrame(frame, shot, targetAspect);
+          eng.renderDeterministicFrame(frame, shot, targetAspect, true, {
+            plan: targetPlan,
+            timings: targetTimings,
+            ttsAudioMap: activeTtsMapForRender,
+            qualityTier: 'high',
+          });
 
           // Draw 3D WebGL frame (includes true 3D Shared Assets & character interactions!) onto 2D composite canvas
           ctx.drawImage(eng.renderer.domElement, 0, 0, width, height);
@@ -3215,18 +3507,17 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             ctx.restore();
           }
 
-          // Burned-in Vietnamese WordPop Captions
+          // Burned-in Vietnamese TikTok Karaoke Captions
           if (includeCaptions) {
-            const cap = getActiveCaptionAtFrame(captionGroups, frame + baseOffsetFrames);
-            if (cap) {
-              drawCaptionOnCanvas(ctx, cap.text, cap.accentWordIndex, width, height, isPortrait);
-            }
+            const absTimeSec = (frame + baseOffsetFrames) / targetPlan.fps;
+            drawKaraokeCaptionOnCanvas(ctx, targetTimings, absTimeSec, width, height, isPortrait);
           }
           return shot;
         };
 
-        // Preferred path: WebCodecs H.264 + AAC 48kHz MP4 (frame-accurate, zero lag, instant seeking!)
-        if (isWebCodecsMp4Supported()) {
+        // Preferred path 1: Backend FFmpeg (NVENC/libx264 + exact 48kHz WAV muxing, faststart MP4)
+        const ffmpegReady = await checkFfmpegServerAvailable();
+        if (ffmpegReady || isWebCodecsMp4Supported()) {
           const outFrames = Math.max(1, Math.ceil(targetPlan.total_sec * exportFps));
           const baseOffsetSec =
             isPortrait && targetPlan.shots[0]
@@ -3240,7 +3531,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             eng.camera.updateProjectionMatrix();
             eng.renderer.setSize(width, height, false);
 
-            const blob = await exportSeekableMp4({
+            const exportArgs = {
               canvas: compositeCanvas,
               width,
               height,
@@ -3252,14 +3543,14 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               baseOffsetSec,
               ttsAudioMap: options.ttsAudioMap ?? propsRef.current.ttsAudioMap,
               signal,
-              renderFrame: (outIdx) => {
+              renderFrame: (outIdx: number) => {
                 const srcFrame = Math.min(
                   totalSourceFrames - 1,
                   Math.floor((outIdx / exportFps) * targetPlan.fps)
                 );
                 drawCompositeFrame(srcFrame);
               },
-              onProgress: (done, total) => {
+              onProgress: (done: number, total: number) => {
                 const srcFrame = Math.min(
                   totalSourceFrames - 1,
                   Math.floor((done / exportFps) * targetPlan.fps)
@@ -3273,7 +3564,16 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
                   env: shot.env,
                 });
               },
-            });
+            };
+
+            const blob = ffmpegReady
+              ? await exportFfmpegMp4({
+                  ...exportArgs,
+                  slug: targetPlan.slug,
+                  format: formatSuffix,
+                  crf: resolution === 'hd' ? 19 : 24,
+                })
+              : await exportSeekableMp4(exportArgs);
 
             const url = URL.createObjectURL(blob);
             onProgress?.({
@@ -3388,7 +3688,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             const shot = findShotForFrame(targetPlan, frame);
             const tStart = performance.now();
 
-            eng.renderDeterministicFrame(frame, shot, targetAspect);
+            eng.renderDeterministicFrame(frame, shot, targetAspect, true, {
+              plan: targetPlan,
+              timings: targetTimings,
+              ttsAudioMap: audioMapForExport,
+              qualityTier: 'high',
+            });
 
             // Draw 3D WebGL frame (includes true 3D Shared Assets & character interactions!) onto 2D composite canvas
             ctx.drawImage(eng.renderer.domElement, 0, 0, width, height);
@@ -3417,12 +3722,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               ctx.restore();
             }
 
-            // Burned-in Vietnamese WordPop Captions
+            // Burned-in Vietnamese TikTok Karaoke Captions
             if (includeCaptions) {
-              const cap = getActiveCaptionAtFrame(captionGroups, frame + baseOffsetFrames);
-              if (cap) {
-                drawCaptionOnCanvas(ctx, cap.text, cap.accentWordIndex, width, height, isPortrait);
-              }
+              const absTimeSec = (frame + baseOffsetFrames) / targetPlan.fps;
+              drawKaraokeCaptionOnCanvas(ctx, targetTimings, absTimeSec, width, height, isPortrait);
             }
 
             recordedCount += 1;

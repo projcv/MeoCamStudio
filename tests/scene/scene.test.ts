@@ -69,7 +69,9 @@ describe('B8 — Scene V3 Closed-Shell & World Exterior Gate Suite (B-G1…B-G9)
       built.dispose();
     }
 
-    fs.mkdirSync(path.resolve('docs/scene-camera'), { recursive: true });
-    fs.writeFileSync(path.resolve('docs/scene-camera/scene-report.md'), rows.join('\n') + '\n', 'utf8');
+    if (process.env.WRITE_AUDIT_DOCS === '1') {
+      fs.mkdirSync(path.resolve('docs/scene-camera'), { recursive: true });
+      fs.writeFileSync(path.resolve('docs/scene-camera/scene-report.md'), rows.join('\n') + '\n', 'utf8');
+    }
   }, 60_000);
 });

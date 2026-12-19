@@ -7,6 +7,9 @@ import {
   StudioConfigSchema,
 } from '../studio-core/src/schemas';
 import { parseAndValidateScript } from './scriptParser';
+import { CHARACTER_ARCHETYPES } from '../studio-core/src/character';
+import { INTERACTIVE_PROP_CATALOG } from '../studio-core/src/packs/storytelling/propCatalog';
+import { mergeAssetCatalog } from '../src/studio/assetLibrary';
 import { generateDeterministicTimings } from './timingsGenerator';
 import { buildFullShotPlan, buildShortShotPlans } from './planner';
 import { formatQaReportMarkdown, runNineGateQa } from './qaEngine';
@@ -31,7 +34,7 @@ function readJson<T>(relPath: string): T {
 function loadCoreAssets(packId: string) {
   const channelConfig = ChannelConfigSchema.parse(readJson('config/channel.config.json'));
   const studioConfig = StudioConfigSchema.parse(readJson('config/studio.config.json'));
-  const manifest = PackManifestSchema.parse(
+  const baseManifest = PackManifestSchema.parse(
     readJson(`studio-core/src/packs/${packId}/manifest.json`)
   );
   const sfxCatalog = AudioCatalogSchema.parse(
@@ -40,12 +43,62 @@ function loadCoreAssets(packId: string) {
   const bgmCatalog = AudioCatalogSchema.parse(
     readJson('studio-core/public/audio/bgm/bgm-catalog.json')
   );
-  const profiles = readJson<{ supported_tags: string[] }>('voice-engine/profiles.json');
-  return { channelConfig, studioConfig, manifest, sfxCatalog, bgmCatalog, profiles };
+  const profiles = readJson<{
+    supported_tags: string[];
+    profiles: Record<string, { mood: string; seed: number }>;
+  }>('voice-engine/profiles.json');
+
+  // Build unified V3 runtime manifest (all 27 V3 scenes + all interactive props) + full validation catalogs
+  const existingEnvIds = new Set(baseManifest.environments.map((e) => e.id));
+  const extraEnvs = ALL_SCENE_SPECS_V3.filter((s) => !existingEnvIds.has(s.id)).map((s) => ({
+    id: s.id,
+    label: s.titleVi,
+    version: 3,
+    palette: baseManifest.palette,
+  }));
+  const existingPropIds = new Set(baseManifest.hero_props.map((p) => p.id));
+  const extraProps = INTERACTIVE_PROP_CATALOG.filter((p) => !existingPropIds.has(p.id)).map((p) => ({
+    id: p.id,
+    label: p.labelVi,
+    version: 2,
+    grip: 'hand_r' as const,
+  }));
+  const manifest = {
+    ...baseManifest,
+    environments: [...baseManifest.environments, ...extraEnvs],
+    hero_props: [...baseManifest.hero_props, ...extraProps],
+  };
+
+  const mergedAssets = mergeAssetCatalog([]);
+  const knownCharIds = new Set<string>([
+    'narrator',
+    'elder',
+    ...CHARACTER_PRESETS.map((c) => c.id),
+    ...CHARACTER_ARCHETYPES.map((a) => a.id),
+  ]);
+  const validationOptions = {
+    knownObjectIds: new Set<string>(mergedAssets.map((a) => a.assetId)),
+    knownObjectAnims: new Map<string, readonly string[]>(
+      mergedAssets.map((a) => [a.assetId, a.animationList])
+    ),
+    knownCharIds,
+    knownSfxIds: new Set<string>(sfxCatalog.items.map((s) => s.id)),
+    knownBgmIds: new Set<string>(bgmCatalog.items.map((b) => b.id)),
+  };
+
+  return {
+    channelConfig,
+    studioConfig,
+    manifest,
+    sfxCatalog,
+    bgmCatalog,
+    profiles,
+    validationOptions,
+  };
 }
 
 function cmdValidate(): void {
-  const { manifest, profiles } = loadCoreAssets('storytelling');
+  const { manifest, profiles, validationOptions } = loadCoreAssets('storytelling');
   const episodesDir = path.join(ROOT, 'episodes');
   const entries = fs.readdirSync(episodesDir, { withFileTypes: true });
   let errorCount = 0;
@@ -55,7 +108,7 @@ function cmdValidate(): void {
     const scriptPath = path.join(episodesDir, ent.name, 'script.md');
     if (!fs.existsSync(scriptPath)) continue;
     const raw = fs.readFileSync(scriptPath, 'utf-8');
-    const res = parseAndValidateScript(raw, manifest, profiles.supported_tags);
+    const res = parseAndValidateScript(raw, manifest, profiles.supported_tags, validationOptions);
     const errors = res.issues.filter((i) => i.severity === 'error');
     if (errors.length > 0 || !res.script) {
       errorCount += errors.length;
@@ -97,10 +150,10 @@ highlights:
 }
 
 function cmdEpPlan(slug: string): void {
-  const { manifest, profiles } = loadCoreAssets('storytelling');
+  const { manifest, profiles, validationOptions } = loadCoreAssets('storytelling');
   const epDir = path.join(ROOT, 'episodes', slug);
   const raw = fs.readFileSync(path.join(epDir, 'script.md'), 'utf-8');
-  const parsed = parseAndValidateScript(raw, manifest, profiles.supported_tags);
+  const parsed = parseAndValidateScript(raw, manifest, profiles.supported_tags, validationOptions);
   if (!parsed.script) {
     console.error('Script validation failed:', parsed.issues);
     process.exit(1);
@@ -122,10 +175,11 @@ function cmdEpPlan(slug: string): void {
 }
 
 function cmdEpQa(slug: string): void {
-  const { manifest, sfxCatalog, bgmCatalog, profiles } = loadCoreAssets('storytelling');
+  const { manifest, sfxCatalog, bgmCatalog, profiles, validationOptions } =
+    loadCoreAssets('storytelling');
   const epDir = path.join(ROOT, 'episodes', slug);
   const raw = fs.readFileSync(path.join(epDir, 'script.md'), 'utf-8');
-  const parsed = parseAndValidateScript(raw, manifest, profiles.supported_tags);
+  const parsed = parseAndValidateScript(raw, manifest, profiles.supported_tags, validationOptions);
   if (!parsed.script) process.exit(1);
   const timings = generateDeterministicTimings(parsed.script);
   const fullPlan = buildFullShotPlan(parsed.script, timings, manifest);
@@ -145,11 +199,11 @@ function cmdEpQa(slug: string): void {
 }
 
 function cmdEpPackage(slug: string): void {
-  const { channelConfig, manifest, sfxCatalog, bgmCatalog, profiles } =
+  const { channelConfig, manifest, sfxCatalog, bgmCatalog, profiles, validationOptions } =
     loadCoreAssets('storytelling');
   const epDir = path.join(ROOT, 'episodes', slug);
   const raw = fs.readFileSync(path.join(epDir, 'script.md'), 'utf-8');
-  const parsed = parseAndValidateScript(raw, manifest, profiles.supported_tags);
+  const parsed = parseAndValidateScript(raw, manifest, profiles.supported_tags, validationOptions);
   if (!parsed.script) process.exit(1);
   const timings = generateDeterministicTimings(parsed.script);
   const fullPlan = buildFullShotPlan(parsed.script, timings, manifest);

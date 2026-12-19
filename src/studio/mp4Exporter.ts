@@ -102,6 +102,151 @@ async function mixTtsOfflineBuffer(
   return offline.startRendering();
 }
 
+export interface FfmpegMp4ExportOptions extends Mp4ExportOptions {
+  slug: string;
+  format: string;
+  crf?: number;
+}
+
+export async function checkFfmpegServerAvailable(): Promise<boolean> {
+  try {
+    const resp = await fetch('/api/export/ffmpeg/status');
+    if (!resp.ok) return false;
+    const data = (await resp.json()) as { available?: boolean };
+    return Boolean(data.available);
+  } catch {
+    return false;
+  }
+}
+
+function canvasToJpegBlob(canvas: HTMLCanvasElement, quality = 0.92): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(
+      (blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('Không thể nén frame JPEG từ canvas.'));
+      },
+      'image/jpeg',
+      quality
+    );
+  });
+}
+
+/**
+ * Streams rendered JPEG frames (~40x lighter than raw RGBA) to the backend FFmpeg service
+ * (NVENC / libx264) and muxes all VieNeu-TTS clips at exact timeline timestamps (48kHz AAC, faststart).
+ */
+export async function exportFfmpegMp4(opts: FfmpegMp4ExportOptions): Promise<Blob> {
+  const {
+    canvas,
+    width,
+    height,
+    fps,
+    totalFrames,
+    durationSec,
+    timings,
+    baseOffsetSec,
+    ttsAudioMap,
+    slug,
+    format,
+    crf = 20,
+    signal,
+    renderFrame,
+    onProgress,
+  } = opts;
+
+  const encW = width % 2 === 0 ? width : width - 1;
+  const encH = height % 2 === 0 ? height : height - 1;
+
+  const startResp = await fetch('/api/export/ffmpeg/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    signal,
+    body: JSON.stringify({
+      width: encW,
+      height: encH,
+      fps,
+      totalFrames,
+      slug,
+      format,
+      crf,
+      inputFormat: 'mjpeg',
+    }),
+  });
+  if (!startResp.ok) {
+    const errJson = (await startResp.json().catch(() => ({}))) as { error?: string };
+    throw new Error(errJson.error ?? `Không khởi tạo được phiên FFmpeg (HTTP ${startResp.status}).`);
+  }
+  const { jobId } = (await startResp.json()) as { jobId: string };
+
+  try {
+    for (let i = 0; i < totalFrames; i++) {
+      if (signal?.aborted) {
+        throw new DOMException('Đã hủy quá trình sinh video.', 'AbortError');
+      }
+
+      renderFrame(i);
+      const jpegBlob = await canvasToJpegBlob(canvas, 0.92);
+      const frameResp = await fetch(`/api/export/ffmpeg/${encodeURIComponent(jobId)}/frame`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'image/jpeg' },
+        signal,
+        body: jpegBlob,
+      });
+      if (!frameResp.ok) {
+        const errJson = (await frameResp.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errJson.error ?? `Lỗi gửi frame ${i + 1} sang FFmpeg.`);
+      }
+
+      if (i % 2 === 0 || i === totalFrames - 1) {
+        onProgress?.(i + 1, totalFrames);
+      }
+    }
+
+    const audioClips = timings.lines
+      .map((line) => {
+        const entry = ttsAudioMap?.[line.id];
+        if (!entry?.audioUrl) return null;
+        const offset = line.start - baseOffsetSec;
+        if (offset + entry.durationSec < 0 || offset > durationSec) return null;
+        return {
+          audioUrl: entry.audioUrl,
+          startSec: Math.max(0, offset),
+          durationSec: entry.durationSec,
+          trimStartSec: offset < 0 ? -offset : 0,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    const finishResp = await fetch(`/api/export/ffmpeg/${encodeURIComponent(jobId)}/finish`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({ durationSec, audioClips }),
+    });
+    if (!finishResp.ok) {
+      const errJson = (await finishResp.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errJson.error ?? `Lỗi hoàn tất video FFmpeg (HTTP ${finishResp.status}).`);
+    }
+    const finished = (await finishResp.json()) as { ok: boolean; url: string; filename?: string };
+    const mp4Resp = await fetch(finished.url, { signal });
+    if (!mp4Resp.ok) {
+      throw new Error('Không thể tải file MP4 vừa xuất từ FFmpeg.');
+    }
+    const blob = await mp4Resp.blob();
+    // Immediately remove temp rendered MP4 from disk so tool doesn't accumulate rendered files
+    if (finished.filename) {
+      fetch(`/api/export/ffmpeg/file/${encodeURIComponent(finished.filename)}`, {
+        method: 'DELETE',
+      }).catch(() => {});
+    }
+    return blob;
+  } catch (err) {
+    fetch(`/api/export/ffmpeg/${encodeURIComponent(jobId)}/cancel`, { method: 'POST' }).catch(() => {});
+    throw err;
+  }
+}
+
 export async function exportSeekableMp4(opts: Mp4ExportOptions): Promise<Blob> {
   const {
     canvas,

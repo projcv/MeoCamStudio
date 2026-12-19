@@ -5,7 +5,7 @@
     "long_16x9": { "width": 1920, "height": 1080 },
     "short_9x16": { "width": 1080, "height": 1920 }
   },
-  "defaultQualityTier": "mid",
+  "defaultQualityTier": "high",
   "concurrency": 2,
   "glBackend": "angle",
   "tts": {

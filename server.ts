@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { LocalVieNeuService } from './voice-engine/serverTts.ts';
+import { FfmpegExportService } from './src/server/ffmpegService.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -69,6 +70,102 @@ async function startServer() {
 
   const ttsService = new LocalVieNeuService(__dirname);
   app.use('/tts-cache', express.static(ttsService.getCacheDir()));
+
+  const ffmpegService = new FfmpegExportService(__dirname);
+  app.use('/video-exports', express.static(ffmpegService.getOutputDir()));
+
+  const FfmpegStartSchema = z.object({
+    width: z.number().int().min(128).max(3840),
+    height: z.number().int().min(128).max(3840),
+    fps: z.number().min(12).max(60),
+    totalFrames: z.number().int().min(1),
+    slug: z.string().min(1).max(120),
+    format: z.string().min(1).max(40),
+    crf: z.number().min(14).max(32).optional(),
+    inputFormat: z.enum(['mjpeg', 'rgba']).optional(),
+  });
+
+  const FfmpegFinishSchema = z.object({
+    durationSec: z.number().positive(),
+    audioClips: z
+      .array(
+        z.object({
+          audioUrl: z.string().min(1),
+          startSec: z.number().min(0),
+          durationSec: z.number().positive().optional(),
+          trimStartSec: z.number().min(0).optional(),
+        })
+      )
+      .optional(),
+  });
+
+  app.get('/api/export/ffmpeg/status', async (_req, res) => {
+    try {
+      res.json(await ffmpegService.detectStatus());
+    } catch (err) {
+      res.status(500).json({ available: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/export/ffmpeg/start', async (req, res) => {
+    const parsed = FfmpegStartSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Thông số xuất FFmpeg không hợp lệ.', details: parsed.error.flatten() });
+      return;
+    }
+    try {
+      const started = await ffmpegService.startSession(parsed.data);
+      res.json({ ok: true, ...started });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post(
+    '/api/export/ffmpeg/:jobId/frame',
+    express.raw({ type: ['image/jpeg', 'application/octet-stream'], limit: '32mb' }),
+    async (req, res) => {
+      try {
+        if (!Buffer.isBuffer(req.body)) {
+          res.status(400).json({ ok: false, error: 'Dữ liệu frame RGBA phải là nhị phân.' });
+          return;
+        }
+        const result = await ffmpegService.writeFrame(req.params.jobId, req.body);
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  );
+
+  app.post('/api/export/ffmpeg/:jobId/finish', async (req, res) => {
+    const parsed = FfmpegFinishSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Thông số hoàn tất FFmpeg không hợp lệ.', details: parsed.error.flatten() });
+      return;
+    }
+    try {
+      const result = await ffmpegService.finishSession(req.params.jobId, parsed.data);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/export/ffmpeg/:jobId/cancel', (req, res) => {
+    ffmpegService.cancelSession(req.params.jobId);
+    res.json({ ok: true });
+  });
+
+  app.delete('/api/export/ffmpeg/file/:filename', (req, res) => {
+    const deleted = ffmpegService.deleteOutputFile(req.params.filename);
+    res.json({ ok: true, deleted });
+  });
+
+  app.post('/api/project/clear-generated', (_req, res) => {
+    const result = ffmpegService.clearAllGeneratedFiles();
+    res.json({ ok: true, ...result });
+  });
 
   const TtsSynthSchema = z.object({
     text: z.string().min(1).max(2000),
@@ -313,8 +410,9 @@ Make each variant visually expressive, clean, layered, and immediately usable on
   }
 
   const port = Number(process.env.PORT) || 3000;
-  app.listen(port, '0.0.0.0', () => {
-    console.log(`Méo Cam 3D Studio server listening on http://0.0.0.0:${port}`);
+  const host = process.env.HOST?.trim() || '127.0.0.1';
+  app.listen(port, host, () => {
+    console.log(`Méo Cam 3D Studio server listening on http://${host}:${port}`);
   });
 }
 

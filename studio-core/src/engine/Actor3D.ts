@@ -664,7 +664,8 @@ export class Actor3DRig {
   public getHeadTopWorldPos(target: THREE.Vector3): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
     this.headGroup.getWorldPosition(target);
-    target.y += 0.65 * this.spec.height_ch;
+    // Scale the head-top offset by root world scale so V3 real-meter scenes don't float FX up to the ceiling
+    target.y += 0.56 * this.spec.height_ch * this.root.scale.y;
     return target;
   }
 

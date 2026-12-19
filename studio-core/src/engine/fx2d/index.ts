@@ -227,7 +227,7 @@ export class Fx2dLayer {
     tier: QualityTier,
     seedKey: string
   ): void {
-    const maxCount = STYLE.fx2d.maxConcurrentByTier[tier];
+    const maxCount = Math.min(1, STYLE.fx2d.maxConcurrentByTier[tier]);
     const qFrame = quantizeFrame(frame, STYLE.fx2d.holdFrames);
     const variant = Math.floor(qFrame / STYLE.fx2d.holdFrames) % 2;
 
@@ -239,14 +239,14 @@ export class Fx2dLayer {
         continue;
       }
       const rand = seededRandom(`fx2d:${seedKey}:${req.type}:${qFrame}`);
-      const bob = Math.sin(qFrame * 0.35 + i) * 0.05;
+      const baseScale = req.scale ?? 0.42;
+      const bob = Math.sin(qFrame * 0.32 + i) * (0.04 * baseScale);
       sprite.visible = true;
       sprite.position.set(
-        req.anchorWorldPos.x + (rand() - 0.5) * 0.04,
+        req.anchorWorldPos.x + (rand() - 0.5) * (0.025 * baseScale),
         req.anchorWorldPos.y + bob,
         req.anchorWorldPos.z
       );
-      const baseScale = req.scale ?? 0.42;
       sprite.scale.set(baseScale, baseScale, 1);
       const tex = getFxSpriteTexture(req.type, variant);
       if (sprite.material.map !== tex) {

@@ -10,6 +10,9 @@ export interface TtsLineAudioEntry {
   envelopeFps: number;
   envelope: number[];
   mode: 'vieneu' | 'fallback';
+  /** Exact dialogue text & script slug this audio was synthesized for (prevents stale reuse) */
+  text?: string;
+  scriptSlug?: string;
   cached?: boolean;
   warning?: string;
 }
@@ -161,30 +164,90 @@ export function evaluateLipSyncAtTime(
   };
 }
 
+export interface ApplyTtsTimingsOptions {
+  /** Breathing gap at the very start of the video (default 0.35s) */
+  introLeadSec?: number;
+  /** Default gap between consecutive lines by the same speaker (default 0.34s) */
+  lineGapSec?: number;
+  /** Gap when the speaker changes (default 0.48s) */
+  speakerSwitchGapSec?: number;
+  /** Extra pause at the end of a shot/scene change (default 0.65s) */
+  shotBreakGapSec?: number;
+  /** Optional script metadata per line id to insert natural pauses */
+  lineMeta?: Record<string, { speaker?: string; shotBreakBefore?: boolean }>;
+}
+
 /**
  * Rebuilds timings.json with real durations returned by VieNeu-TTS batch synthesis,
- * keeping proportional word timestamps inside each line's true audio span.
+ * trimming leading/trailing silence via RMS envelope (like RenderVidTool) and adding
+ * natural pauses between speakers/shots instead of running lines together continuously.
  */
 export function applyTtsDurationsToTimings(
   baseTimings: Timings,
-  ttsMap: TtsAudioMap
+  ttsMap: TtsAudioMap,
+  options?: ApplyTtsTimingsOptions
 ): Timings {
-  let cursor = 0.35;
-  const nextLines = baseTimings.lines.map((line) => {
+  const introLeadSec = options?.introLeadSec ?? 0.35;
+  const lineGapSec = options?.lineGapSec ?? 0.34;
+  const speakerSwitchGapSec = options?.speakerSwitchGapSec ?? 0.48;
+  const shotBreakGapSec = options?.shotBreakGapSec ?? 0.65;
+  const lineMeta = options?.lineMeta;
+
+  let cursor = introLeadSec;
+  let prevSpeaker: string | undefined;
+
+  const nextLines = baseTimings.lines.map((line, idx) => {
+    const meta = lineMeta?.[line.id];
+    if (idx > 0) {
+      if (meta?.shotBreakBefore) {
+        cursor += shotBreakGapSec;
+      } else if (meta?.speaker && prevSpeaker && meta.speaker !== prevSpeaker) {
+        cursor += speakerSwitchGapSec;
+      } else {
+        cursor += lineGapSec;
+      }
+    }
+    if (meta?.speaker) prevSpeaker = meta.speaker;
+
     const entry = ttsMap[line.id];
     const origDur = Math.max(0.4, line.end - line.start);
     const dur = entry && entry.durationSec > 0.1 ? entry.durationSec : origDur;
     const start = Number(cursor.toFixed(3));
     const end = Number((start + dur).toFixed(3));
-    const scale = dur / origDur;
-    const words = line.words.map((w) => {
+
+    // Trim leading/trailing silence using real WAV RMS envelope so words align to actual speech
+    let leadTrimSec = 0;
+    let trailTrimSec = 0;
+    const env = entry?.envelope;
+    const envFps = entry?.envelopeFps || 30;
+    if (env && env.length >= 6) {
+      const firstActive = env.findIndex((amp) => amp >= 0.08);
+      let lastActive = env.length - 1;
+      while (lastActive > 0 && (env[lastActive] ?? 0) < 0.08) {
+        lastActive -= 1;
+      }
+      if (firstActive > 0 && lastActive > firstActive) {
+        leadTrimSec = Math.min(dur * 0.14, firstActive / envFps);
+        const silentTailBins = Math.max(0, env.length - 1 - lastActive);
+        trailTrimSec = Math.min(dur * 0.14, silentTailBins / envFps);
+      }
+    }
+
+    const activeStart = start + leadTrimSec;
+    const activeSpan = Math.max(0.12, dur - leadTrimSec - trailTrimSec);
+    const scale = activeSpan / origDur;
+    const words = line.words.map((w, wi) => {
       const relS = Math.max(0, w.s - line.start);
       const relE = Math.max(relS + 0.06, w.e - line.start);
-      const ws = Number((start + relS * scale).toFixed(3));
-      const we = Number(Math.min(end, start + relE * scale).toFixed(3));
+      const ws = wi === 0 ? start : Number((activeStart + relS * scale).toFixed(3));
+      const we =
+        wi === line.words.length - 1
+          ? end
+          : Number(Math.min(end, activeStart + relE * scale).toFixed(3));
       return { w: w.w, s: ws, e: Math.max(ws + 0.06, we) };
     });
-    cursor = end + 0.28;
+
+    cursor = end;
     return {
       ...line,
       wav: entry ? entry.audioUrl : line.wav,
@@ -198,7 +261,7 @@ export function applyTtsDurationsToTimings(
   return {
     version: 1,
     audio_sr: 48000,
-    total_sec: Number((cursor + 0.4).toFixed(3)),
+    total_sec: Number((cursor + 0.5).toFixed(3)),
     lines: nextLines,
   };
 }

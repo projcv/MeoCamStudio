@@ -142,7 +142,7 @@ export function VoiceStudioDrawer({
     setSpeakerVoices((prev) => {
       const missing = scriptSpeakers.filter((spk) => !prev[spk]);
       if (missing.length === 0) return prev;
-      const assigned = autoAssignVoicesByGender(scriptSpeakers, voices, true);
+      const assigned = autoAssignVoicesByGender(scriptSpeakers, voices, false);
       const next = { ...prev };
       for (const spk of missing) {
         if (assigned[spk]) next[spk] = assigned[spk];
@@ -153,7 +153,7 @@ export function VoiceStudioDrawer({
 
   const handleAutoRandomizeVoices = () => {
     if (voices.length === 0 || scriptSpeakers.length === 0) return;
-    setSpeakerVoices(autoAssignVoicesByGender(scriptSpeakers, voices, true));
+    setSpeakerVoices(autoAssignVoicesByGender(scriptSpeakers, voices, false));
   };
 
   const playUrl = (url: string, key: string) => {
@@ -233,9 +233,15 @@ export function VoiceStudioDrawer({
       });
       const data = await resp.json();
       if (!resp.ok || !data.ok) throw new Error(data.error || 'Lỗi tạo hàng loạt TTS.');
-      const nextMap: TtsAudioMap = { ...ttsAudioMap };
+      const nextMap: TtsAudioMap = {};
+      const currentSlug = parsedScript.frontmatter.slug;
+      const lineTextById = new Map(parsedScript.lines.map((l) => [l.id, l.displayText]));
       for (const item of data.lines as TtsLineAudioEntry[]) {
-        nextMap[item.lineId] = item;
+        nextMap[item.lineId] = {
+          ...item,
+          scriptSlug: currentSlug,
+          text: lineTextById.get(item.lineId),
+        };
       }
       onUpdateTtsAudioMap(nextMap);
       setBatchProgress(`Hoàn tất ${data.count} câu thoại & đã đồng bộ khẩu hình 3D.`);
@@ -249,7 +255,11 @@ export function VoiceStudioDrawer({
 
   const generatedCount = useMemo(() => {
     if (!parsedScript) return 0;
-    return parsedScript.lines.filter((l) => Boolean(ttsAudioMap[l.id])).length;
+    const currentSlug = parsedScript.frontmatter.slug;
+    return parsedScript.lines.filter((l) => {
+      const entry = ttsAudioMap[l.id];
+      return Boolean(entry && entry.scriptSlug === currentSlug && entry.text === l.displayText);
+    }).length;
   }, [parsedScript, ttsAudioMap]);
 
   return (

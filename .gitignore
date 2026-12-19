@@ -6,3 +6,10 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Generated at runtime
+public/tts-cache/
+public/video-exports/
+voice-engine/.venv/
+__pycache__/
+*.pyc

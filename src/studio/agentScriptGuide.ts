@@ -1113,6 +1113,7 @@ export function buildAgentScriptPromptMarkdown(params: {
   sfxCatalog: AudioCatalog;
   bgmCatalog: AudioCatalog;
   voiceProfiles: VoiceProfilesCatalog;
+  targetFormat?: '9x16' | '16x9';
 }): string {
   const guide = buildAgentGuideData({
     workspace: params.workspace,
@@ -1121,13 +1122,39 @@ export function buildAgentScriptPromptMarkdown(params: {
     voiceProfiles: params.voiceProfiles,
   });
 
+  const targetFormat = params.targetFormat ?? '9x16';
   const customChars = guide.characters.filter((c) => c.source === 'custom');
   const builtinChars = guide.characters.filter((c) => c.source !== 'custom');
 
   const lines: string[] = [];
-  lines.push(`# SKILL TẠO KỊCH BẢN HOẠT HÌNH 3D (STUDIO 3D RENDER — v3.0 Engine Phase 1)`);
+  lines.push(
+    `# SKILL TẠO KỊCH BẢN HOẠT HÌNH 3D (STUDIO 3D RENDER — v3.0 Engine Phase 1) — ${targetFormat === '9x16' ? 'KHUNG DỌC 9:16 (TIKTOK / SHORTS / REELS)' : 'KHUNG NGANG 16:9 (YOUTUBE)'}`
+  );
   lines.push(`> Hệ bối cảnh đã chuyển toàn bộ sang **V3** (${guide.scenes.length} bối cảnh chuẩn trong \`src/scene/specs/\`); không còn dùng V2.`);
   lines.push('');
+  if (targetFormat === '9x16') {
+    lines.push(`## QUY TẮC BẮT BUỘC CHO KHUNG DỌC 9:16 (SHORTS / TIKTOK / REELS)`);
+    lines.push(`- **Frontmatter**: dùng \`formats: [short_9x16]\`.`);
+    lines.push(`- **Hook 3 giây đầu**: câu \`L001\` phải **≤ 12 từ (< 3 giây)**, đánh thẳng vào mâu thuẫn hoặc câu hỏi gây tò mò (không mở bài dài dòng).`);
+    lines.push(`- **Tối đa 1–2 nhân vật chính mỗi shot**: tránh nhồi 3–4 người dàn hàng ngang khiến khung dọc bị chật hoặc phải bóp góc rộng.`);
+    lines.push(`- **Độc thoại / Livestream / Kết bài (MC)**: **TUYỆT ĐỐI KHÔNG gắn \`partner=\`** để nhân vật không liên quan không lọt khung và MC luôn nhìn thẳng về máy quay.`);
+    lines.push(`- **Tách block \`## @scene\` khi đổi nhóm vật thể**: ví dụ cảnh nhân vật B bán hàng riêng thì mở một block \`## @scene ...\` mới chỉ chứa đúng vật thể của cảnh đó — không để thú cưng/đạo cụ của cảnh trước lọt sang.`);
+    lines.push(`- **Tọa độ \`@object\` gọn vào trung tâm**: đặt \`x\` trong khoảng \`[-1.05, 1.05]\`, \`z\` trong \`[0.2, 0.75]\` để vật thể nằm trọn trong khung dọc, không bị cắt mất rìa.`);
+    lines.push(`- **Biểu cảm & FX2D**: dùng \`cam=reaction\` cho câu nhấn cảm xúc; **mỗi câu tối đa 1 icon \`fx=\` duy nhất** (không viết 2 icon như \`fx=question,exclaim\`, **không dùng \`dust_puff\`**).`);
+    lines.push(`- **Đạo cụ & hành động đúng ngữ cảnh**: **KHÔNG tự ý chèn \`drink(tea_cup)\` / \`drink(coffee_mug)\`** khi nhân vật đang đứng nói chuyện ngoài sân hoặc không có bàn/quán nước; chỉ dùng đạo cụ (\`visual=\`, \`act=\`) khi thực sự khớp với lời thoại và bối cảnh.`);
+    lines.push(`- **Đoạn kết bắt buộc (Outro CTA)**: câu cuối cùng (\`host_meocam\`, KHÔNG gắn \`partner=\`) phải có **câu hỏi tương tác theo chủ đề video** kèm **lời mời đăng ký kênh Méo Cam Studio để nhận thông báo video mới nhất**.`);
+    lines.push('');
+  } else {
+    lines.push(`## QUY TẮC BẮT BUỘC CHO KHUNG NGANG 16:9 (YOUTUBE LONG)`);
+    lines.push(`- **Frontmatter**: dùng \`formats: [long_16x9]\`.`);
+    lines.push(`- **Bố cục màn ảnh rộng**: hỗ trợ 2–4 nhân vật đối thoại, \`extras=\` / \`crowd\` dàn ngang tự nhiên, \`@object\` đặt linh hoạt trong \`x ∈ [-2.2, 2.2]\`.`);
+    lines.push(`- **Độc thoại / Livestream / Kết bài (MC)**: **KHÔNG gắn \`partner=\`** nếu nhân vật đang nói thẳng với khán giả để camera luôn quay chính diện mặt.`);
+    lines.push(`- **Tách block \`## @scene\` khi đổi nhóm vật thể**: không để vật thể của tuyến truyện khác xuất hiện lạc quẻ trong cảnh.`);
+    lines.push(`- **Biểu cảm & FX2D**: dùng \`cam=reaction\` khi cần nhấn cảm xúc, \`cam=establishing_wide\` / \`ots\` / \`readable_action\` khi có tương tác; **mỗi câu tối đa 1 icon \`fx=\` duy nhất**, **không dùng \`dust_puff\`**.`);
+    lines.push(`- **Đạo cụ & hành động đúng ngữ cảnh**: **KHÔNG tự ý chèn \`drink(tea_cup)\` / \`drink(coffee_mug)\`** khi nhân vật đang đứng nói chuyện ngoài sân hoặc không có bàn/quán nước; chỉ dùng đạo cụ (\`visual=\`, \`act=\`) khi thực sự khớp với lời thoại và bối cảnh.`);
+    lines.push(`- **Đoạn kết bắt buộc (Outro CTA)**: câu cuối cùng (\`host_meocam\`, KHÔNG gắn \`partner=\`) phải có **câu hỏi tương tác theo chủ đề video** kèm **lời mời đăng ký kênh Méo Cam Studio để nhận thông báo video mới nhất**.`);
+    lines.push('');
+  }
   lines.push(
     `> **Vai trò của AI**: Bạn là Đạo diễn & Biên kịch hoạt hình 3D. Dựa vào toàn bộ thư viện **${guide.characters.length} nhân vật**, **${guide.scenes.length} bối cảnh 3D**, **${guide.cameras.length} góc quay (+ tham số camera nâng cao)**, **${guide.objects3d.length} vật thể 3D (10 chế độ \`interact=\`)**, **${guide.props.length} đạo cụ cầm tay**, **41 hành động cơ thể (\`action=\`)**, **${guide.verbs.length} động từ tương tác IK (\`act=\`)**, **11 mood & 17 biểu cảm (\`expression=\`)**, **@weather & @lighting động**, **quần chúng (\`extras_action=\`)**, **${guide.sfxIds.length} SFX** và **${guide.bgmIds.length} BGM** dưới đây, hãy viết file kịch bản \`script.md\` chuẩn 0 lỗi để Studio 3D render thành video hoạt hình 3D hoàn chỉnh.`
   );

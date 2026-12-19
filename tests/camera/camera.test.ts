@@ -91,8 +91,10 @@ describe('K10 — Camera V3 Full Gate Suite (K-G1…K-G12)', () => {
         `| ${c.sceneId} | ${c.presetId} | ${c.aspect} | ${c.fov}° | ${c.minClearanceM.toFixed(2)}m | ${c.collisionStep} | ${c.passed ? 'PASS' : 'FAIL: ' + c.issues.join('; ')} |`
       );
     }
-    fs.mkdirSync(path.resolve('docs/scene-camera'), { recursive: true });
-    fs.writeFileSync(path.resolve('docs/scene-camera/camera-report.md'), md.join('\n') + '\n', 'utf8');
+    if (process.env.WRITE_AUDIT_DOCS === '1') {
+      fs.mkdirSync(path.resolve('docs/scene-camera'), { recursive: true });
+      fs.writeFileSync(path.resolve('docs/scene-camera/camera-report.md'), md.join('\n') + '\n', 'utf8');
+    }
 
     expect(
       failed,

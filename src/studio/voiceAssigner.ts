@@ -83,27 +83,26 @@ export function sortVoicesByPriority<T extends VoiceCatalogItem>(voices: readonl
 }
 
 /**
- * Auto-assigns one voice per character by gender:
- * 1) Starred voices (featured 1..10) in top-down order (shuffled subtly if randomize=true,
- *    or strictly top-down by default so higher-star voices are always picked first).
+ * Auto-assigns one voice per character by gender strictly in priority order (NO random):
+ * 1) Starred voices (featured 1..10) from top to bottom (1 -> 2 -> ... -> 10).
  * 2) When starred voices for that gender run out -> non-starred voices sorted Bắc -> Nam -> Trung.
+ * 3) If all voices for that gender are already assigned -> cycle deterministically from the top.
  */
 export function autoAssignVoicesByGender(
   speakerIds: readonly string[],
   voices: readonly VoiceCatalogItem[],
-  randomize = true
+  randomize = false
 ): Record<string, string> {
   const usable = sortVoicesByPriority(voices.filter((v) => v.id !== '__clone__'));
   const result: Record<string, string> = {};
   const used = new Set<string>();
+  const reuseCursor: Record<string, number> = { male: 0, female: 0 };
 
   const pickFromPool = (pool: VoiceCatalogItem[]): VoiceCatalogItem | null => {
     const available = pool.filter((v) => !used.has(v.id));
     if (available.length === 0) return null;
     if (!randomize) return available[0]!;
-    // Random within the highest-priority tier available
-    const topTier = available.slice(0, available.length);
-    return topTier[Math.floor(Math.random() * topTier.length)] ?? available[0]!;
+    return available[Math.floor(Math.random() * available.length)] ?? available[0]!;
   };
 
   for (const spk of speakerIds) {
@@ -124,12 +123,15 @@ export function autoAssignVoicesByGender(
       }
     }
     if (!chosen) {
-      // Pool exhausted for this gender: reuse from starred top-down first, then region order
+      // Pool exhausted for this gender: cycle deterministically from starred top-down, then region order
       const fallbackPool = starredSame.length > 0 ? starredSame : sameGender;
-      chosen =
-        fallbackPool.length > 0
-          ? fallbackPool[Math.floor(Math.random() * fallbackPool.length)]!
-          : usable[0] ?? null;
+      if (fallbackPool.length > 0) {
+        const idx = (reuseCursor[gender] ?? 0) % fallbackPool.length;
+        reuseCursor[gender] = idx + 1;
+        chosen = fallbackPool[idx]!;
+      } else {
+        chosen = usable[0] ?? null;
+      }
     }
 
     if (chosen) {

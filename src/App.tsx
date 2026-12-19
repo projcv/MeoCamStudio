@@ -12,6 +12,7 @@ import {
   SkipBack,
   SkipForward,
   Sun,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -110,13 +111,12 @@ import { useStudioTheme } from './studio/theme';
 
 type ActiveDrawer = 'none' | 'project' | 'character' | 'scene' | 'script' | 'voice' | 'qa' | 'export';
 
-const NAV_TABS: readonly { id: Exclude<ActiveDrawer, 'qa' | 'export'>; label: string }[] = [
-  { id: 'none', label: 'Sân khấu' },
-  { id: 'project', label: 'Thư viện' },
-  { id: 'character', label: 'Nhân vật' },
-  { id: 'scene', label: 'Bối cảnh' },
+const NAV_TABS: readonly { id: Exclude<ActiveDrawer, 'none' | 'qa' | 'export'>; label: string }[] = [
   { id: 'script', label: 'Kịch bản' },
   { id: 'voice', label: 'Lời thoại & TTS' },
+  { id: 'character', label: 'Nhân vật' },
+  { id: 'scene', label: 'Bối cảnh' },
+  { id: 'project', label: 'Thư viện' },
 ];
 
 const CHANNEL_CONFIG = ChannelConfigSchema.parse(channelConfigJson);
@@ -138,11 +138,11 @@ export default function App() {
   const [selectedPresetSlug, setSelectedPresetSlug] = useState(EPISODE_PRESETS[1]?.slug ?? EPISODE_PRESETS[0]!.slug);
   const [scriptMarkdown, setScriptMarkdown] = useState(EPISODE_PRESETS[1]?.markdown ?? EPISODE_PRESETS[0]!.markdown);
   const [activeFormatKey, setActiveFormatKey] = useState<string>('full_9x16');
-  const [qualityTier, setQualityTier] = useState<QualityTier>(STUDIO_CONFIG.defaultQualityTier);
+  const [qualityTier, setQualityTier] = useState<QualityTier>('high');
   const [currentFrame, setCurrentFrame] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
-  const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>('none');
+  const [activeDrawer, setActiveDrawer] = useState<ActiveDrawer>('script');
   const [showSafeArea, setShowSafeArea] = useState(true);
   const [audioEnabled, setAudioEnabled] = useState(false);
 
@@ -258,7 +258,7 @@ export default function App() {
     [projectWorkspace]
   );
 
-  const agentPromptMarkdown = useMemo(
+  const agentPromptMarkdown9x16 = useMemo(
     () =>
       buildAgentScriptPromptMarkdown({
         workspace: projectWorkspace,
@@ -266,6 +266,20 @@ export default function App() {
         sfxCatalog: SFX_CATALOG,
         bgmCatalog: BGM_CATALOG,
         voiceProfiles: voiceProfilesJson,
+        targetFormat: '9x16',
+      }),
+    [projectWorkspace, runtimeManifest]
+  );
+
+  const agentPromptMarkdown16x9 = useMemo(
+    () =>
+      buildAgentScriptPromptMarkdown({
+        workspace: projectWorkspace,
+        manifest: runtimeManifest,
+        sfxCatalog: SFX_CATALOG,
+        bgmCatalog: BGM_CATALOG,
+        voiceProfiles: voiceProfilesJson,
+        targetFormat: '16x9',
       }),
     [projectWorkspace, runtimeManifest]
   );
@@ -306,9 +320,52 @@ export default function App() {
   const activeScript = parseResult.script ?? lastValidScriptRef.current!;
 
   const [ttsAudioMap, setTtsAudioMap] = useState<TtsAudioMap>({});
+  // Reset cached TTS audio whenever the user switches to a different script slug
+  const activeSlug = activeScript.frontmatter.slug;
+  useEffect(() => {
+    setTtsAudioMap((prev) => {
+      const entries = Object.entries(prev);
+      if (entries.length === 0) return prev;
+      const lineTextById = new Map(activeScript.lines.map((l) => [l.id, l.displayText]));
+      let changed = false;
+      const next: TtsAudioMap = {};
+      for (const [id, entry] of entries) {
+        const expectedText = lineTextById.get(id);
+        if (
+          expectedText !== undefined &&
+          entry.scriptSlug === activeSlug &&
+          entry.text === expectedText
+        ) {
+          next[id] = entry;
+        } else {
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [activeSlug, activeScript.lines]);
+  const lineMetaForTts = useMemo(() => {
+    const meta: Record<string, { speaker?: string; shotBreakBefore?: boolean }> = {};
+    let prevScene: string | undefined;
+    let prevCam: string | undefined;
+    for (let i = 0; i < activeScript.lines.length; i++) {
+      const l = activeScript.lines[i]!;
+      const shotBreakBefore =
+        i > 0 &&
+        ((Boolean(l.scene) && l.scene !== prevScene) ||
+          (Boolean(l.camera_intent) && l.camera_intent !== prevCam));
+      meta[l.id] = { speaker: l.speaker, shotBreakBefore };
+      if (l.scene) prevScene = l.scene;
+      if (l.camera_intent) prevCam = l.camera_intent;
+    }
+    return meta;
+  }, [activeScript]);
   const timings = useMemo(
-    () => applyTtsDurationsToTimings(generateDeterministicTimings(activeScript), ttsAudioMap),
-    [activeScript, ttsAudioMap]
+    () =>
+      applyTtsDurationsToTimings(generateDeterministicTimings(activeScript), ttsAudioMap, {
+        lineMeta: lineMetaForTts,
+      }),
+    [activeScript, ttsAudioMap, lineMetaForTts]
   );
 
   const fullPlan = useMemo(() => {
@@ -673,12 +730,31 @@ export default function App() {
       });
 
       try {
-        // 1. Auto-extract/synthesize VieNeu-TTS audio for any missing lines in this video plan
+        // 1. Synthesize VieNeu-TTS audio for any line that is missing OR whose script/text changed
+        const currentSlug = activeScript.frontmatter.slug;
         const targetLineIds = new Set(targetPlan.shots.flatMap((s) => s.line_ids));
+        const lineTextById = new Map(activeScript.lines.map((l) => [l.id, l.displayText]));
+        const isEntryValid = (lineId: string, entry: TtsLineAudioEntry | undefined): boolean => {
+          if (!entry) return false;
+          const expectedText = lineTextById.get(lineId);
+          return (
+            expectedText !== undefined &&
+            entry.scriptSlug === currentSlug &&
+            entry.text === expectedText
+          );
+        };
+
+        // Start from ONLY valid entries matching the current script slug + exact text
+        const mergedTtsMap: TtsAudioMap = {};
+        for (const [id, entry] of Object.entries(ttsAudioMap)) {
+          if (isEntryValid(id, entry)) {
+            mergedTtsMap[id] = entry;
+          }
+        }
+
         const missingLines = activeScript.lines.filter(
-          (l) => targetLineIds.has(l.id) && !ttsAudioMap[l.id]
+          (l) => targetLineIds.has(l.id) && !mergedTtsMap[l.id]
         );
-        let mergedTtsMap: TtsAudioMap = { ...ttsAudioMap };
 
         if (missingLines.length > 0) {
           let assignedVoices: Record<string, string> = {};
@@ -692,8 +768,8 @@ export default function App() {
               };
               if (vdata.default_voice) defaultVoice = vdata.default_voice;
               if (Array.isArray(vdata.voices) && vdata.voices.length > 0) {
-                const speakers = Array.from(new Set(missingLines.map((l) => l.speaker)));
-                assignedVoices = autoAssignVoicesByGender(speakers, vdata.voices, true);
+                const allSpeakers = Array.from(new Set(activeScript.lines.map((l) => l.speaker)));
+                assignedVoices = autoAssignVoicesByGender(allSpeakers, vdata.voices, false);
               }
             }
           } catch {
@@ -728,32 +804,57 @@ export default function App() {
             throw new Error(synthData.error ?? 'Phản hồi TTS không hợp lệ.');
           }
           for (const entry of synthData.lines) {
-            mergedTtsMap[entry.lineId] = entry;
+            mergedTtsMap[entry.lineId] = {
+              ...entry,
+              scriptSlug: currentSlug,
+              text: lineTextById.get(entry.lineId),
+            };
           }
           setTtsAudioMap(mergedTtsMap);
         }
 
+        // Rebuild BOTH timings AND shot plan from final mergedTtsMap so cuts & lip-sync match real WAV durations!
         const renderTimings = applyTtsDurationsToTimings(
           generateDeterministicTimings(activeScript),
-          mergedTtsMap
+          mergedTtsMap,
+          { lineMeta: lineMetaForTts }
         );
+        const rebuiltFullRaw = buildFullShotPlan(activeScript, renderTimings, runtimeManifest);
+        const rebuiltFullPlan: ShotPlan = {
+          ...rebuiltFullRaw,
+          shots: rebuiltFullRaw.shots.map((s) => ({
+            ...s,
+            locked: Boolean(lockedShotIds[s.shot_id]),
+            muted_ok: mutedApproved ? true : s.muted_ok,
+          })),
+        };
+        const rebuiltShortPlans = buildShortShotPlans(activeScript, renderTimings, runtimeManifest);
+        const finalRenderPlan: ShotPlan =
+          req.planKey === 'full_9x16'
+            ? { ...rebuiltFullPlan, format: 'short_9x16' as const }
+            : req.planKey === 'full_16x9'
+              ? rebuiltFullPlan
+              : rebuiltShortPlans.find((sp) => `short_${sp.highlight_id}` === req.planKey) ?? {
+                  ...rebuiltFullPlan,
+                  format: 'short_9x16' as const,
+                };
 
         setVideoProgress({
           frame: 0,
-          totalFrames: targetPlan.total_frames,
+          totalFrames: finalRenderPlan.total_frames,
           percent: 5,
-          shotId: targetPlan.shots[0]?.shot_id ?? 'S001',
-          env: targetPlan.shots[0]?.env ?? '',
+          shotId: finalRenderPlan.shots[0]?.shot_id ?? 'S001',
+          env: finalRenderPlan.shots[0]?.env ?? '',
         });
 
         const result = await handle.renderEpisodeVideo({
-          plan: targetPlan,
+          plan: finalRenderPlan,
           timings: renderTimings,
           ttsAudioMap: mergedTtsMap,
           includeCaptions: req.includeCaptions,
           fps: req.fps,
           resolution: req.resolution,
-          channelWatermark: CHANNEL_CONFIG.channelName,
+          channelWatermark: req.includeWatermark === true ? CHANNEL_CONFIG.channelName : undefined,
           signal: controller.signal,
           onProgress: (prog) => setVideoProgress(prog),
         });
@@ -775,7 +876,7 @@ export default function App() {
         videoAbortRef.current = null;
       }
     },
-    [fullPlan, shortPlans, timings]
+    [activeScript, fullPlan, lineMetaForTts, lockedShotIds, mutedApproved, runtimeManifest, shortPlans, ttsAudioMap]
   );
 
   const handleLoadStarterScript = useCallback(() => {
@@ -916,9 +1017,29 @@ export default function App() {
         ? 'scene'
         : 'stage';
 
-  const handleSelectNav = (id: Exclude<ActiveDrawer, 'qa' | 'export'>) => {
+  const [isClearingGenerated, setIsClearingGenerated] = useState(false);
+
+  const handleClearGenerated = useCallback(async () => {
+    if (isClearingGenerated || isRenderingVideo) return;
+    setIsClearingGenerated(true);
+    try {
+      await fetch('/api/project/clear-generated', { method: 'POST' }).catch(() => {});
+      setTtsAudioMap({});
+      if (renderedVideoUrlRef.current) {
+        URL.revokeObjectURL(renderedVideoUrlRef.current);
+        renderedVideoUrlRef.current = null;
+      }
+      setRenderedVideo(null);
+      setVideoError(null);
+      setVideoProgress(null);
+    } finally {
+      setIsClearingGenerated(false);
+    }
+  }, [isClearingGenerated, isRenderingVideo]);
+
+  const handleSelectNav = (id: Exclude<ActiveDrawer, 'none' | 'qa' | 'export'>) => {
     if (id === 'character' || id === 'scene' || id === 'project') setIsPlaying(false);
-    setActiveDrawer(id === 'none' ? 'none' : activeDrawer === id ? 'none' : id);
+    setActiveDrawer(id);
     setMobileNavOpen(false);
   };
 
@@ -939,7 +1060,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              setActiveDrawer('none');
+              setActiveDrawer('script');
               setMobileNavOpen(false);
             }}
             className="font-display text-lg font-bold tracking-tight text-[var(--ui-text)] whitespace-nowrap shrink-0 hover:text-[var(--ui-highlight)] transition-colors"
@@ -975,8 +1096,21 @@ export default function App() {
           })}
         </nav>
 
-        {/* Zone 3: Theme Switcher + 1 Primary CTA */}
+        {/* Zone 3: Clear Generated + Theme Switcher + 1 Primary CTA */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleClearGenerated}
+            disabled={isClearingGenerated || isRenderingVideo}
+            title="Xóa toàn bộ TTS & file video tạm đã sinh (giữ nguyên nhân vật, bối cảnh, kịch bản)"
+            className="inline-flex items-center gap-1.5 px-2.5 py-2 text-xs font-medium rounded-md border border-[var(--ui-border)] bg-[var(--ui-surface-2)] text-[var(--ui-text-secondary)] hover:text-[var(--ui-danger)] hover:border-[var(--ui-danger-border)] hover:bg-[var(--ui-danger-bg)] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">
+              {isClearingGenerated ? 'Đang xóa...' : 'Clear'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={toggleTheme}
@@ -1003,7 +1137,7 @@ export default function App() {
             type="button"
             onClick={() => {
               setMobileNavOpen(false);
-              setActiveDrawer(activeDrawer === 'export' ? 'none' : 'export');
+              setActiveDrawer(activeDrawer === 'export' ? 'script' : 'export');
             }}
             className={`px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap shrink-0 ${
               activeDrawer === 'export'
@@ -1577,7 +1711,8 @@ export default function App() {
           qualityTier={qualityTier}
           currentShotId={currentShot.shot_id}
           agentGuide={agentGuide}
-          agentPromptMarkdown={agentPromptMarkdown}
+          agentPromptMarkdown={agentPromptMarkdown9x16}
+          agentPromptMarkdown16x9={agentPromptMarkdown16x9}
           isRenderingVideo={isRenderingVideo}
           videoProgress={videoProgress}
           videoError={videoError}

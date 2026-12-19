@@ -478,9 +478,6 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
             // Smooth start/stop walk envelope so feet never snap abruptly
             walkWeight = smoothstep(0.0, 0.14, walkRawU) * (1 - smoothstep(0.86, 1.0, walkRawU));
             walkPhaseRad = (walkRawU * Math.max(1.2, totalPathDist / (0.45 * actorScale))) * Math.PI * 2;
-            if (walkRawU > 0.15 && walkRawU < 0.85) {
-              triggeredFx.push('dust_puff');
-            }
           }
         } else if (walkRawU >= 1 && totalPathDist > 0.05) {
           actorYaw = sampled.yaw;
@@ -791,9 +788,6 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
           scenePropHiddenId = null;
           placedPropOverride = { propId, position: surfaceWorld.clone() };
           propWorldPos = surfaceWorld.clone();
-          if (isActive && rawU >= 0.58 && rawU <= 0.72) {
-            triggeredFx.push('dust_puff');
-          }
         }
 
         if (isActive) {
@@ -1285,7 +1279,6 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
             walkWeight = smoothstep(0.0, 0.1, rawU) * (1 - smoothstep(0.88, 1.0, rawU));
             walkPhaseRad = (rawU * Math.max(2.0, totalPathDist / (0.30 * actorScale))) * Math.PI * 2;
             torsoLeanX = 0.22 * walkWeight;
-            if (rawU > 0.1 && rawU < 0.9) triggeredFx.push('dust_puff');
           }
         } else if (rawU >= 1 && totalPathDist > 0.05) {
           actorYaw = sampled.yaw;
@@ -1385,7 +1378,6 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
             const arc = Math.sin(((rawU - 0.22) / 0.50) * Math.PI);
             actorPos.y = arc * 0.42 * actorScale;
             torsoLeanX = -0.10 * arc;
-            if (rawU > 0.24 && rawU < 0.34) triggeredFx.push('dust_puff');
           } else {
             actorPos.y = 0;
             crouchBlend = Math.sin(((rawU - 0.72) / 0.28) * Math.PI) * 0.45;
@@ -1725,7 +1717,6 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
             wristZ: 0,
             handPose: isPush ? 'open' : 'grip_handle',
           };
-          if (rawU > 0.2 && rawU < 0.85) triggeredFx.push('dust_puff');
           contactDistanceCH = 0.01;
         }
         break;

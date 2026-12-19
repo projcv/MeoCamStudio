@@ -41,6 +41,7 @@ type GuideSectionFilter =
 export interface ScriptVideoGenerationRequest {
   planKey: string;
   includeCaptions: boolean;
+  includeWatermark?: boolean;
   fps: 24 | 30;
   resolution: 'hd' | 'preview';
 }
@@ -60,6 +61,7 @@ interface ScriptPlannerDrawerProps {
   currentShotId: string;
   agentGuide: AgentGuideData;
   agentPromptMarkdown: string;
+  agentPromptMarkdown16x9?: string;
   isRenderingVideo: boolean;
   videoProgress: VideoRenderProgress | null;
   videoError: string | null;
@@ -89,6 +91,7 @@ export function ScriptPlannerDrawer({
   currentShotId,
   agentGuide,
   agentPromptMarkdown,
+  agentPromptMarkdown16x9,
   isRenderingVideo,
   videoProgress,
   videoError,
@@ -102,14 +105,16 @@ export function ScriptPlannerDrawer({
   onToggleLockShot,
   onClose,
 }: ScriptPlannerDrawerProps) {
-  const [rightTab, setRightTab] = useState<RightPanelTab>('guide');
+  const [rightTab, setRightTab] = useState<RightPanelTab>('video');
   const [guideFilter, setGuideFilter] = useState<GuideSectionFilter>('all');
   const [guideQuery, setGuideQuery] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [skillFormat, setSkillFormat] = useState<'9x16' | '16x9'>('9x16');
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
 
   const [videoPlanKey, setVideoPlanKey] = useState<string>('full_9x16');
   const [includeCaptions, setIncludeCaptions] = useState<boolean>(true);
+  const [includeWatermark, setIncludeWatermark] = useState<boolean>(false);
   const [videoFps, setVideoFps] = useState<24 | 30>(30);
   const [videoResolution, setVideoResolution] = useState<'hd' | 'preview'>('hd');
 
@@ -190,13 +195,18 @@ export function ScriptPlannerDrawer({
     );
   }, [agentGuide.verbs, q]);
 
+  const activeSkillPrompt =
+    skillFormat === '16x9' && agentPromptMarkdown16x9
+      ? agentPromptMarkdown16x9
+      : agentPromptMarkdown;
+
   const handleCopyPrompt = async () => {
     try {
-      await navigator.clipboard.writeText(agentPromptMarkdown);
+      await navigator.clipboard.writeText(activeSkillPrompt);
       setCopiedPrompt(true);
       window.setTimeout(() => setCopiedPrompt(false), 2200);
     } catch {
-      onDownloadTextFile('studio-3d-director-SKILL.md', agentPromptMarkdown);
+      onDownloadTextFile(`studio-3d-director-${skillFormat}-SKILL.md`, activeSkillPrompt);
     }
   };
 
@@ -226,6 +236,7 @@ export function ScriptPlannerDrawer({
     onStartRenderVideo({
       planKey: videoPlanKey,
       includeCaptions,
+      includeWatermark,
       fps: videoFps,
       resolution: videoResolution,
     });
@@ -247,13 +258,37 @@ export function ScriptPlannerDrawer({
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <div className="inline-flex rounded-md border border-[var(--ui-border)] bg-[var(--ui-surface-2)] p-0.5 text-[11px] font-medium">
+            <button
+              type="button"
+              onClick={() => setSkillFormat('9x16')}
+              className={`px-2 py-1 rounded transition-colors ${
+                skillFormat === '9x16'
+                  ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)]'
+                  : 'text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)]'
+              }`}
+            >
+              9:16 Dọc
+            </button>
+            <button
+              type="button"
+              onClick={() => setSkillFormat('16x9')}
+              className={`px-2 py-1 rounded transition-colors ${
+                skillFormat === '16x9'
+                  ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)]'
+                  : 'text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)]'
+              }`}
+            >
+              16:9 Ngang
+            </button>
+          </div>
           <button
             type="button"
             onClick={handleCopyPrompt}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[var(--ui-highlight)] bg-[var(--ui-highlight-bg)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-highlight-border)] rounded-md transition-colors whitespace-nowrap shrink-0"
           >
             {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            {copiedPrompt ? 'Đã chép Skill AI' : 'Sao chép Skill cho AI'}
+            {copiedPrompt ? `Đã chép Skill ${skillFormat}` : `Sao chép Skill ${skillFormat}`}
           </button>
 
           <button
@@ -389,8 +424,8 @@ export function ScriptPlannerDrawer({
             <div className="flex items-center gap-1 overflow-x-auto">
               {(
                 [
-                  ['guide', 'Skill AI & Kho tài nguyên', BookOpen],
                   ['video', 'Render Video 3D', Film],
+                  ['guide', 'Skill AI & Kho tài nguyên', BookOpen],
                   ['plan', `Kế hoạch Shot (${activePlan.shots.length})`, ListChecks],
                 ] as const
               ).map(([id, label, Icon]) => (
@@ -908,16 +943,28 @@ export function ScriptPlannerDrawer({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <label className="flex items-center gap-2 text-xs text-[var(--ui-text-secondary)] cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={includeCaptions}
-                      disabled={isRenderingVideo}
-                      onChange={(e) => setIncludeCaptions(e.target.checked)}
-                      className="accent-[var(--ui-accent)] rounded"
-                    />
-                    Gắn phụ đề tiếng Việt (WordPop) trực tiếp vào video
-                  </label>
+                  <div className="flex flex-wrap items-center gap-4">
+                    <label className="flex items-center gap-2 text-xs text-[var(--ui-text-secondary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={includeCaptions}
+                        disabled={isRenderingVideo}
+                        onChange={(e) => setIncludeCaptions(e.target.checked)}
+                        className="accent-[var(--ui-accent)] rounded"
+                      />
+                      Phụ đề Karaoke TikTok
+                    </label>
+                    <label className="flex items-center gap-2 text-xs text-[var(--ui-text-secondary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={!includeWatermark}
+                        disabled={isRenderingVideo}
+                        onChange={(e) => setIncludeWatermark(!e.target.checked)}
+                        className="accent-[var(--ui-accent)] rounded"
+                      />
+                      Loại bỏ watermark
+                    </label>
+                  </div>
 
                   <div className="flex items-center gap-2">
                     {isRenderingVideo ? (

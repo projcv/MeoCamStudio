@@ -39,6 +39,19 @@ export default defineConfig(() => {
         '@': path.resolve(__dirname, '.'),
       },
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'three-vendor', test: /node_modules[\\/]three/ },
+              { name: 'react-vendor', test: /node_modules[\\/](react|react-dom|lucide-react)/ },
+              { name: 'zod-vendor', test: /node_modules[\\/]zod/ },
+            ],
+          },
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.

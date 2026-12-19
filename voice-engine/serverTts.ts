@@ -77,13 +77,28 @@ export class LocalVieNeuService {
     this.catalogPath = path.join(this.voiceEngineDir, 'vieneu_voices.json');
     this.pythonExe = this.resolvePython();
     fs.mkdirSync(this.cacheDir, { recursive: true });
+    this.cleanupOldCache(7);
+  }
+
+  private cleanupOldCache(maxAgeDays = 7): void {
+    try {
+      const cutoffMs = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
+      for (const entry of fs.readdirSync(this.cacheDir)) {
+        const full = path.join(this.cacheDir, entry);
+        const st = fs.statSync(full);
+        if (st.isFile() && st.mtimeMs < cutoffMs) {
+          fs.rmSync(full, { force: true });
+        }
+      }
+    } catch {
+      // ignore startup cache cleanup errors
+    }
   }
 
   private resolvePython(): string | null {
     const candidates = [
       process.env.VIENEU_PYTHON,
       path.join(this.voiceEngineDir, '.venv', 'Scripts', 'python.exe'),
-      'd:\\05. TTS Tool\\VieNeu-TTS\\.venv\\Scripts\\python.exe',
       path.join(this.voiceEngineDir, '.venv', 'bin', 'python'),
     ].filter((v): v is string => Boolean(v));
 

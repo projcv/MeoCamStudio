@@ -63,8 +63,8 @@ export const STYLE = {
   fx2d: {
     maxConcurrentByTier: {
       low: 1,
-      mid: 2,
-      high: 3,
+      mid: 1,
+      high: 1,
     },
     holdFrames: 2,
   },
