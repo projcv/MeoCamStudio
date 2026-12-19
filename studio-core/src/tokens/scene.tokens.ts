@@ -78,7 +78,7 @@ export const SCENE_TOKENS = {
     windowSill: 0.90,
     interiorWallThickness: 0.20,
     partitionWallThickness: 0.12,
-    ceilingHeightRange: [2.70, 3.20] as readonly [number, number],
+    ceilingHeightRange: [2.90, 3.80] as readonly [number, number],
     deskWidth: 1.20,
     deskDepth: 0.60,
     deskHeight: 0.75,
@@ -86,27 +86,27 @@ export const SCENE_TOKENS = {
     bedWidth: 1.80,
     bedDepth: 1.20,
     bedHeight: 0.45,
-    corridorWidthRange: [1.40, 1.80] as readonly [number, number],
-    alleyWidthRange: [2.20, 3.00] as readonly [number, number],
+    corridorWidthRange: [2.40, 3.20] as readonly [number, number],
+    alleyWidthRange: [3.60, 4.80] as readonly [number, number],
     tolerancePct: 10.0,
   },
 
-  /** Target real dimensions per canonical scene (B1 table, ±10% tolerance) */
+  /** Target real dimensions per canonical scene (B1 table, ±10% tolerance) — expanded spacious sets */
   sceneTargets: {
-    cafe_corner: { w: 5.8, h: 3.1, peakH: 3.3, d: 4.8 },
-    podcast_studio: { w: 5.0, h: 3.0, peakH: 3.15, d: 4.2 },
-    classroom_vn: { w: 6.4, h: 3.2, peakH: 3.4, d: 5.2 },
-    modern_office: { w: 6.2, h: 3.1, peakH: 3.3, d: 5.0 },
-    night_street_neon: { w: 5.4, h: 4.6, peakH: 5.4, d: 16.0 },
-    riverside_dock: { w: 14.0, h: 3.6, peakH: 4.8, d: 14.0 },
-    forest_clearing: { w: 15.0, h: 4.8, peakH: 6.2, d: 15.0 },
-    temple_courtyard: { w: 14.0, h: 4.2, peakH: 5.6, d: 14.0 },
-    old_study: { w: 4.5, h: 3.0, peakH: 3.4, d: 3.8 },
-    corridor_night: { w: 1.6, h: 2.8, peakH: 2.95, d: 9.0 },
-    alley_fog: { w: 2.6, h: 3.6, peakH: 4.2, d: 16.0 },
-    village_yard: { w: 16.0, h: 3.2, peakH: 4.4, d: 15.0 },
-    market_edge: { w: 4.8, h: 3.4, peakH: 4.1, d: 14.0 },
-    bedroom_old: { w: 3.4, h: 2.8, peakH: 3.1, d: 3.2 },
+    cafe_corner: { w: 8.4, h: 3.4, peakH: 3.6, d: 6.8 },
+    podcast_studio: { w: 7.2, h: 3.3, peakH: 3.5, d: 6.0 },
+    classroom_vn: { w: 8.8, h: 3.5, peakH: 3.7, d: 7.2 },
+    modern_office: { w: 9.0, h: 3.4, peakH: 3.6, d: 7.2 },
+    night_street_neon: { w: 8.4, h: 5.0, peakH: 5.8, d: 24.0 },
+    riverside_dock: { w: 22.0, h: 4.0, peakH: 5.2, d: 22.0 },
+    forest_clearing: { w: 24.0, h: 5.2, peakH: 6.8, d: 24.0 },
+    temple_courtyard: { w: 22.0, h: 4.6, peakH: 6.2, d: 22.0 },
+    old_study: { w: 6.8, h: 3.3, peakH: 3.9, d: 5.8 },
+    corridor_night: { w: 2.8, h: 3.1, peakH: 3.35, d: 12.6 },
+    alley_fog: { w: 4.2, h: 4.0, peakH: 4.6, d: 22.0 },
+    village_yard: { w: 24.0, h: 3.6, peakH: 4.8, d: 22.0 },
+    market_edge: { w: 7.6, h: 3.8, peakH: 4.5, d: 20.0 },
+    bedroom_old: { w: 5.6, h: 3.1, peakH: 3.6, d: 5.0 },
   },
 
   /** Architectural detailing constants (B2 & B4) */
@@ -117,7 +117,7 @@ export const SCENE_TOKENS = {
     corniceHeight: 0.12,
     tileGridMeters: 0.30,
     woodPlankWidthMeters: 0.15,
-    portalRoomMinDims: { w: 2.2, h: 2.6, d: 3.2 },
+    portalRoomMinDims: { w: 3.4, h: 3.0, d: 4.6 },
     minDistinctArchDetails: 5,
   },
 
@@ -131,9 +131,9 @@ export const SCENE_TOKENS = {
 
   /** Exterior parallax world & horizon enclosure (B3) */
   exterior: {
-    groundExtentMeters: 240.0,
+    groundExtentMeters: 280.0,
     skyDomeRadiusM: 180.0,
-    parallaxLayersM: [8, 20, 50, 120] as readonly [number, number, number, number],
+    parallaxLayersM: [10, 26, 62, 138] as readonly [number, number, number, number],
   },
 
   /** Set dressing & Poisson-disc clearance rules (B5 & B-G8) */
@@ -158,8 +158,8 @@ export const SCENE_TOKENS = {
   /** Camera volume & Studio orbit limits (B7) */
   camVolume: {
     wallMarginM: 0.35,
-    freeLookYawRangeDeg: [-70, 70] as readonly [number, number],
-    freeLookPitchRangeDeg: [-15, 25] as readonly [number, number],
+    freeLookYawRangeDeg: [-140, 140] as readonly [number, number],
+    freeLookPitchRangeDeg: [-22, 38] as readonly [number, number],
     dollhouseFadeDotThreshold: -0.05,
   },
 

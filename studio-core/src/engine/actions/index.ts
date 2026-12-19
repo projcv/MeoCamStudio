@@ -41,45 +41,53 @@ export const idleAction: ActionFn = (frame, params) => {
 
 export const talkAction: ActionFn = (frame, params) => {
   const t = frame / params.fps;
-  const cadence = Math.sin(t * 4.8);
-  const accent = Math.cos(t * 2.6);
+  const cadence = Math.sin(t * 4.4);
+  const accent = Math.cos(t * 2.2);
+  const breath = Math.sin(t * 1.9);
   const pose = baseGroundedPose('talk');
-  pose.pelvisY += Math.abs(cadence) * 0.018;
-  pose.bodyTiltX = 0.04 + cadence * 0.03;
-  pose.bodyYaw = accent * 0.08;
-  pose.headNodX = cadence * 0.09;
+  pose.pelvisY += Math.abs(cadence) * 0.014 + breath * 0.008;
+  pose.bodyTiltX = 0.035 + cadence * 0.025;
+  pose.bodyTiltZ = accent * 0.032;
+  pose.bodyYaw = accent * 0.095;
+  pose.headNodX = cadence * 0.085;
   pose.headTurnY = accent * 0.14;
-  pose.leftShoulderRotX = -0.55 + cadence * 0.22;
-  pose.leftShoulderRotZ = 0.24;
-  pose.leftElbowBend = 0.85 + accent * 0.2;
-  pose.rightShoulderRotX = params.hasProp ? -0.78 : -0.48 - cadence * 0.24;
-  pose.rightShoulderRotZ = -0.22;
-  pose.rightElbowBend = params.hasProp ? 1.05 : 0.75 - accent * 0.18;
+  pose.headTiltZ = -accent * 0.045;
+  pose.leftShoulderRotX = -0.48 + cadence * 0.20;
+  pose.leftShoulderRotZ = 0.22 + accent * 0.05;
+  pose.leftElbowBend = 0.88 + accent * 0.18;
+  pose.rightShoulderRotX = params.hasProp ? -0.78 : -0.44 - cadence * 0.22;
+  pose.rightShoulderRotZ = -0.20 - accent * 0.05;
+  pose.rightElbowBend = params.hasProp ? 1.05 : 0.78 - accent * 0.16;
   return pose;
 };
 
 export const walkAction: ActionFn = (frame, params) => {
-  const speed = params.mood === 'sad' ? 3.2 : 5.4;
+  const speed = params.mood === 'sad' ? 3.2 : 5.2;
   const phase = (frame / params.fps) * speed;
   const stride = Math.sin(phase);
-  const liftL = Math.max(0, Math.cos(phase));
-  const liftR = Math.max(0, -Math.cos(phase));
+  const contact = Math.cos(phase);
+  const liftL = Math.max(0, contact);
+  const liftR = Math.max(0, -contact);
   const pose = baseGroundedPose('walk');
-  pose.pelvisY += Math.abs(Math.cos(phase)) * 0.042 - 0.015;
-  pose.bodyTiltX = params.mood === 'sad' ? 0.14 : 0.07;
-  pose.bodyYaw = stride * 0.09;
-  pose.headNodX = params.mood === 'sad' ? 0.18 : 0.02;
+  // Double-frequency vertical pelvis arc (lowest at double-support, highest at passing pose!)
+  pose.pelvisY += Math.abs(contact) * 0.038 - 0.014;
+  pose.bodyTiltX = params.mood === 'sad' ? 0.13 : 0.065;
+  pose.bodyTiltZ = stride * 0.035;
+  pose.bodyYaw = -stride * 0.11; // Shoulder counter-rotates against hip stride!
+  pose.headNodX = params.mood === 'sad' ? 0.16 : 0.02 - Math.abs(contact) * 0.025;
+  pose.headTurnY = stride * 0.05; // Head stabilizes forward gaze against torso yaw
   pose.leftHipRotX = stride * 0.48;
-  pose.leftKneeBend = 0.08 + liftL * 0.42;
+  pose.leftKneeBend = 0.06 + liftL * 0.48;
   pose.rightHipRotX = -stride * 0.48;
-  pose.rightKneeBend = 0.08 + liftR * 0.42;
-  pose.leftShoulderRotX = -stride * 0.42;
-  pose.leftElbowBend = 0.35;
-  pose.rightShoulderRotX = params.hasProp ? -0.82 : stride * 0.42;
-  pose.rightElbowBend = params.hasProp ? 0.92 : 0.35;
+  pose.rightKneeBend = 0.06 + liftR * 0.48;
+  // Arms swing naturally with elbow flexing more on forward swing & straightening on back swing
+  pose.leftShoulderRotX = -stride * 0.44;
+  pose.leftElbowBend = 0.26 + Math.max(0, -stride) * 0.34;
+  pose.rightShoulderRotX = params.hasProp ? -0.82 : stride * 0.44;
+  pose.rightElbowBend = params.hasProp ? 0.92 : 0.26 + Math.max(0, stride) * 0.34;
   // Stance foot always stays at y=0, swing foot lifts cleanly
-  pose.leftFootY = liftL > 0.15 ? liftL * 0.11 : 0;
-  pose.rightFootY = liftR > 0.15 ? liftR * 0.11 : 0;
+  pose.leftFootY = liftL > 0.14 ? liftL * 0.105 : 0;
+  pose.rightFootY = liftR > 0.14 ? liftR * 0.105 : 0;
   if (pose.leftFootY > 0 && pose.rightFootY > 0) {
     pose.rightFootY = 0;
   }
@@ -106,15 +114,25 @@ export const pushCartAction: ActionFn = (frame, params) => {
 };
 
 export const eatAction: ActionFn = (frame, params) => {
-  const t = frame / params.fps;
-  const cycle = Math.sin(t * 3.8);
+  // Structured 2.4s rhythmic lift -> sip/bite pause -> lower -> swallow cycle
+  const cycleFrames = Math.max(36, Math.round(params.fps * 2.4));
+  const u = (frame % cycleFrames) / cycleFrames;
+  const smooth = (a: number, b: number, x: number) => {
+    const t = Math.max(0, Math.min(1, (x - a) / Math.max(1e-4, b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  const lift = smooth(0.12, 0.38, u) * (1 - smooth(0.66, 0.88, u));
+  const sipTilt = smooth(0.38, 0.48, u) * (1 - smooth(0.58, 0.68, u));
   const pose = baseGroundedPose('eat');
-  pose.bodyTiltX = 0.06;
-  pose.headNodX = 0.08 + Math.max(0, cycle) * 0.1;
-  pose.leftShoulderRotX = -0.82;
-  pose.leftElbowBend = 1.15;
-  pose.rightShoulderRotX = -0.95 - Math.max(0, cycle) * 0.35;
-  pose.rightElbowBend = 1.25 + Math.max(0, cycle) * 0.32;
+  pose.bodyTiltX = 0.04 - sipTilt * 0.05;
+  pose.bodyYaw = -0.10 * lift;
+  pose.headNodX = 0.06 * (1 - lift) - sipTilt * 0.16;
+  pose.leftShoulderRotX = -0.68;
+  pose.leftShoulderRotZ = 0.16;
+  pose.leftElbowBend = 1.05;
+  pose.rightShoulderRotX = -0.86 - lift * 0.48;
+  pose.rightShoulderRotZ = -0.10 + lift * 0.24;
+  pose.rightElbowBend = 1.02 + lift * 0.46;
   return pose;
 };
 

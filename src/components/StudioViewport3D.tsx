@@ -43,9 +43,12 @@ import {
 } from '../../studio-core/src/engine/WordPopCaptions';
 import { getCharacterSpecById } from '../../studio-core/src/content/characters/presets';
 import { getSceneSpecById } from '../../studio-core/src/content/scenes/presets';
-import { createStorytellingProp } from '../../studio-core/src/packs/storytelling/props';
+import {
+  createStorytellingProp,
+  getInteractivePropMeta,
+} from '../../studio-core/src/packs/storytelling/props';
 import type { Shot, ShotPlan, Timings } from '../../studio-core/src/schemas';
-import type { Fx2dType } from '../../studio-core/src/schemas/v2';
+import type { Fx2dType, InteractionStep } from '../../studio-core/src/schemas/v2';
 import type { TimeOfDay } from '../../studio-core/src/tokens/style';
 import { metersToWorld } from '../../studio-core/src/tokens/scale';
 import {
@@ -368,6 +371,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
       let customWorkshopBuilt: BuiltCharacter | null = null;
       let customWorkshopSignature = '';
       let workshopAnimFrame = 0;
+      let sceneV3AnimFrame = 0;
       let lastWorkshopCharId = '';
       let lastWorkshopFitTrigger = -1;
       let lastWorkshopPreset: WorkshopPresetId | null = null;
@@ -375,6 +379,104 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
       let workshopTransitionFrom: WorkshopCameraPose | null = null;
       let workshopTransitionStep: number = WORKSHOP.camera.transitionFrames;
       let lastWorkshopPose: WorkshopCameraPose | null = null;
+
+      // Scene Studio V3 interactive demo prop rig (tea-stand + table teacup + wooden stool, hidden in idle!)
+      const sceneV3DemoRoot = new THREE.Group();
+      sceneV3DemoRoot.name = 'v3_interactive_demo_props';
+      sceneV3DemoRoot.visible = false;
+      const demoWoodMat = new THREE.MeshToonMaterial({ color: '#6b472a' });
+      const demoWoodDarkMat = new THREE.MeshToonMaterial({ color: '#452b18' });
+
+      const demoStandGroup = new THREE.Group();
+      demoStandGroup.name = 'v3_demo_tea_stand';
+      const standTop = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.22, 0.04, 16), demoWoodMat);
+      standTop.position.y = 0.62;
+      standTop.castShadow = true;
+      standTop.receiveShadow = true;
+      const standPost = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.045, 0.60, 10), demoWoodDarkMat);
+      standPost.position.y = 0.30;
+      const standBase = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.19, 0.035, 14), demoWoodDarkMat);
+      standBase.position.y = 0.018;
+      demoStandGroup.add(standTop, standPost, standBase);
+      sceneV3DemoRoot.add(demoStandGroup);
+
+      // Dynamic table prop & seating furniture slots (rebuilt cleanly only when propId changes, zero GPU leaks!)
+      const disposeGroupChildren = (container: THREE.Group) => {
+        while (container.children.length > 0) {
+          const child = container.children[0]!;
+          child.traverse((obj) => {
+            if (obj instanceof THREE.Mesh) {
+              obj.geometry?.dispose();
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+              mats.forEach((m) => m?.dispose());
+            }
+          });
+          container.remove(child);
+        }
+      };
+
+      const demoTablePropSlot = new THREE.Group();
+      demoTablePropSlot.name = 'v3_demo_table_prop_slot';
+      sceneV3DemoRoot.add(demoTablePropSlot);
+      let loadedDemoTablePropId = '';
+
+      const ensureDemoTableProp = (propId: string) => {
+        if (loadedDemoTablePropId === propId) return;
+        disposeGroupChildren(demoTablePropSlot);
+        loadedDemoTablePropId = propId;
+        const propMesh = createStorytellingProp(propId, 'high');
+        if (propMesh) {
+          propMesh.scale.setScalar(actorNativeUnitsToMetersScale());
+          demoTablePropSlot.add(propMesh);
+        }
+      };
+
+      const demoSeatSlot = new THREE.Group();
+      demoSeatSlot.name = 'v3_demo_seat_slot';
+      sceneV3DemoRoot.add(demoSeatSlot);
+      let loadedDemoSeatId = '';
+
+      const ensureDemoSeat = (seatId: string) => {
+        if (loadedDemoSeatId === seatId) return;
+        disposeGroupChildren(demoSeatSlot);
+        loadedDemoSeatId = seatId;
+        const seatMesh =
+          createStorytellingProp(seatId, 'high') ?? createStorytellingProp('wooden_stool', 'high');
+        if (seatMesh) {
+          demoSeatSlot.add(seatMesh);
+        }
+      };
+
+      // Hinged wooden door assembly for live two-handed lamp + open_door showcase
+      const demoDoorGroup = new THREE.Group();
+      demoDoorGroup.name = 'v3_demo_door';
+      const demoBrassMat = new THREE.MeshToonMaterial({ color: '#d4a64a' });
+      const jambL = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.88, 0.09), demoWoodDarkMat);
+      jambL.position.set(-0.79, 0.94, 0);
+      const jambR = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.88, 0.09), demoWoodDarkMat);
+      jambR.position.set(0.05, 0.94, 0);
+      const lintel = new THREE.Mesh(new THREE.BoxGeometry(0.90, 0.08, 0.10), demoWoodDarkMat);
+      lintel.position.set(-0.37, 1.90, 0);
+      demoDoorGroup.add(jambL, jambR, lintel);
+
+      const demoDoorHingePivot = new THREE.Group();
+      demoDoorHingePivot.name = 'v3_demo_door_hinge';
+      demoDoorHingePivot.position.set(-0.76, 0, 0);
+      const doorLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.78, 1.84, 0.045), demoWoodMat);
+      doorLeaf.position.set(0.39, 0.92, 0);
+      doorLeaf.castShadow = true;
+      doorLeaf.receiveShadow = true;
+      const doorPanel = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.055), demoWoodDarkMat);
+      doorPanel.position.set(0.39, 1.30, 0);
+      const doorKnobFront = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), demoBrassMat);
+      doorKnobFront.position.set(0.64, 0.74, -0.045);
+      const doorKnobBack = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), demoBrassMat);
+      doorKnobBack.position.set(0.64, 0.74, 0.045);
+      demoDoorHingePivot.add(doorLeaf, doorPanel, doorKnobFront, doorKnobBack);
+      demoDoorGroup.add(demoDoorHingePivot);
+      sceneV3DemoRoot.add(demoDoorGroup);
+
+      sceneV3Root.add(sceneV3DemoRoot);
 
       let lastAppliedTier: QualityTier = propsRef.current.qualityTier;
       let activeSceneKey = '';
@@ -627,6 +729,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           // Live time-of-day switch without geometry rebuild
           const lightState = builtV3.setTimeOfDay(sp.timeOfDay, scene);
 
+          // Reset any cutaway/dollhouse wall state BEFORE solving collision raycasts
+          builtV3.setCutawayWalls([]);
+          builtV3.updateDollhouseFade([0, 1.5, 2], false);
+
           // Build & solve ShotSpec from active preset (independently solved for 16:9 or 9:16)
           const shotSpec = buildShotSpecFromPreset({
             presetId: sp.cameraPresetId,
@@ -642,47 +748,272 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             sceneRoot: builtV3.root,
           });
 
-          // Place real-meter scaled Actor3DRig mannequin(s) at stageMark(s)
+          // Place real-meter scaled Actor3DRig mannequin(s) at solved stageMark(s) with exact radian yaw
           const meterScale = actorNativeUnitsToMetersScale();
           const primarySubjSpec = shotSpec.subjects[0]!;
+          const solvedPrimary = solved.subjects[primarySubjSpec.id];
           const primaryMark =
             builtV3.spec.stageMarks.find((m) => m.id === primarySubjSpec.mark) ??
             builtV3.spec.stageMarks[0]!;
           const scaleRefHost = getOrBuildActor('host_meocam', tier);
           scaleRefHost.root.visible = true;
           scaleRefHost.root.scale.setScalar(meterScale);
-          scaleRefHost.root.position.set(primaryMark.pos[0], 0, primaryMark.pos[1]);
-          const hostYawRad = primaryMark.yaw;
-          scaleRefHost.root.rotation.set(0, hostYawRad, 0);
+          const baseMarkX = solvedPrimary?.pos[0] ?? primaryMark.pos[0];
+          const baseMarkZ = solvedPrimary?.pos[2] ?? primaryMark.pos[1];
+          const baseYawRad = THREE.MathUtils.degToRad(solvedPrimary?.yawDeg ?? primaryMark.yaw);
+          const fwdX = Math.sin(baseYawRad);
+          const fwdZ = Math.cos(baseYawRad);
+          const rightX = Math.cos(baseYawRad);
+          const rightZ = -Math.sin(baseYawRad);
+
+          let hostYawRad = baseYawRad;
+          let v3InteractionState: ReturnType<typeof evaluateInteractionSequence> | null = null;
+          sceneV3DemoRoot.visible = false;
+          demoStandGroup.visible = false;
+          demoTablePropSlot.visible = false;
+          demoSeatSlot.visible = false;
+          demoDoorGroup.visible = false;
+          demoDoorHingePivot.rotation.y = 0;
+
+          const handoverPartnerPos: [number, number, number] = [
+            baseMarkX + fwdX * 0.86,
+            0,
+            baseMarkZ + fwdZ * 0.86,
+          ];
+
+          if (sp.actorInteraction !== 'idle') {
+            const selectedMeta = getInteractivePropMeta(sp.selectedPropId);
+            const activeCarryPropId =
+              selectedMeta && selectedMeta.kind !== 'seat' && selectedMeta.kind !== 'door'
+                ? selectedMeta.id
+                : 'tea_cup';
+            const activeDrinkPropId =
+              selectedMeta?.kind === 'drinkware' ? selectedMeta.id : 'tea_cup';
+            const activeReadPropId =
+              selectedMeta?.kind === 'readable' ? selectedMeta.id : 'open_book';
+            const activeHandoverPropId =
+              selectedMeta && selectedMeta.kind !== 'seat' && selectedMeta.kind !== 'door'
+                ? selectedMeta.id
+                : 'letter';
+            const activeLampOrHandheldId =
+              selectedMeta?.kind === 'handheld' ? selectedMeta.id : 'oil_lamp';
+            const activeSeatId =
+              getInteractivePropMeta(sp.selectedSeatId)?.kind === 'seat'
+                ? sp.selectedSeatId
+                : 'wooden_chair';
+
+            const standX = baseMarkX + fwdX * 0.50 + rightX * 0.14;
+            const standZ = baseMarkZ + fwdZ * 0.50 + rightZ * 0.14;
+            const tableSurfaceY = 0.64 + (selectedMeta?.tableLiftOffset ?? 0.045) * meterScale;
+
+            let demoSteps: InteractionStep[] = [];
+            let initialPos: [number, number, number] = [baseMarkX, 0, baseMarkZ];
+            const demoMarks: Record<string, [number, number, number]> = {
+              center: [baseMarkX, 0, baseMarkZ],
+              table_front: [baseMarkX, 0, baseMarkZ],
+              chair_spot: [baseMarkX, 0, baseMarkZ],
+              partner: [handoverPartnerPos[0], 0.95, handoverPartnerPos[2]],
+              point_target: [baseMarkX + fwdX * 1.4 - rightX * 0.35, 1.05, baseMarkZ + fwdZ * 1.4 - rightZ * 0.35],
+            };
+            const demoProps: Record<string, [number, number, number]> = {
+              [activeCarryPropId]: [standX, tableSurfaceY, standZ],
+              tea_cup: [standX, tableSurfaceY, standZ],
+              oil_lamp: [standX, tableSurfaceY, standZ],
+              wooden_door: [baseMarkX + fwdX * 0.56 - rightX * 0.14, 0.74, baseMarkZ + fwdZ * 0.56 - rightZ * 0.14],
+            };
+
+            if (sp.actorInteraction === 'walk_pickup_drink') {
+              initialPos = [baseMarkX - fwdX * 0.72, 0, baseMarkZ - fwdZ * 0.72];
+              const middleVerb: InteractionStep['verb'] =
+                selectedMeta?.kind === 'readable'
+                  ? 'read'
+                  : selectedMeta?.kind === 'handheld'
+                    ? 'hold'
+                    : 'drink';
+              demoSteps = [
+                { verb: 'walk_to', args: ['table_front'], start_frame: 0, end_frame: 44 },
+                { verb: 'pick_up', args: [activeCarryPropId], start_frame: 44, end_frame: 84 },
+                { verb: middleVerb, args: [activeCarryPropId], start_frame: 84, end_frame: 146 },
+                { verb: 'put_down', args: [activeCarryPropId], start_frame: 146, end_frame: 180 },
+              ];
+              sceneV3DemoRoot.visible = true;
+              demoStandGroup.visible = true;
+              demoStandGroup.position.set(standX, 0, standZ);
+              ensureDemoTableProp(activeCarryPropId);
+            } else if (sp.actorInteraction === 'drink_cup') {
+              demoSteps = [
+                { verb: 'drink', args: [activeDrinkPropId], start_frame: 0, end_frame: 180 },
+              ];
+            } else if (sp.actorInteraction === 'read_prop') {
+              demoSteps = [
+                { verb: 'read', args: [activeReadPropId], start_frame: 0, end_frame: 180 },
+              ];
+            } else if (sp.actorInteraction === 'sit_prop') {
+              demoSteps = [
+                { verb: 'sit', args: ['chair_spot'], start_frame: 0, end_frame: 48 },
+                { verb: 'read', args: [activeReadPropId], start_frame: 48, end_frame: 180 },
+              ];
+              sceneV3DemoRoot.visible = true;
+              ensureDemoSeat(activeSeatId);
+              demoSeatSlot.visible = true;
+              demoSeatSlot.position.set(baseMarkX - fwdX * 0.08, 0, baseMarkZ - fwdZ * 0.08);
+              demoSeatSlot.rotation.set(0, baseYawRad, 0);
+            } else if (sp.actorInteraction === 'sit_drink') {
+              demoSteps = [
+                { verb: 'sit', args: ['chair_spot'], start_frame: 0, end_frame: 48 },
+                { verb: 'drink', args: [activeDrinkPropId], start_frame: 48, end_frame: 180 },
+              ];
+              sceneV3DemoRoot.visible = true;
+              ensureDemoSeat(activeSeatId);
+              demoSeatSlot.visible = true;
+              demoSeatSlot.position.set(baseMarkX - fwdX * 0.08, 0, baseMarkZ - fwdZ * 0.08);
+              demoSeatSlot.rotation.set(0, baseYawRad, 0);
+            } else if (sp.actorInteraction === 'hold_lamp_point') {
+              demoSteps = [
+                { verb: 'carry', args: [activeCarryPropId], start_frame: 0, end_frame: 76 },
+                { verb: 'point_at', args: ['point_target'], start_frame: 76, end_frame: 180 },
+              ];
+            } else if (sp.actorInteraction === 'open_door_lamp') {
+              demoSteps = [
+                { verb: 'hold', args: [activeLampOrHandheldId], start_frame: 0, end_frame: 28 },
+                { verb: 'point_at', args: ['wooden_door'], start_frame: 28, end_frame: 78 },
+                { verb: 'open_door', args: ['wooden_door'], start_frame: 78, end_frame: 180 },
+              ];
+              sceneV3DemoRoot.visible = true;
+              demoDoorGroup.visible = true;
+              demoDoorGroup.position.set(baseMarkX + fwdX * 0.54, 0, baseMarkZ + fwdZ * 0.54);
+              demoDoorGroup.rotation.set(0, baseYawRad, 0);
+            } else if (sp.actorInteraction === 'partner_handover') {
+              demoSteps = [
+                { verb: 'read', args: [activeHandoverPropId], start_frame: 0, end_frame: 74 },
+                { verb: 'hand_over', args: [activeHandoverPropId], start_frame: 74, end_frame: 180 },
+              ];
+            }
+
+            v3InteractionState = evaluateInteractionSequence({
+              frame: sceneV3AnimFrame,
+              shotStartFrame: 0,
+              shotEndFrame: 180,
+              steps: demoSteps,
+              stageMarks: demoMarks,
+              propScenePositions: demoProps,
+              actorWorldScale: meterScale,
+              initialPos,
+              initialYaw: baseYawRad,
+              partnerPos: sp.actorInteraction === 'partner_handover' ? handoverPartnerPos : undefined,
+            });
+
+            scaleRefHost.root.position.copy(v3InteractionState.actorPosition);
+            hostYawRad = v3InteractionState.actorYaw;
+            scaleRefHost.root.rotation.set(0, hostYawRad, 0);
+            scaleRefHost.setHoldingProp(v3InteractionState.holdingPropId, createStorytellingProp);
+
+            if (sp.actorInteraction === 'open_door_lamp') {
+              demoDoorHingePivot.rotation.y = -v3InteractionState.doorOpenAngleRad;
+            }
+
+            // Atomic table prop visibility: hidden the exact frame actor grasps it!
+            if (sp.actorInteraction === 'walk_pickup_drink') {
+              const hiddenOnTable = v3InteractionState.scenePropHiddenId === activeCarryPropId;
+              demoTablePropSlot.visible = !hiddenOnTable;
+              if (v3InteractionState.placedPropOverride?.propId === activeCarryPropId) {
+                demoTablePropSlot.position.copy(v3InteractionState.placedPropOverride.position);
+              } else {
+                demoTablePropSlot.position.set(standX, tableSurfaceY, standZ);
+              }
+            }
+          } else {
+            scaleRefHost.root.position.set(baseMarkX, 0, baseMarkZ);
+            scaleRefHost.root.rotation.set(0, hostYawRad, 0);
+            scaleRefHost.setHoldingProp(null, createStorytellingProp);
+          }
+
           scaleRefHost.setDirectionalShadow(lightState.keyDir);
-          const pose = evaluateActionPose('idle', 0, {
+          const v3AnimFrame = sp.actorInteraction !== 'idle' ? sceneV3AnimFrame : 0;
+          const pose = evaluateActionPose('idle', v3AnimFrame, {
             fps: p.plan.fps,
             mood: 'neutral',
             characterId: 'host_meocam',
             isTalking: false,
-            hasProp: false,
+            hasProp: Boolean(v3InteractionState?.holdingPropId),
           });
           const squash = scaleRefHost.applyPose(pose, {
-            frame: 0,
+            frame: v3AnimFrame,
             fps: p.plan.fps,
             mood: 'neutral',
+            rightArmOverride: v3InteractionState?.rightArmIK ?? undefined,
+            leftArmOverride: v3InteractionState?.leftArmIK ?? undefined,
+            interactionLayer: v3InteractionState
+              ? {
+                  torsoLeanX: v3InteractionState.torsoLeanX,
+                  torsoYawY: v3InteractionState.torsoYawY,
+                  headNodX: v3InteractionState.headNodX,
+                  headTurnY: v3InteractionState.headTurnY,
+                  headTiltZ: v3InteractionState.headTiltZ,
+                  sitBlend: v3InteractionState.sitBlend,
+                  walkWeight: v3InteractionState.walkWeight,
+                  walkPhaseRad: v3InteractionState.walkPhaseRad,
+                  cupLiquidLevel01: v3InteractionState.cupLiquidLevel01,
+                }
+              : undefined,
           });
 
-          // Optional partner actor for OTS / two-shot presets
+          // Optional partner actor for OTS / two-shot presets OR live partner_handover showcase
           const partnerSubjSpec = shotSpec.subjects[1];
+          const isHandoverDemo = sp.actorInteraction === 'partner_handover';
           let partnerRig: Actor3DRig | null = null;
           let partnerYawRad = 0;
           let partnerSquash = new THREE.Vector3(1, 1, 1);
-          if (partnerSubjSpec) {
+          if (isHandoverDemo) {
+            partnerRig = getOrBuildActor('lao_hac', tier);
+            partnerRig.root.visible = true;
+            partnerRig.root.scale.setScalar(meterScale);
+            partnerRig.root.position.set(handoverPartnerPos[0], 0, handoverPartnerPos[2]);
+            partnerYawRad = Math.atan2(
+              scaleRefHost.root.position.x - handoverPartnerPos[0],
+              scaleRefHost.root.position.z - handoverPartnerPos[2]
+            );
+            partnerRig.root.rotation.set(0, partnerYawRad, 0);
+            partnerRig.setDirectionalShadow(lightState.keyDir);
+            const pState = v3InteractionState?.partnerState ?? null;
+            partnerRig.setHoldingProp(pState?.holdingPropId ?? null, createStorytellingProp);
+            const pPose = evaluateActionPose('idle', v3AnimFrame + 12, {
+              fps: p.plan.fps,
+              mood: 'neutral',
+              characterId: 'lao_hac',
+              isTalking: false,
+              hasProp: Boolean(pState?.holdingPropId),
+            });
+            partnerSquash = partnerRig.applyPose(pPose, {
+              frame: v3AnimFrame + 12,
+              fps: p.plan.fps,
+              mood: 'neutral',
+              rightArmOverride: pState?.rightArmIK ?? undefined,
+              interactionLayer: pState
+                ? {
+                    torsoLeanX: pState.torsoLeanX,
+                    torsoYawY: pState.torsoYawY,
+                    headNodX: pState.headNodX,
+                    headTurnY: pState.headTurnY,
+                  }
+                : undefined,
+            });
+          } else if (partnerSubjSpec) {
+            const solvedPartner = solved.subjects[partnerSubjSpec.id];
             const pMark = builtV3.spec.stageMarks.find((m) => m.id === partnerSubjSpec.mark);
-            if (pMark) {
+            if (pMark || solvedPartner) {
               partnerRig = getOrBuildActor('lao_hac', tier);
               partnerRig.root.visible = true;
               partnerRig.root.scale.setScalar(meterScale);
-              partnerRig.root.position.set(pMark.pos[0], 0, pMark.pos[1]);
-              partnerYawRad = pMark.yaw;
+              partnerRig.root.position.set(
+                solvedPartner?.pos[0] ?? pMark!.pos[0],
+                0,
+                solvedPartner?.pos[2] ?? pMark!.pos[1]
+              );
+              partnerYawRad = THREE.MathUtils.degToRad(solvedPartner?.yawDeg ?? pMark!.yaw);
               partnerRig.root.rotation.set(0, partnerYawRad, 0);
               partnerRig.setDirectionalShadow(lightState.keyDir);
+              partnerRig.setHoldingProp(null, createStorytellingProp);
               const pPose = evaluateActionPose('idle', 14, {
                 fps: p.plan.fps,
                 mood: 'neutral',
@@ -710,9 +1041,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           } else if (sp.viewMode === 'FreeLook') {
             builtV3.setCutawayWalls([]);
             builtV3.updateDollhouseFade([0, 1.5, 2], false);
-            const focusMark =
-              builtV3.spec.stageMarks.find((m) => m.id === sp.activeMarkId) ?? primaryMark;
-            const pivot: Vec3 = [focusMark.pos[0], 1.32, focusMark.pos[1]];
+            const pivot: Vec3 = solved.focusPoint;
             const baseKf = solved.keyframes[0]!;
             const dx0 = baseKf.pos[0] - pivot[0];
             const dz0 = baseKf.pos[2] - pivot[2];
@@ -727,7 +1056,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             const radius = baseDist * orbitRef.current.zoom;
             const rawPos: Vec3 = [
               pivot[0] + Math.sin(azRad) * Math.cos(pitchRad) * radius,
-              pivot[1] + Math.sin(pitchRad) * radius + 0.16,
+              pivot[1] + Math.sin(pitchRad) * radius + 0.14,
               pivot[2] + Math.cos(azRad) * Math.cos(pitchRad) * radius,
             ];
             const safePos = clampToCamVolume(builtV3.spec, rawPos);
@@ -739,7 +1068,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           } else {
             // Dollhouse 360° exterior inspection with facing-wall fade + live world backdrop
             builtV3.setCutawayWalls([]);
-            const baseOrbitR = Math.max(builtV3.spec.dimsReal.w, builtV3.spec.dimsReal.d) * 0.88 + 2.6;
+            const baseOrbitR = Math.max(builtV3.spec.dimsReal.w, builtV3.spec.dimsReal.d) * 0.85 + 3.2;
             const radius = baseOrbitR * orbitRef.current.zoom;
             const azRad = Math.PI * 0.25 + orbitRef.current.azimuth;
             const pitchRad = THREE.MathUtils.clamp(
@@ -760,8 +1089,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             camera.updateProjectionMatrix();
           }
 
-          scaleRefHost.updateFaceExpression('neutral', false, 0, {
-            frame,
+          scaleRefHost.updateFaceExpression('neutral', isActorBlinking('host_meocam', v3AnimFrame), 0, {
+            frame: v3AnimFrame,
+            gazeYawDeg: v3InteractionState?.gazeYawDeg,
+            gazePitchDeg: v3InteractionState?.gazePitchDeg,
+            mouthOverride: v3InteractionState?.mouthOverride ?? null,
             headYawRelativeToCameraDeg: computeYawRelativeToCameraDeg(
               scaleRefHost.root.position,
               hostYawRad,
@@ -776,8 +1108,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             squashScale: squash,
           });
           if (partnerRig) {
-            partnerRig.updateFaceExpression('neutral', false, 0, {
-              frame,
+            const pState = v3InteractionState?.partnerState ?? null;
+            partnerRig.updateFaceExpression('neutral', isActorBlinking('lao_hac', v3AnimFrame), 0, {
+              frame: v3AnimFrame,
+              gazeYawDeg: pState?.gazeYawDeg,
+              gazePitchDeg: pState?.gazePitchDeg,
               headYawRelativeToCameraDeg: computeYawRelativeToCameraDeg(
                 partnerRig.root.position,
                 partnerYawRad,
@@ -866,6 +1201,17 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         primaryActor.root.visible = true;
         primaryActor.setDirectionalShadow(built.spec.lighting.key_dir);
 
+        // Resolve partner mark early so `look_at(partnerId)`, `point_at(partnerId)`, and `hand_over` target the real partner!
+        const hasPartner = Boolean(shot.partner && shot.partner !== shot.speaker);
+        const stagePartnerMark = built.stageMarksWorld.partner ?? ([1.35, 0, 0.1] as const);
+        const enrichedStageMarks: Record<string, readonly [number, number, number]> = hasPartner && shot.partner
+          ? {
+              ...built.stageMarksWorld,
+              partner: [stagePartnerMark[0], 1.35, stagePartnerMark[2]],
+              [shot.partner]: [stagePartnerMark[0], 1.35, stagePartnerMark[2]],
+            }
+          : built.stageMarksWorld;
+
         // Evaluate v2 pure interaction sequence (`act=`) if present
         const hasActSteps = (shot.act?.length ?? 0) > 0;
         const interactionState = hasActSteps
@@ -874,9 +1220,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               shotStartFrame: shot.time.start_frame,
               shotEndFrame: shot.time.end_frame,
               steps: shot.act!,
-              stageMarks: built.stageMarksWorld,
+              stageMarks: enrichedStageMarks,
               propScenePositions: built.propWorldPositions,
               obstacles: built.navObstacles,
+              partnerPos: hasPartner ? stagePartnerMark : undefined,
             })
           : null;
 
@@ -889,8 +1236,15 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           primaryActor.root.rotation.set(0, shot.partner ? 0.32 : 0, 0);
         }
 
-        const effectiveProp = interactionState?.holdingPropId ?? shot.holding_prop;
+        const effectiveProp = interactionState ? interactionState.holdingPropId : shot.holding_prop;
         primaryActor.setHoldingProp(effectiveProp, createStorytellingProp);
+
+        // Synchronize scene props & hinged doors atomically (zero duplicate cup when picked up!)
+        built.syncInteractiveState({
+          hiddenPropId: interactionState?.scenePropHiddenId ?? null,
+          placedPropOverride: interactionState?.placedPropOverride ?? null,
+          doorOpenAngleRad: interactionState?.doorOpenAngleRad ?? 0,
+        });
 
         // Lip-sync active status from timings.json
         const activeTimeSec = frame / p.plan.fps;
@@ -904,7 +1258,15 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           return activeTimeSec >= s && activeTimeSec <= e;
         });
 
-        const actionToRun = customShot ? shot.action : (p.overrideAction ?? shot.action);
+        const rawAction = customShot ? shot.action : (p.overrideAction ?? shot.action);
+        // Prevent walking in place once `walk_to` completes and stationary verbs (look_at/pick_up/drink) take over!
+        const actionToRun: ActionType =
+          interactionState &&
+          rawAction === 'walk' &&
+          interactionState.walkWeight < 0.05 &&
+          interactionState.activeVerb !== 'walk_to'
+            ? 'idle'
+            : rawAction;
         const cameraToRun = customShot ? shot.camera_intent : (p.overrideCamera ?? shot.camera_intent);
 
         const pose = evaluateActionPose(actionToRun, actorFrame, {
@@ -920,6 +1282,20 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           fps: p.plan.fps,
           mood: shot.mood,
           rightArmOverride: interactionState?.rightArmIK ?? undefined,
+          leftArmOverride: interactionState?.leftArmIK ?? undefined,
+          interactionLayer: interactionState
+            ? {
+                torsoLeanX: interactionState.torsoLeanX,
+                torsoYawY: interactionState.torsoYawY,
+                headNodX: interactionState.headNodX,
+                headTurnY: interactionState.headTurnY,
+                headTiltZ: interactionState.headTiltZ,
+                sitBlend: interactionState.sitBlend,
+                walkWeight: interactionState.walkWeight,
+                walkPhaseRad: interactionState.walkPhaseRad,
+                cupLiquidLevel01: interactionState.cupLiquidLevel01,
+              }
+            : undefined,
         });
 
         // Camera Rig evaluation (smooth, NEVER stepped on twos!)
@@ -933,6 +1309,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           orbitOffsetAzimuth: customShot ? 0 : orbitRef.current.azimuth,
           orbitOffsetElevation: customShot ? 0 : orbitRef.current.elevation,
           orbitZoomScale: customShot ? 1 : orbitRef.current.zoom,
+          subjectAnchorWorld: [
+            primaryActor.root.position.x,
+            primaryActor.root.position.y,
+            primaryActor.root.position.z,
+          ],
         });
 
         const primaryYawRelCam = computeYawRelativeToCameraDeg(
@@ -940,13 +1321,19 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           primaryActor.root.rotation.y,
           camera.position
         );
+        const mouthOpen =
+          interactionState?.mouthOverride === 'sip'
+            ? 0
+            : computeMouthOpen(actorFrame, p.plan.fps, isTalking);
         primaryActor.updateFaceExpression(
           shot.mood,
           isActorBlinking(primaryActor.characterId, actorFrame),
-          computeMouthOpen(actorFrame, p.plan.fps, isTalking),
+          mouthOpen,
           {
             frame: actorFrame,
             gazeYawDeg: interactionState?.gazeYawDeg,
+            gazePitchDeg: interactionState?.gazePitchDeg,
+            mouthOverride: interactionState?.mouthOverride ?? null,
             headYawRelativeToCameraDeg: primaryYawRelCam,
           }
         );
@@ -958,11 +1345,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           squashScale: primarySquash,
         });
 
-        // Optional Dialogue Partner Actor (2-character blocking at ~1.1 CH)
-        if (shot.partner && shot.partner !== shot.speaker) {
+        // Optional Dialogue Partner Actor (2-character blocking + reciprocal hand_over & active listening)
+        if (hasPartner && shot.partner) {
           const partnerActor = getOrBuildActor(shot.partner, tier);
           if (partnerActor !== primaryActor) {
-            const partnerMark = built.stageMarksWorld.partner ?? [1.35, 0, 0.1];
+            const partnerMark = stagePartnerMark;
             partnerActor.root.visible = true;
             partnerActor.root.position.set(partnerMark[0], 0, partnerMark[2]);
             const faceToPrimary = Math.atan2(
@@ -971,19 +1358,33 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             );
             partnerActor.root.rotation.set(0, faceToPrimary, 0);
             partnerActor.setDirectionalShadow(built.spec.lighting.key_dir);
-            partnerActor.setHoldingProp(null, createStorytellingProp);
+
+            const pState = interactionState?.partnerState ?? null;
+            partnerActor.setHoldingProp(pState?.holdingPropId ?? null, createStorytellingProp);
 
             const pPose = evaluateActionPose('idle', actorFrame + 18, {
               fps: p.plan.fps,
               mood: shot.mood,
               characterId: partnerActor.characterId,
               isTalking: false,
-              hasProp: false,
+              hasProp: Boolean(pState?.holdingPropId),
             });
+            const listeningNod = !pState && isTalking ? Math.sin(actorFrame * 0.14) * 0.045 : 0;
             const pSquash = partnerActor.applyPose(pPose, {
               frame: actorFrame + 18,
               fps: p.plan.fps,
               mood: shot.mood,
+              rightArmOverride: pState?.rightArmIK ?? undefined,
+              interactionLayer: pState
+                ? {
+                    torsoLeanX: pState.torsoLeanX,
+                    torsoYawY: pState.torsoYawY,
+                    headNodX: pState.headNodX,
+                    headTurnY: pState.headTurnY,
+                  }
+                : listeningNod !== 0
+                  ? { headNodX: listeningNod }
+                  : undefined,
             });
             partnerActor.updateFaceExpression(
               shot.mood,
@@ -991,6 +1392,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               0,
               {
                 frame: actorFrame,
+                gazeYawDeg: pState?.gazeYawDeg ?? 0,
+                gazePitchDeg: pState?.gazePitchDeg ?? (isTalking ? 2 : 0),
                 headYawRelativeToCameraDeg: computeYawRelativeToCameraDeg(
                   partnerActor.root.position,
                   faceToPrimary,
@@ -1154,9 +1557,24 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           p.inspectorMode === 'character' &&
           p.characterPreview.actionMode !== 'idle'
         ) {
-          workshopAnimFrame = (workshopAnimFrame + 1) % 240;
+          workshopAnimFrame = (workshopAnimFrame + 1) % 300;
           renderDeterministicFrame(p.currentFrame);
-          frameId = window.setTimeout(playbackTick, 45);
+          if (isSoftwareGl) {
+            afterDraw(playbackTick);
+          } else {
+            frameId = window.setTimeout(playbackTick, 33);
+          }
+        } else if (
+          p.inspectorMode === 'scene' &&
+          p.scenePreview.actorInteraction !== 'idle'
+        ) {
+          sceneV3AnimFrame = (sceneV3AnimFrame + 1) % 180;
+          renderDeterministicFrame(p.currentFrame);
+          if (isSoftwareGl) {
+            afterDraw(playbackTick);
+          } else {
+            frameId = window.setTimeout(playbackTick, 33);
+          }
         } else {
           lastPlayTimestamp = performance.now();
           frameId = window.setTimeout(playbackTick, 120);
@@ -1232,6 +1650,14 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           customWorkshopBuilt.dispose();
           customWorkshopBuilt = null;
         }
+        sceneV3DemoRoot.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry?.dispose();
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            mats.forEach((m) => m?.dispose());
+          }
+        });
+        sceneV3Root.remove(sceneV3DemoRoot);
         sceneV3Cache.forEach((v3) => v3.dispose());
         sceneV3Cache.clear();
         envTex.dispose();

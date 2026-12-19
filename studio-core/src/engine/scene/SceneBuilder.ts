@@ -36,6 +36,11 @@ export interface BuiltSceneV2 {
   practicalLightPos: [number, number, number] | null;
   setQualityTier: (tier: QualityTier) => void;
   updateAtmosphere: (frame: number) => void;
+  syncInteractiveState: (opts: {
+    hiddenPropId?: string | null;
+    placedPropOverride?: { propId: string; position: THREE.Vector3 } | null;
+    doorOpenAngleRad?: number;
+  }) => void;
 }
 
 interface DustMoteData {
@@ -126,6 +131,12 @@ function createDoorAssembly(
   addWallTrimBox(door, frameT, h, frameD, [-w / 2 - frameT * 0.4, h / 2, 0.02], woodColor, tier, bundles, 'door_jamb_l');
   addWallTrimBox(door, frameT, h, frameD, [w / 2 + frameT * 0.4, h / 2, 0.02], woodColor, tier, bundles, 'door_jamb_r');
 
+  // Hinged door pivot at left jamb edge so door leaf & knob swing physically during open_door!
+  const hingePivot = new THREE.Group();
+  hingePivot.name = 'door_hinge_pivot';
+  hingePivot.position.set(-w * 0.5 + 0.02, 0, 0.02);
+  door.add(hingePivot);
+
   // Door leaf (mid layer, subtle hero feel)
   const leaf = createStyleToonMesh(new THREE.BoxGeometry(w - 0.04, h - 0.04, 0.09), {
     color: woodColor,
@@ -134,11 +145,11 @@ function createDoorAssembly(
     qualityTier: tier,
     name: 'door_leaf',
   });
-  leaf.group.position.set(0, h / 2, 0.02);
-  door.add(leaf.group);
+  leaf.group.position.set(w * 0.5 - 0.02, h / 2, 0);
+  hingePivot.add(leaf.group);
   bundles.push(leaf);
 
-  // Brass doorknob
+  // Brass doorknob mounted on swinging door leaf
   const knob = createStyleToonMesh(new THREE.SphereGeometry(0.055, 10, 8), {
     color: accentColor,
     layer: 'mid',
@@ -146,8 +157,8 @@ function createDoorAssembly(
     qualityTier: tier,
     name: 'door_knob',
   });
-  knob.group.position.set(w * 0.36, metersToWorld(1.0), 0.11);
-  door.add(knob.group);
+  knob.group.position.set(w * 0.86 - 0.02, metersToWorld(1.0), 0.09);
+  hingePivot.add(knob.group);
   bundles.push(knob);
 
   return door;
@@ -338,7 +349,7 @@ function buildInteriorShell(
       assembly.position.set(-W / 2 + 0.04, yPos, posOffset);
       assembly.rotation.y = Math.PI / 2;
       if (op.kind === 'door') {
-        propWorldPositions.wooden_door = [-W / 2 + 0.16, 0, posOffset];
+        propWorldPositions.wooden_door = [-W / 2 + 0.16, 1.05, posOffset];
       }
       if (op.kind === 'window' && spec.lighting.window_light_pool) {
         const poolMat = new THREE.MeshBasicMaterial({
@@ -358,7 +369,7 @@ function buildInteriorShell(
       assembly.position.set(W / 2 - 0.04, yPos, posOffset);
       assembly.rotation.y = -Math.PI / 2;
       if (op.kind === 'door') {
-        propWorldPositions.wooden_door = [W / 2 - 0.16, 0, posOffset];
+        propWorldPositions.wooden_door = [W / 2 - 0.16, 1.05, posOffset];
       }
       if (op.kind === 'window' && spec.lighting.window_light_pool) {
         const poolMat = new THREE.MeshBasicMaterial({
@@ -377,7 +388,7 @@ function buildInteriorShell(
     } else {
       assembly.position.set(posOffset, yPos, -D / 2 + 0.04);
       if (op.kind === 'door') {
-        propWorldPositions.wooden_door = [posOffset, 0, -D / 2 + 0.18];
+        propWorldPositions.wooden_door = [posOffset, 1.05, -D / 2 + 0.18];
       }
     }
 
@@ -926,8 +937,9 @@ function createPropMesh(
         layer: 'mid',
         isHeroProp: true,
         qualityTier: tier,
-        name: 'tea_cup_prop',
+        name: 'tea_cup_mesh',
       });
+      cup.group.name = 'tea_cup_prop';
       cup.group.position.set(0.12, 0.04, 0.06);
       g.add(cup.group);
       bundles.push(cup);
@@ -1106,6 +1118,8 @@ export function buildSceneFromSpec(
   let practicalLightPos: [number, number, number] | null = null;
   let deskSurfaceY = metersToWorld(SCALE.realMeters.deskHeight);
 
+  const interactiveProps = new Map<string, { obj: THREE.Object3D; defaultPos: THREE.Vector3 }>();
+
   // 1) Must-have focal items placed deterministically at narrative anchors
   spec.dressing.must_have.forEach((itemId, idx) => {
     if (itemId === 'wooden_door') {
@@ -1163,6 +1177,9 @@ export function buildSceneFromSpec(
     prop.position.set(px, py, pz);
     dressGroup.add(prop);
     propWorldPositions[itemId] = [px, py, pz];
+    if (itemId === 'oil_lamp' || itemId === 'bamboo_pipe') {
+      interactiveProps.set(itemId, { obj: prop, defaultPos: prop.position.clone() });
+    }
     dressingCount++;
   });
 
@@ -1172,9 +1189,14 @@ export function buildSceneFromSpec(
     if (itemId === 'tea_set') {
       prop.position.set(focalWorld[0] - 0.35, deskSurfaceY, focalWorld[2] + 0.12);
       propWorldPositions.tea_cup = [focalWorld[0] - 0.23, deskSurfaceY + 0.04, focalWorld[2] + 0.18];
+      const cupObj = prop.getObjectByName('tea_cup_prop');
+      if (cupObj) {
+        interactiveProps.set('tea_cup', { obj: cupObj, defaultPos: cupObj.position.clone() });
+      }
     } else if (itemId === 'paper_stack') {
       prop.position.set(focalWorld[0] + 0.06, deskSurfaceY, focalWorld[2] + 0.14);
       propWorldPositions.letter = [focalWorld[0] + 0.06, deskSurfaceY + 0.04, focalWorld[2] + 0.14];
+      interactiveProps.set('letter', { obj: prop, defaultPos: prop.position.clone() });
     } else if (itemId === 'wall_picture') {
       prop.position.set(W * 0.22, 1.95, -D / 2 + 0.06);
     } else {
@@ -1329,6 +1351,32 @@ export function buildSceneFromSpec(
 
   const uvViolations = uvAuditEntries.filter((e) => !e.pass).length;
 
+  const doorHingePivot = group.getObjectByName('door_hinge_pivot') ?? null;
+
+  const placedPropTmp = new THREE.Vector3();
+
+  const syncInteractiveState: BuiltSceneV2['syncInteractiveState'] = (opts) => {
+    // 1. Hide scene prop while held in character hand (zero duplicate ghost props!)
+    interactiveProps.forEach((entry, id) => {
+      entry.obj.visible = opts.hiddenPropId !== id;
+      entry.obj.position.copy(entry.defaultPos);
+      if (opts.placedPropOverride && opts.placedPropOverride.propId === id) {
+        if (entry.obj.parent) {
+          entry.obj.parent.updateMatrixWorld(true);
+          placedPropTmp.copy(opts.placedPropOverride.position);
+          entry.obj.parent.worldToLocal(placedPropTmp);
+          entry.obj.position.copy(placedPropTmp);
+        } else {
+          entry.obj.position.copy(opts.placedPropOverride.position);
+        }
+      }
+    });
+    // 2. Swing architectural door leaf smoothly around its jamb hinge
+    if (doorHingePivot) {
+      doorHingePivot.rotation.y = opts.doorOpenAngleRad ?? 0;
+    }
+  };
+
   return {
     spec,
     timeOfDay,
@@ -1351,5 +1399,6 @@ export function buildSceneFromSpec(
     practicalLightPos,
     setQualityTier,
     updateAtmosphere,
+    syncInteractiveState,
   };
 }

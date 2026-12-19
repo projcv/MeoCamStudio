@@ -766,13 +766,16 @@ export function CharacterCreatorDrawer({
                     ['idle', 'Đứng thở'],
                     ['talk', 'Đang nói'],
                     ['walk', 'Đi bộ'],
+                    ['drink_cup', 'Cầm cốc uống'],
+                    ['sit_drink', 'Ngồi uống trà'],
+                    ['wave', 'Vẫy tay'],
                   ] as const
                 ).map(([m, label]) => (
                   <button
                     key={m}
                     type="button"
                     onClick={() => onChangePreview({ ...preview, actionMode: m })}
-                    className={`py-1.5 text-xs rounded border ${
+                    className={`py-1.5 px-1 text-[11px] rounded border ${
                       preview.actionMode === m
                         ? 'bg-[#f97316]/20 border-[#f97316] text-[#ffd84a] font-semibold'
                         : 'bg-[#201c18] border-white/10 text-[#c9c0b5]'

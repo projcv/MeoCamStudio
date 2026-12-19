@@ -244,20 +244,24 @@ export function renderColorBuffer(
     normalizeHeightTo?: number;
     bgRgb?: readonly [number, number, number];
     excludeOutlines?: boolean;
+    silhouetteOnly?: boolean;
   }
 ): ColorBuffer {
   root.updateMatrixWorld(true);
   const { width, height } = preset;
-  const rgb = new Uint8Array(width * height * 3);
+  const silhouetteOnly = options?.silhouetteOnly === true;
+  const rgb = silhouetteOnly ? new Uint8Array(0) : new Uint8Array(width * height * 3);
   const mask = new Uint8Array(width * height);
   const zbuf = new Float32Array(width * height);
   zbuf.fill(Infinity);
 
-  const bg = options?.bgRgb ?? [26, 22, 20];
-  for (let i = 0; i < width * height; i++) {
-    rgb[i * 3] = bg[0];
-    rgb[i * 3 + 1] = bg[1];
-    rgb[i * 3 + 2] = bg[2];
+  if (!silhouetteOnly) {
+    const bg = options?.bgRgb ?? [26, 22, 20];
+    for (let i = 0; i < width * height; i++) {
+      rgb[i * 3] = bg[0];
+      rgb[i * 3 + 1] = bg[1];
+      rgb[i * 3 + 2] = bg[2];
+    }
   }
 
   // Optional height normalization (used for C6 silhouette IoU at same normalized height)
@@ -329,6 +333,69 @@ export function renderColorBuffer(
     const [mr, mg, mb] = getMaterialRgb(mat);
     const tex = (mat as THREE.MeshToonMaterial).map;
 
+    if (silhouetteOnly) {
+      const me = mvp.elements;
+      const m0 = me[0]!, m1 = me[1]!, m3 = me[3]!;
+      const m4 = me[4]!, m5 = me[5]!, m7 = me[7]!;
+      const m8 = me[8]!, m9 = me[9]!, m11 = me[11]!;
+      const m12 = me[12]!, m13 = me[13]!, m15 = me[15]!;
+      const pArr = pos.array as ArrayLike<number>;
+      const iArr = index ? (index.array as ArrayLike<number>) : null;
+      const sideMode = mat.side;
+
+      for (let t = 0; t < triCount; t++) {
+        const t3 = t * 3;
+        const i0 = (iArr ? iArr[t3]! : t3) * 3;
+        const i1 = (iArr ? iArr[t3 + 1]! : t3 + 1) * 3;
+        const i2 = (iArr ? iArr[t3 + 2]! : t3 + 2) * 3;
+
+        const x0 = pArr[i0]!, y0 = pArr[i0 + 1]!, z0 = pArr[i0 + 2]!;
+        const w0c = m3 * x0 + m7 * y0 + m11 * z0 + m15;
+        if (w0c <= 0.05) continue;
+
+        const x1 = pArr[i1]!, y1 = pArr[i1 + 1]!, z1 = pArr[i1 + 2]!;
+        const w1c = m3 * x1 + m7 * y1 + m11 * z1 + m15;
+        if (w1c <= 0.05) continue;
+
+        const x2 = pArr[i2]!, y2 = pArr[i2 + 1]!, z2 = pArr[i2 + 2]!;
+        const w2c = m3 * x2 + m7 * y2 + m11 * z2 + m15;
+        if (w2c <= 0.05) continue;
+
+        const ax = ((m0 * x0 + m4 * y0 + m8 * z0 + m12) / w0c) * halfW + halfW;
+        const ay = (-(m1 * x0 + m5 * y0 + m9 * z0 + m13) / w0c) * halfH + halfH;
+        const bx = ((m0 * x1 + m4 * y1 + m8 * z1 + m12) / w1c) * halfW + halfW;
+        const by = (-(m1 * x1 + m5 * y1 + m9 * z1 + m13) / w1c) * halfH + halfH;
+        const cx = ((m0 * x2 + m4 * y2 + m8 * z2 + m12) / w2c) * halfW + halfW;
+        const cy = (-(m1 * x2 + m5 * y2 + m9 * z2 + m13) / w2c) * halfH + halfH;
+
+        const area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        if (area > -1e-4 && area < 1e-4) continue;
+        if (sideMode === THREE.FrontSide && area > 0) continue;
+        if (sideMode === THREE.BackSide && area < 0) continue;
+
+        const minX = Math.max(0, Math.floor(Math.min(ax, bx, cx)));
+        const maxX = Math.min(width - 1, Math.ceil(Math.max(ax, bx, cx)));
+        const minY = Math.max(0, Math.floor(Math.min(ay, by, cy)));
+        const maxY = Math.min(height - 1, Math.ceil(Math.max(ay, by, cy)));
+        if (minX > maxX || minY > maxY) continue;
+
+        const invArea = 1 / area;
+        for (let py = minY; py <= maxY; py++) {
+          const y = py + 0.5;
+          const rowOff = py * width;
+          for (let px = minX; px <= maxX; px++) {
+            const x = px + 0.5;
+            const w0 = ((bx - x) * (cy - y) - (by - y) * (cx - x)) * invArea;
+            if (w0 < -1e-4) continue;
+            const w1 = ((cx - x) * (ay - y) - (cy - y) * (ax - x)) * invArea;
+            if (w1 < -1e-4 || 1 - w0 - w1 < -1e-4) continue;
+            mask[rowOff + px] = 1;
+          }
+        }
+      }
+      return;
+    }
+
     for (let t = 0; t < triCount; t++) {
       const i0 = index ? index.getX(t * 3) : t * 3;
       const i1 = index ? index.getX(t * 3 + 1) : t * 3 + 1;
@@ -368,6 +435,8 @@ export function renderColorBuffer(
       const maxY = Math.min(height - 1, Math.ceil(Math.max(ay, by, cy)));
       if (minX > maxX || minY > maxY) continue;
 
+      const invArea = 1 / area;
+
       // 3-band toon shading factor
       ab.subVectors(bW, aW);
       ac.subVectors(cW, aW);
@@ -375,7 +444,6 @@ export function renderColorBuffer(
       const ndotl = isBackSide ? 0.25 : Math.max(0, faceNormal.dot(lightDir));
       const band = isBackSide ? 1.0 : ndotl > 0.68 ? 1.04 : ndotl > 0.32 ? 0.84 : 0.64;
 
-      const invArea = 1 / area;
       const u0 = uvAttr ? uvAttr.getX(i0) : 0;
       const v0 = uvAttr ? uvAttr.getY(i0) : 0;
       const u1 = uvAttr ? uvAttr.getX(i1) : 0;
@@ -428,6 +496,7 @@ export function renderSilhouette(
   const buf = renderColorBuffer(root, preset, {
     normalizeHeightTo: options?.normalizeHeightTo,
     excludeOutlines: false,
+    silhouetteOnly: true,
   });
   let foregroundCount = 0;
   for (let i = 0; i < buf.mask.length; i++) {

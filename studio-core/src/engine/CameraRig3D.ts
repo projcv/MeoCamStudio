@@ -37,11 +37,13 @@ export interface CameraEvalParams {
   orbitOffsetAzimuth?: number;
   orbitOffsetElevation?: number;
   orbitZoomScale?: number;
+  /** Optional live speaker world position [x, y, z] so stage shots accurately track moving subjects */
+  subjectAnchorWorld?: readonly [number, number, number];
 }
 
 /**
  * Deterministic CameraRig3D evaluation.
- * Supports 16:9 and dedicated 9:16 framing, plus Pull-Back, Orbit, and gentle motion per shot.
+ * Supports 16:9 and dedicated 9:16 framing, plus Pull-Back, Orbit, live subject tracking, and gentle motion per shot.
  */
 export function applyCameraRigFrame(
   camera: THREE.PerspectiveCamera,
@@ -57,17 +59,40 @@ export function applyCameraRigFrame(
   _pos.set(preset.position[0], preset.position[1], preset.position[2]);
   _target.set(preset.target[0], preset.target[1], preset.target[2]);
 
+  // Calibrate Stage Mode vertical aim to native Actor3DRig eye/head height (2.41 units) & track live XZ movement
+  if (params.subjectAnchorWorld) {
+    const [sx, sy, sz] = params.subjectAnchorWorld;
+    const trackXZ = params.intent === 'establishing_wide' ? 0.45 : 0.92;
+    _target.x += sx * trackXZ;
+    _target.z += sz * trackXZ;
+    _pos.x += sx * trackXZ;
+    _pos.z += sz * trackXZ;
+    // Lift close/medium aim points cleanly onto Actor3DRig's true head/eye plane
+    if (params.intent === 'reaction') {
+      _target.y = Math.max(_target.y, sy + 2.34);
+      _pos.y = Math.max(_pos.y, sy + 2.38);
+    } else if (params.intent === 'ots') {
+      _target.y = Math.max(_target.y, sy + 2.22);
+      _pos.y = Math.max(_pos.y, sy + 2.32);
+    } else if (params.intent === 'readable_action' || params.intent === 'low_angle') {
+      _target.y = Math.max(_target.y, sy + 1.62);
+    }
+  }
+
   if (params.intent === 'reveal_pullback') {
     const pullFraction = Math.min(1, params.shotLocalFrame / TOKENS.camera.pullBackFrames);
     const k = applyEasing(pullFraction, 'easeInOutCubic');
-    _pos.z = THREE.MathUtils.lerp(preset.position[2] * 0.56, preset.position[2], k);
-    _pos.y = THREE.MathUtils.lerp(preset.position[1] * 0.88, preset.position[1], k);
+    const dz = _pos.z - _target.z;
+    _pos.z = _target.z + THREE.MathUtils.lerp(dz * 0.58, dz, k);
+    _pos.y = THREE.MathUtils.lerp(_pos.y * 0.90, _pos.y, k);
   } else if (params.intent === 'orbit') {
-    const baseRadius = Math.hypot(preset.position[0], preset.position[2]);
-    const startAngle = Math.atan2(preset.position[0], preset.position[2]);
+    const relX = _pos.x - _target.x;
+    const relZ = _pos.z - _target.z;
+    const baseRadius = Math.hypot(relX, relZ);
+    const startAngle = Math.atan2(relX, relZ);
     const angle = startAngle + (eased - 0.5) * 0.85;
-    _pos.x = Math.sin(angle) * baseRadius;
-    _pos.z = Math.cos(angle) * baseRadius;
+    _pos.x = _target.x + Math.sin(angle) * baseRadius;
+    _pos.z = _target.z + Math.cos(angle) * baseRadius;
   } else if (params.intent === 'establishing_wide') {
     // Subtle dolly-in push
     _pos.z -= eased * 0.55;

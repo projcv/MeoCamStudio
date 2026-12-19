@@ -24,6 +24,25 @@ import type { StudioViewMode } from '../scene/camVolume';
 import { CAMERA_PRESETS, UI_SLOT_PRESETS } from '../camera/presets';
 import type { AspectPreset } from '../camera/solveShot';
 import { StudioOrbitModeBar } from '../studio/StudioOrbit';
+import {
+  INTERACTIVE_PROP_CATALOG,
+  PROP_THEMES,
+  getInteractivePropMeta,
+  getPropsByTheme,
+  type InteractivePropMeta,
+  type PropThemeId,
+} from '../../studio-core/src/packs/storytelling/propCatalog';
+
+export type SceneInteractionDemoId =
+  | 'idle'
+  | 'walk_pickup_drink'
+  | 'drink_cup'
+  | 'read_prop'
+  | 'sit_prop'
+  | 'sit_drink'
+  | 'hold_lamp_point'
+  | 'open_door_lamp'
+  | 'partner_handover';
 
 export interface ScenePreviewState {
   sceneId: string;
@@ -39,6 +58,9 @@ export interface ScenePreviewState {
   lensOverride: LensKind | null;
   azimuthOffsetDeg: number;
   elevationOffsetDeg: number;
+  actorInteraction: SceneInteractionDemoId;
+  selectedPropId: string;
+  selectedSeatId: string;
 }
 
 export interface SceneCameraLiveStatus {
@@ -108,6 +130,30 @@ const LENS_OPTIONS: readonly { id: LensKind; label: string }[] = [
 
 const EXTRA_CINEMATIC_PRESETS = CAMERA_PRESETS.filter((p) => !p.isUiSlot);
 
+const SCENE_INTERACTION_OPTIONS: readonly {
+  id: SceneInteractionDemoId;
+  label: string;
+  hint: string;
+}[] = [
+  { id: 'idle', label: 'Đứng tự nhiên', hint: 'Tư thế nghỉ' },
+  { id: 'walk_pickup_drink', label: 'Bước tới → Nhặt → Dùng → Đặt', hint: 'Bám bàn, không trùng vật thể' },
+  { id: 'drink_cup', label: 'Uống nước / Trà / Cà phê', hint: 'Giữ thẳng → Nghiêng nhấp cạn' },
+  { id: 'read_prop', label: 'Cầm đọc sách / Thư / Máy', hint: 'Lia mắt + Đỡ 2 tay tự nhiên' },
+  { id: 'sit_prop', label: 'Ngồi ghế & Đọc sách', hint: 'Khớp mặt ghế + Đỡ sách' },
+  { id: 'sit_drink', label: 'Ngồi ghế & Uống nước', hint: 'Gập gối bám sàn + Nhấp cốc' },
+  { id: 'hold_lamp_point', label: 'Cầm đạo cụ & Chỉ điểm', hint: 'Tay phải cầm + Tay trái chỉ' },
+  { id: 'open_door_lamp', label: 'Cầm đèn & Mở cửa', hint: 'Tay phải cầm + Tay trái đẩy cửa' },
+  { id: 'partner_handover', label: 'Đọc & Trao tận tay đối tác', hint: 'Chuyển vật thể mượt 2 nhân vật' },
+];
+
+const KIND_BADGE_VI: Readonly<Record<InteractivePropMeta['kind'], string>> = {
+  drinkware: 'Uống',
+  readable: 'Đọc',
+  handheld: 'Cầm tay',
+  seat: 'Ghế ngồi',
+  door: 'Cửa mở',
+};
+
 export function SceneStudioDrawer({
   preview,
   liveStatus,
@@ -117,11 +163,71 @@ export function SceneStudioDrawer({
   onClose,
 }: SceneStudioDrawerProps) {
   const [activeCategory, setActiveCategory] = useState<'all' | SceneCategoryId>('all');
+  const [activePropTheme, setActivePropTheme] = useState<'all' | PropThemeId>('all');
   const spec = getSceneSpecV3(preview.sceneId);
   const filteredScenes =
     activeCategory === 'all'
       ? ALL_SCENE_SPECS_V3
       : ALL_SCENE_SPECS_V3.filter((s) => s.category === activeCategory);
+  const filteredProps = getPropsByTheme(activePropTheme);
+  const activePropMeta = getInteractivePropMeta(preview.selectedPropId);
+  const activeSeatMeta = getInteractivePropMeta(preview.selectedSeatId);
+
+  const handleSelectInteractiveProp = (prop: InteractivePropMeta) => {
+    if (prop.kind === 'seat') {
+      const nextMode: SceneInteractionDemoId =
+        preview.actorInteraction === 'sit_drink' ? 'sit_drink' : 'sit_prop';
+      onChangePreview({
+        ...preview,
+        selectedSeatId: prop.id,
+        actorInteraction: nextMode,
+      });
+      return;
+    }
+    if (prop.kind === 'door') {
+      onChangePreview({
+        ...preview,
+        actorInteraction: 'open_door_lamp',
+      });
+      return;
+    }
+    if (prop.kind === 'drinkware') {
+      const keepDrinkMode =
+        preview.actorInteraction === 'drink_cup' ||
+        preview.actorInteraction === 'sit_drink' ||
+        preview.actorInteraction === 'walk_pickup_drink';
+      onChangePreview({
+        ...preview,
+        selectedPropId: prop.id,
+        actorInteraction: keepDrinkMode ? preview.actorInteraction : 'walk_pickup_drink',
+      });
+      return;
+    }
+    if (prop.kind === 'readable') {
+      const keepReadMode =
+        preview.actorInteraction === 'read_prop' ||
+        preview.actorInteraction === 'sit_prop' ||
+        preview.actorInteraction === 'partner_handover' ||
+        preview.actorInteraction === 'walk_pickup_drink';
+      onChangePreview({
+        ...preview,
+        selectedPropId: prop.id,
+        actorInteraction: keepReadMode ? preview.actorInteraction : 'read_prop',
+      });
+      return;
+    }
+    // handheld
+    const keepHoldMode =
+      preview.actorInteraction === 'hold_lamp_point' ||
+      preview.actorInteraction === 'open_door_lamp' ||
+      preview.actorInteraction === 'partner_handover' ||
+      preview.actorInteraction === 'walk_pickup_drink';
+    onChangePreview({
+      ...preview,
+      selectedPropId: prop.id,
+      actorInteraction: keepHoldMode ? preview.actorInteraction : 'hold_lamp_point',
+    });
+  };
 
   const handleSelectScene = (nextSceneId: string) => {
     const nextSpec = getSceneSpecV3(nextSceneId);
@@ -348,6 +454,124 @@ export function SceneStudioDrawer({
               </option>
             ))}
           </select>
+        </section>
+
+        {/* Live Character & Prop Interaction Test (IK 3D) */}
+        <section className="space-y-2 pt-3 border-t border-white/8">
+          <div className="flex items-center justify-between">
+            <span className="font-medium text-[#d6cec2]">
+              Tương tác nhân vật & phụ kiện (IK 3D)
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {SCENE_INTERACTION_OPTIONS.map((opt) => {
+              const active = preview.actorInteraction === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangePreview({ ...preview, actorInteraction: opt.id })}
+                  className={`px-2.5 py-1.5 text-left rounded border transition-colors ${
+                    opt.id === 'idle' ? 'col-span-2' : ''
+                  } ${
+                    active
+                      ? 'bg-[#f97316]/18 border-[#f97316] text-[#ffd84a]'
+                      : 'bg-[#1e1a17] border-white/8 text-[#b8afa3] hover:text-[#f5f2eb]'
+                  }`}
+                >
+                  <div className="font-medium text-[11px] truncate">{opt.label}</div>
+                  <div className="text-[10px] text-[#9c9286] truncate">{opt.hint}</div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Multi-theme Interactive Prop & Furniture Catalog (25 items across 6 themes) */}
+          <div className="pt-2.5 space-y-2 border-t border-white/6">
+            <div className="flex items-center justify-between">
+              <span className="font-medium text-[#d6cec2]">
+                Danh sách đạo cụ tương tác ({INTERACTIVE_PROP_CATALOG.length} món · {PROP_THEMES.length} chủ đề)
+              </span>
+            </div>
+
+            <div className="flex flex-wrap gap-1">
+              <button
+                type="button"
+                onClick={() => setActivePropTheme('all')}
+                className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors ${
+                  activePropTheme === 'all'
+                    ? 'bg-[#f97316] text-[#141210] border-[#f97316]'
+                    : 'bg-[#1e1a17] text-[#b8afa3] border-white/8 hover:text-[#f5f2eb]'
+                }`}
+              >
+                Tất cả ({INTERACTIVE_PROP_CATALOG.length})
+              </button>
+              {PROP_THEMES.map((th) => {
+                const active = activePropTheme === th.id;
+                return (
+                  <button
+                    key={th.id}
+                    type="button"
+                    onClick={() => setActivePropTheme(th.id)}
+                    className={`px-2 py-1 rounded text-[10px] font-medium border transition-colors ${
+                      active
+                        ? 'bg-[#f97316] text-[#141210] border-[#f97316]'
+                        : 'bg-[#1e1a17] text-[#b8afa3] border-white/8 hover:text-[#f5f2eb]'
+                    }`}
+                  >
+                    {th.labelVi}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 max-h-52 overflow-y-auto pr-0.5">
+              {filteredProps.map((prop) => {
+                const isSelected =
+                  prop.kind === 'seat'
+                    ? preview.selectedSeatId === prop.id &&
+                      (preview.actorInteraction === 'sit_prop' ||
+                        preview.actorInteraction === 'sit_drink')
+                    : prop.kind === 'door'
+                      ? preview.actorInteraction === 'open_door_lamp'
+                      : preview.selectedPropId === prop.id && preview.actorInteraction !== 'idle';
+                return (
+                  <button
+                    key={prop.id}
+                    type="button"
+                    onClick={() => handleSelectInteractiveProp(prop)}
+                    className={`px-2 py-1.5 text-left rounded border transition-colors ${
+                      isSelected
+                        ? 'bg-[#ffd84a]/16 border-[#ffd84a] text-[#f5f2eb]'
+                        : 'bg-[#1a1714] border-white/8 text-[#b8afa3] hover:text-[#f5f2eb] hover:border-white/20'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-medium text-[11px] truncate">{prop.labelVi}</span>
+                      <span className="text-[9px] font-mono text-[#fdba74] shrink-0">
+                        {KIND_BADGE_VI[prop.kind]}
+                      </span>
+                    </div>
+                    <div className="text-[9px] text-[#9c9286] truncate mt-0.5">{prop.hintVi}</div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="px-2 py-1.5 rounded bg-[#141210] border border-white/8 text-[10px] text-[#9c9286] flex items-center justify-between gap-2">
+              <span className="truncate">
+                Đang chọn:{' '}
+                <strong className="text-[#ffd84a]">
+                  {activePropMeta?.labelVi ?? preview.selectedPropId}
+                </strong>
+                {' · '}Ghế:{' '}
+                <strong className="text-[#d6cec2]">
+                  {activeSeatMeta?.labelVi ?? preview.selectedSeatId}
+                </strong>
+              </span>
+              <span className="font-mono text-[#787066] shrink-0">{preview.selectedPropId}</span>
+            </div>
+          </div>
         </section>
 
         {/* 4 Redefined Studio UI Camera Slots */}

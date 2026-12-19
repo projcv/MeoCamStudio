@@ -44,12 +44,15 @@ export function metersToHeadUnits(
   return (meters / headMeters) * CHARACTER_TOKENS.H;
 }
 
+/** Actual native Actor3DRig crown height: leg(0.68)+foot(0.09)+torso(1.22)+headCenterOff(0.4725)+headR(0.525) = 2.9875 */
+export const ACTOR_RIG_NATIVE_CROWN_UNITS = 2.9875;
+
 /**
- * Scale factor to place a native Actor3DRig (built in legacy world units = SCALE.chInWorldUnits)
- * accurately at CH = 1.70 meters in Scene V3 real-meter space.
+ * Scale factor to place a native Actor3DRig accurately at CH = 1.70 meters
+ * in Scene V3 real-meter space so rendered crown/eyes align with Camera V3 anchors.
  */
 export function actorNativeUnitsToMetersScale(heightScale = 1.0): number {
-  return (CH_METERS * heightScale) / SCALE.chInWorldUnits;
+  return (CH_METERS * heightScale) / ACTOR_RIG_NATIVE_CROWN_UNITS;
 }
 
 export function normalizeDeg180(deg: number): number {

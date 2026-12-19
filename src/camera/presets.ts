@@ -2,11 +2,14 @@
  * K8 — CAMERA PRESET LIBRARY & 4 REDEFINED STUDIO UI SLOTS (16 PRESETS TOTAL)
  * Every preset is defined purely via ShotSpec (ZERO hardcoded camera positions) and
  * solved independently for BOTH 16:9 and 9:16 (never cropped).
+ * Includes true OTS mutual-facing + shoulder targeting, profile two-shot framing,
+ * scene-aware window/doorway alignment, and focal prop insert framing.
  * Strict lookup throws on unknown preset ID (Rule 5).
  */
 
 import type { ShotScale, LensKind } from '../../studio-core/src/tokens/camera.tokens';
-import type { SceneSpecV3, TimeOfDayV3 } from '../scene/SceneSpec';
+import { normalizeDeg180 } from '../../studio-core/src/world/coords';
+import type { SceneSpecV3, TimeOfDayV3, WallSide } from '../scene/SceneSpec';
 import { getSceneSpecV3 } from '../scene/specs';
 import type { ShotSpec } from './ShotSpec';
 import { solveShot, type AspectPreset, type SolvedShot } from './solveShot';
@@ -28,7 +31,10 @@ export interface CameraPresetDefinition {
   readonly leadRoom: boolean;
   readonly preferredMarkHint: 'center' | 'desk_or_primary' | 'window_or_side' | 'partner' | 'door_or_entry';
   readonly isOts?: boolean;
+  readonly otsFocusRole?: 'primary' | 'partner';
   readonly isPropInsert?: boolean;
+  readonly isTwoShot?: boolean;
+  readonly alignToOpening?: 'window' | 'door';
   readonly moveType?: ShotSpec['move'] extends infer M ? (M extends { type: infer T } ? T : never) : never;
 }
 
@@ -43,7 +49,7 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'WS',
     lens: 'wide',
     fovOverride: 44,
-    azimuthRelDeg: 28,
+    azimuthRelDeg: 24,
     elevationDeg: 5,
     height: 'eye',
     screenX: 0.46,
@@ -59,7 +65,7 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'MS',
     lens: 'normal',
     fovOverride: 35,
-    azimuthRelDeg: 25,
+    azimuthRelDeg: 24,
     elevationDeg: 3,
     height: 'eye',
     screenX: 0.40,
@@ -75,14 +81,15 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'MCU',
     lens: 'normal',
     fovOverride: 32,
-    azimuthRelDeg: 32,
-    elevationDeg: 4,
+    azimuthRelDeg: 24,
+    elevationDeg: 3,
     height: 'eye',
     screenX: 0.38,
     screenYEye: 0.34,
     leadRoom: true,
     preferredMarkHint: 'window_or_side',
     isOts: true,
+    otsFocusRole: 'primary',
   },
   {
     id: 'slot_expression_cu',
@@ -92,7 +99,7 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'CU',
     lens: 'portrait',
     fovOverride: 29,
-    azimuthRelDeg: 20,
+    azimuthRelDeg: 18,
     elevationDeg: 2,
     height: 'eye',
     screenX: 0.42,
@@ -109,7 +116,7 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'MWS',
     lens: 'wide',
     fovOverride: 38,
-    azimuthRelDeg: 24,
+    azimuthRelDeg: 22,
     elevationDeg: -8,
     height: 'low',
     screenX: 0.44,
@@ -124,7 +131,7 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'WS',
     lens: 'wide',
     fovOverride: 44,
-    azimuthRelDeg: -30,
+    azimuthRelDeg: -26,
     elevationDeg: 18,
     height: 'high',
     screenX: 0.50,
@@ -138,14 +145,15 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     isUiSlot: false,
     scale: 'MS',
     lens: 'normal',
-    fovOverride: 35,
-    azimuthRelDeg: 78,
+    fovOverride: 37,
+    azimuthRelDeg: 76,
     elevationDeg: 2,
     height: 'eye',
-    screenX: 0.40,
+    screenX: 0.38,
     screenYEye: 0.33,
     leadRoom: true,
     preferredMarkHint: 'center',
+    isTwoShot: true,
   },
   {
     id: 'ots_A',
@@ -154,14 +162,15 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'MCU',
     lens: 'normal',
     fovOverride: 31,
-    azimuthRelDeg: 30,
-    elevationDeg: 4,
+    azimuthRelDeg: 24,
+    elevationDeg: 3,
     height: 'eye',
     screenX: 0.39,
     screenYEye: 0.34,
     leadRoom: true,
     preferredMarkHint: 'center',
     isOts: true,
+    otsFocusRole: 'primary',
   },
   {
     id: 'ots_B',
@@ -170,14 +179,15 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'MCU',
     lens: 'normal',
     fovOverride: 31,
-    azimuthRelDeg: -30,
-    elevationDeg: 4,
+    azimuthRelDeg: -24,
+    elevationDeg: 3,
     height: 'eye',
     screenX: 0.61,
     screenYEye: 0.34,
     leadRoom: true,
-    preferredMarkHint: 'partner',
+    preferredMarkHint: 'center',
     isOts: true,
+    otsFocusRole: 'partner',
   },
   {
     id: 'insert_prop',
@@ -186,7 +196,7 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'CU',
     lens: 'portrait',
     fovOverride: 28,
-    azimuthRelDeg: 26,
+    azimuthRelDeg: 22,
     elevationDeg: 14,
     height: 'eye',
     screenX: 0.50,
@@ -202,7 +212,7 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'MS',
     lens: 'normal',
     fovOverride: 36,
-    azimuthRelDeg: 6,
+    azimuthRelDeg: 4,
     elevationDeg: 2,
     height: 'eye',
     screenX: 0.50,
@@ -217,13 +227,14 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'MWS',
     lens: 'wide',
     fovOverride: 39,
-    azimuthRelDeg: -22,
+    azimuthRelDeg: -18,
     elevationDeg: 3,
     height: 'eye',
-    screenX: 0.54,
+    screenX: 0.52,
     screenYEye: 0.35,
     leadRoom: true,
     preferredMarkHint: 'door_or_entry',
+    alignToOpening: 'door',
     moveType: 'push_in',
   },
   {
@@ -233,13 +244,14 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'MCU',
     lens: 'normal',
     fovOverride: 32,
-    azimuthRelDeg: -28,
+    azimuthRelDeg: -26,
     elevationDeg: 3,
     height: 'eye',
     screenX: 0.58,
     screenYEye: 0.34,
     leadRoom: true,
     preferredMarkHint: 'window_or_side',
+    alignToOpening: 'window',
   },
   {
     id: 'establishing_exterior',
@@ -248,8 +260,8 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'EWS',
     lens: 'wide',
     fovOverride: 48,
-    azimuthRelDeg: 35,
-    elevationDeg: 8,
+    azimuthRelDeg: 30,
+    elevationDeg: 9,
     height: 'eye',
     screenX: 0.48,
     screenYEye: 0.42,
@@ -263,7 +275,7 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'WS',
     lens: 'wide',
     fovOverride: 44,
-    azimuthRelDeg: -24,
+    azimuthRelDeg: -22,
     elevationDeg: 6,
     height: 'eye',
     screenX: 0.52,
@@ -278,7 +290,7 @@ export const CAMERA_PRESETS: readonly CameraPresetDefinition[] = [
     scale: 'CU',
     lens: 'portrait',
     fovOverride: 28,
-    azimuthRelDeg: -18,
+    azimuthRelDeg: -16,
     elevationDeg: 2,
     height: 'eye',
     screenX: 0.58,
@@ -303,9 +315,12 @@ export function getCameraPresetById(presetId: string): CameraPresetDefinition {
   return found;
 }
 
-function resolveHintedMarkId(spec: SceneSpecV3, hint: CameraPresetDefinition['preferredMarkHint'], overrideMark?: string): string {
+function resolveHintedMarkId(
+  spec: SceneSpecV3,
+  hint: CameraPresetDefinition['preferredMarkHint'],
+  overrideMark?: string
+): string {
   if (overrideMark) {
-    // Validate mark exists strictly
     const exists = spec.stageMarks.some((m) => m.id === overrideMark);
     if (!exists) {
       throw new Error(`[CameraPreset] Unknown override mark "${overrideMark}" in scene "${spec.id}"`);
@@ -317,16 +332,58 @@ function resolveHintedMarkId(spec: SceneSpecV3, hint: CameraPresetDefinition['pr
 
   switch (hint) {
     case 'desk_or_primary':
-      return byId(['desk_front', 'stall_front', 'porch_front', 'bed_side', 'door_front', 'lantern_post']) ?? spec.stageMarks[0]!.id;
+      return (
+        byId(['desk_front', 'stall_front', 'porch_front', 'bed_side', 'door_front', 'lantern_post']) ??
+        spec.stageMarks[0]!.id
+      );
     case 'window_or_side':
-      return byId(['window_side', 'well_side', 'lantern_post', 'door_front', 'stall_front']) ?? spec.stageMarks[0]!.id;
+      return (
+        byId(['window_side', 'well_side', 'lantern_post', 'door_front', 'stall_front']) ??
+        spec.stageMarks[0]!.id
+      );
     case 'partner':
       return byId(['partner']) ?? spec.stageMarks[Math.min(1, spec.stageMarks.length - 1)]!.id;
     case 'door_or_entry':
-      return byId(['door_way', 'near_entry', 'gate_way', 'gate_entry', 'entry_south']) ?? spec.stageMarks[0]!.id;
+      return (
+        byId(['door_way', 'near_entry', 'gate_way', 'gate_entry', 'entry_south']) ??
+        spec.stageMarks[0]!.id
+      );
     default:
       return byId(['center']) ?? spec.stageMarks[0]!.id;
   }
+}
+
+function yawFromDeltaXZ(dx: number, dz: number, fallbackDeg = 0): number {
+  if (Math.hypot(dx, dz) < 0.05) return fallbackDeg;
+  return Number(normalizeDeg180((Math.atan2(dx, dz) * 180) / Math.PI).toFixed(2));
+}
+
+function openingWorldPos(spec: SceneSpecV3, wall: WallSide, offsetM: number): readonly [number, number] {
+  const hw = spec.dimsReal.w * 0.5;
+  const hd = spec.dimsReal.d * 0.5;
+  switch (wall) {
+    case 'north':
+      return [offsetM, -hd];
+    case 'south':
+      return [offsetM, hd];
+    case 'east':
+      return [hw, offsetM];
+    case 'west':
+      return [-hw, offsetM];
+  }
+}
+
+function pickBestHeroProp(spec: SceneSpecV3) {
+  // Prefer recognizable storytelling tabletop props first, then central must-have focal furniture
+  const tabletop = spec.props.find((p) => p.category === 'tabletop' && p.mustHave);
+  if (tabletop) return tabletop;
+  const anyTabletop = spec.props.find((p) => p.category === 'tabletop');
+  if (anyTabletop) return anyTabletop;
+  const focalMustHave = spec.props.find(
+    (p) => p.mustHave && p.category !== 'wallHang' && p.category !== 'hanging'
+  );
+  if (focalMustHave) return focalMustHave;
+  return spec.props.find((p) => p.mustHave) ?? spec.props[0]!;
 }
 
 /** Builds a concrete ShotSpec from a CameraPresetDefinition for any scene & optional active stageMark */
@@ -345,20 +402,93 @@ export function buildShotSpecFromPreset(params: {
   const primaryMarkId = resolveHintedMarkId(spec, preset.preferredMarkHint, params.activeMarkId);
   const partnerMarkId =
     spec.stageMarks.find((m) => m.id === 'partner' && m.id !== primaryMarkId)?.id ??
+    spec.stageMarks.find((m) => m.id === 'center' && m.id !== primaryMarkId)?.id ??
     spec.stageMarks.find((m) => m.id !== primaryMarkId)?.id ??
     primaryMarkId;
 
-  const subjects: ShotSpec['subjects'] = [
-    { id: 'actorA', mark: primaryMarkId, heightScale: 1.0, characterId: 'host_meocam' },
-  ];
-  if (preset.isOts || preset.id === 'profile_two_shot') {
-    subjects.push({ id: 'actorB', mark: partnerMarkId, heightScale: 1.0, characterId: 'lao_hac' });
+  const primaryMark = spec.stageMarks.find((m) => m.id === primaryMarkId)!;
+  const partnerMark = spec.stageMarks.find((m) => m.id === partnerMarkId)!;
+
+  let yawA: number | undefined = primaryMark.yaw;
+  let yawB: number | undefined = partnerMark.yaw;
+  let azimuthRel = params.azimuthRelOverride ?? preset.azimuthRelDeg;
+  const elevation = params.elevationOverride ?? preset.elevationDeg;
+  let otsShoulderSubject: string | undefined;
+  let focus = 'actorA.face';
+  let secondaryFocus: string | undefined;
+
+  // Mutual facing for OTS & Two-Shot presets so actors genuinely converse along a clean 180° axis
+  if (preset.isOts || preset.isTwoShot) {
+    const dx = partnerMark.pos[0] - primaryMark.pos[0];
+    const dz = partnerMark.pos[1] - primaryMark.pos[1];
+    if (Math.hypot(dx, dz) >= 0.25) {
+      yawA = yawFromDeltaXZ(dx, dz, primaryMark.yaw);
+      yawB = normalizeDeg180(yawA + 180);
+    }
   }
 
-  let focus = 'actorA.face';
-  if (preset.isPropInsert) {
-    const heroProp = spec.props.find((p) => p.category === 'tabletop' || p.mustHave) ?? spec.props[0]!;
+  // Opening-aligned presets: genuinely look toward the real window or push through the real doorway
+  if (preset.alignToOpening === 'window') {
+    const win = spec.shell.openings.find((o) => o.kind === 'window');
+    if (win) {
+      const [wx, wz] = openingWorldPos(spec, win.wall, win.offsetM);
+      const yawToWin = yawFromDeltaXZ(wx - primaryMark.pos[0], wz - primaryMark.pos[1], primaryMark.yaw);
+      // Turn actor 3/4 toward the window so their face catches window light while camera views from interior side
+      yawA = normalizeDeg180(yawToWin - 34);
+      if (params.azimuthRelOverride === undefined) {
+        azimuthRel = -28;
+      }
+    }
+  } else if (preset.alignToOpening === 'door') {
+    const door = spec.shell.openings.find((o) => o.kind === 'door' || o.kind === 'archway');
+    if (door) {
+      const [dxPos, dzPos] = openingWorldPos(spec, door.wall, door.offsetM);
+      const yawToDoor = yawFromDeltaXZ(
+        dxPos - primaryMark.pos[0],
+        dzPos - primaryMark.pos[1],
+        primaryMark.yaw
+      );
+      yawA = yawToDoor;
+      if (params.azimuthRelOverride === undefined) {
+        azimuthRel = -16;
+      }
+    }
+  }
+
+  const subjects: ShotSpec['subjects'] = [
+    { id: 'actorA', mark: primaryMarkId, yaw: yawA, heightScale: 1.0, characterId: 'host_meocam' },
+  ];
+
+  if (preset.isOts || preset.isTwoShot) {
+    subjects.push({
+      id: 'actorB',
+      mark: partnerMarkId,
+      yaw: yawB,
+      heightScale: 1.0,
+      characterId: 'lao_hac',
+    });
+  }
+
+  if (preset.isOts) {
+    if (preset.otsFocusRole === 'partner') {
+      focus = 'actorB.face';
+      otsShoulderSubject = 'actorA';
+    } else {
+      focus = 'actorA.face';
+      otsShoulderSubject = 'actorB';
+    }
+  } else if (preset.isTwoShot) {
+    focus = 'actorA.face';
+    secondaryFocus = 'actorB.face';
+  } else if (preset.isPropInsert) {
+    const heroProp = pickBestHeroProp(spec);
     focus = `prop:${heroProp.id}`;
+    // Aim from the open center of the scene toward the hero prop so camera never sits behind a wall
+    if (params.azimuthRelOverride === undefined) {
+      const openDx = -heroProp.posM[0];
+      const openDz = (spec.kind === 'interior' ? 0.45 : 1.4) - heroProp.posM[2];
+      azimuthRel = yawFromDeltaXZ(openDx, openDz, 20);
+    }
   }
 
   return {
@@ -368,14 +498,16 @@ export function buildShotSpecFromPreset(params: {
     duration_f: 60,
     subjects,
     focus,
+    secondary_focus: secondaryFocus,
     scale: params.scaleOverride ?? preset.scale,
     lens: params.lensOverride ?? preset.lens,
     fov_override: params.scaleOverride ? undefined : preset.fovOverride,
     angle: {
-      azimuth_rel: params.azimuthRelOverride ?? preset.azimuthRelDeg,
-      elevation: params.elevationOverride ?? preset.elevationDeg,
+      azimuth_rel: azimuthRel,
+      elevation,
       height: preset.height,
       roll_deg: 0,
+      ots_shoulder_subject: otsShoulderSubject,
     },
     framing: {
       screen_x: preset.screenX,

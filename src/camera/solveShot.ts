@@ -219,22 +219,48 @@ export function solveShot(
   });
   // Compensate vertical pitch foreshortening at high/low elevations so projected fill stays centered on targetFill
   const elevCos = Math.cos((elevationDeg * Math.PI) / 180);
-  const baseDist = isNonActorFocus ? Math.max(0.95, rawDist * 0.9) : rawDist * Math.max(0.82, elevCos);
+  let baseDist = rawDist * Math.max(0.82, elevCos);
+  if (isNonActorFocus) {
+    const focusProp = focusPropId ? spec.props.find((p) => p.id === focusPropId) : undefined;
+    if (focusProp) {
+      // Frame prop bounding box cleanly (~48% of governing frame dimension)
+      const propSpan = Math.max(
+        0.28,
+        Math.min(2.1, Math.max(focusProp.dimsM[0] * 0.9, focusProp.dimsM[1] * 1.2, focusProp.dimsM[2] * 0.9))
+      );
+      const tanHalfV = Math.tan((baseFov * Math.PI) / 360);
+      const governingFactor = aspectNum < 1 ? aspectNum : 1.0;
+      const idealPropDist = propSpan / (0.48 * 2 * tanHalfV * governingFactor);
+      baseDist = Math.max(0.95, Math.min(3.4, idealPropDist));
+    } else {
+      baseDist = Math.max(0.95, rawDist * 0.9);
+    }
+  }
 
   // Azimuth θ = ψ + azimuth_rel (Section 2.1)
   const subjectYaw = primarySubject?.yawDeg ?? 0;
   let worldAzimuth = subjectYaw + shot.angle.azimuth_rel;
 
-  // Initial camera position C = posFromOrbit(T0, d, θ, φ) (or OTS behind speaker's shoulder)
+  // Initial camera position C = posFromOrbit(T0, d, θ, φ) (or calibrated OTS over partner's shoulder)
   let initialC: Vec3;
   if (shot.angle.ots_shoulder_subject && subjMap.has(shot.angle.ots_shoulder_subject)) {
-    const speaker = subjMap.get(shot.angle.ots_shoulder_subject)!;
-    // Behind speaker by 0.60m, offset 0.30m to side, elevation +4°
-    const sideSign = shot.angle.azimuth_rel >= 0 ? 1 : -1;
-    initialC = add3(
-      add3(speaker.face, scale3(speaker.forward, -0.60)),
-      add3(scale3(speaker.right, 0.30 * sideSign), [0, 0.08, 0])
-    );
+    const fgActor = subjMap.get(shot.angle.ots_shoulder_subject)!;
+    const toFgDx = fgActor.pos[0] - focusPoint[0];
+    const toFgDz = fgActor.pos[2] - focusPoint[2];
+    const sepXZ = Math.hypot(toFgDx, toFgDz);
+    if (sepXZ >= 0.35) {
+      // Sightline from focused subject toward foreground shoulder actor + clean shoulder offset
+      const axisAzDeg = (Math.atan2(toFgDx, toFgDz) * 180) / Math.PI;
+      const sideSign = shot.angle.azimuth_rel >= 0 ? 1 : -1;
+      worldAzimuth = axisAzDeg + sideSign * 16;
+      initialC = posFromOrbit(focusPoint, baseDist, worldAzimuth, Math.max(elevationDeg, 3));
+    } else {
+      const sideSign = shot.angle.azimuth_rel >= 0 ? 1 : -1;
+      initialC = add3(
+        add3(fgActor.face, scale3(fgActor.forward, -0.60)),
+        add3(scale3(fgActor.right, 0.30 * sideSign), [0, 0.08, 0])
+      );
+    }
   } else {
     initialC = posFromOrbit(focusPoint, baseDist, worldAzimuth, elevationDeg);
   }
@@ -323,11 +349,18 @@ export function solveShot(
     finalFov = collision.fovDeg;
     cutawayWalls = collision.cutawayWalls;
 
-    // Fine-tune FOV (strictly within allowed scale range) to match K-G3 targetFill at resolved distance
+    // Fine-tune FOV (strictly within allowed scale range) to match K-G3 targetFill at resolved distance & pitch
     if (primarySubject && shot.scale !== 'EWS') {
-      const actualDist = dist3(finalC, focusPoint);
+      const regionMid: Vec3 = [
+        primarySubject.pos[0],
+        primarySubject.pos[1] + (scaleTok.yLow + scaleTok.yHigh) * 0.5 * primarySubject.heightM,
+        primarySubject.pos[2],
+      ];
+      const actualDist = dist3(finalC, regionMid);
+      const actualHoriz = Math.hypot(finalC[0] - regionMid[0], finalC[2] - regionMid[2]);
+      const actualCosPitch = Math.max(0.72, actualHoriz / Math.max(0.35, actualDist));
       const Hreg = Math.max(0.12, (scaleTok.yHigh - scaleTok.yLow) * primarySubject.heightM);
-      const idealTanHalfV = (Hreg * Math.max(0.82, elevCos)) / (2 * scaleTok.targetFill * Math.max(0.35, actualDist));
+      const idealTanHalfV = (Hreg * actualCosPitch) / (2 * scaleTok.targetFill * Math.max(0.35, actualDist));
       const idealFov = (2 * Math.atan(idealTanHalfV) * 180) / Math.PI;
       if (aspectNum >= 1.0) {
         finalFov = Number(Math.max(minFov, Math.min(maxFov, idealFov)).toFixed(2));

@@ -133,6 +133,9 @@ export default function App() {
     lensOverride: null,
     azimuthOffsetDeg: 0,
     elevationOffsetDeg: 0,
+    actorInteraction: 'idle',
+    selectedPropId: 'tea_cup',
+    selectedSeatId: 'wooden_chair',
   });
   const [sceneCameraStatus, setSceneCameraStatus] = useState<SceneCameraLiveStatus | null>(null);
 

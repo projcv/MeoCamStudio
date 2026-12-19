@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { CharacterSpec } from '../schemas/v2';
 import { getCharacterSpecById } from '../content/characters/presets';
-import { FACE_TOKENS, type ExpressionId } from '../tokens/face';
+import { FACE_TOKENS, type ExpressionId, type MouthShapeId } from '../tokens/face';
 import {
   TOKENS,
   type ActionType,
@@ -15,6 +15,7 @@ import { evaluateActingModifiers } from './rig/acting';
 import { updateOutlineUniforms } from './style/outline';
 import { createStyleToonMesh, type StyleToonBundle } from './style/ToonMaterialFactory';
 import { createBlobShadowMesh, getCachedOutfitTexture } from './toonMaterials';
+import { getInteractivePropMeta } from '../packs/storytelling/propCatalog';
 
 export type HandPoseId = 'open' | 'relaxed' | 'grip_small' | 'grip_handle' | 'point';
 
@@ -44,6 +45,7 @@ export class Actor3DRig {
   public readonly headGroup = new THREE.Group();
   public readonly leftShoulderGroup = new THREE.Group();
   public readonly leftElbowGroup = new THREE.Group();
+  public readonly leftHandGroup = new THREE.Group();
   public readonly rightShoulderGroup = new THREE.Group();
   public readonly rightElbowGroup = new THREE.Group();
   public readonly rightHandGroup = new THREE.Group();
@@ -62,6 +64,8 @@ export class Actor3DRig {
   private readonly faceRig: FaceRig3D;
   private readonly scarfTailGroup: THREE.Group | null = null;
   private readonly earGroups: THREE.Group[] = [];
+  private readonly leftThumbMesh: THREE.Mesh;
+  private readonly leftFingersMesh: THREE.Mesh;
   private readonly rightThumbMesh: THREE.Mesh;
   private readonly rightFingersMesh: THREE.Mesh;
   private currentHoldingPropId: string | null = null;
@@ -342,9 +346,13 @@ export class Actor3DRig {
     });
     this.toonBundles.push(lLower);
     this.leftElbowGroup.add(lLower.group);
+    this.leftHandGroup.position.set(0, -armLen * 0.5, 0);
+    this.leftHandGroup.name = 'hand_l_mount';
+    this.leftElbowGroup.add(this.leftHandGroup);
     const lMitten = buildMittenHand(-1);
-    lMitten.group.position.set(0, -armLen * 0.5, 0);
-    this.leftElbowGroup.add(lMitten.group);
+    this.leftHandGroup.add(lMitten.group);
+    this.leftThumbMesh = lMitten.thumb;
+    this.leftFingersMesh = lMitten.fingers;
 
     // Right arm + handGroup prop mount
     this.rightShoulderGroup.position.set(shoulderX, shoulderY, 0);
@@ -599,6 +607,25 @@ export class Actor3DRig {
     }
   }
 
+  /**
+   * Switches left mitten hand among 5 poses for two-handed interactions.
+   */
+  public setLeftHandPose(pose: HandPoseId): void {
+    if (pose === 'grip_handle' || pose === 'grip_small') {
+      this.leftFingersMesh.rotation.x = 0.72;
+      this.leftThumbMesh.rotation.x = 0.45;
+    } else if (pose === 'point') {
+      this.leftFingersMesh.rotation.x = -0.15;
+      this.leftThumbMesh.rotation.x = 0.3;
+    } else if (pose === 'open') {
+      this.leftFingersMesh.rotation.x = -0.25;
+      this.leftThumbMesh.rotation.x = -0.2;
+    } else {
+      this.leftFingersMesh.rotation.x = 0.18;
+      this.leftThumbMesh.rotation.x = 0.1;
+    }
+  }
+
   public setHoldingProp(
     propId: string | null,
     createPropFn: (id: string, tier: QualityTier) => THREE.Object3D | null
@@ -610,14 +637,21 @@ export class Actor3DRig {
     }
     this.currentHoldingPropId = propId;
     if (propId) {
+      const meta = getInteractivePropMeta(propId);
       const obj = createPropFn(propId, this.qualityTier);
       if (obj) {
-        // Hold prop visibly forward & clear of chest/chin (fixes Diagnostic #2!)
-        obj.position.set(0.06, -0.02, 0.14);
+        if (meta) {
+          obj.position.set(meta.handOffset[0], meta.handOffset[1], meta.handOffset[2]);
+        } else {
+          // Fallback: hold prop visibly forward & clear of chest/chin
+          obj.position.set(0.05, -0.02, 0.12);
+        }
         this.rightHandGroup.add(obj);
         this.currentPropObject = obj;
       }
-      this.setHandPose('grip_handle');
+      this.setHandPose(
+        meta?.gripStyle ?? (propId === 'tea_cup' || propId === 'letter' ? 'grip_small' : 'grip_handle')
+      );
     } else {
       this.setHandPose('relaxed');
     }
@@ -649,15 +683,21 @@ export class Actor3DRig {
       gazeYawDeg?: number;
       gazePitchDeg?: number;
       headYawRelativeToCameraDeg?: number;
+      mouthOverride?: 'sip' | 'closed' | null;
     }
   ): void {
     const expr = options?.expressionOverride ?? FACE_TOKENS.moodToExpression[mood];
-    const shape = selectMouthShape(mouthOpen, options?.frame ?? 0, expr);
+    const shape: MouthShapeId =
+      options?.mouthOverride === 'sip'
+        ? 'OU'
+        : options?.mouthOverride === 'closed'
+          ? 'closed'
+          : selectMouthShape(mouthOpen, options?.frame ?? 0, expr);
     this.faceRig.update({
       expression: expr,
       blinking,
       mouthShape: shape,
-      loudSpeech: mouthOpen > 0.78,
+      loudSpeech: options?.mouthOverride ? false : mouthOpen > 0.78,
       gazeYawDeg: options?.gazeYawDeg,
       gazePitchDeg: options?.gazePitchDeg,
       headYawRelativeToCameraDeg: options?.headYawRelativeToCameraDeg,
@@ -700,7 +740,37 @@ export class Actor3DRig {
       mood: MoodType;
       expressionOverride?: ExpressionId;
       enableActingLayer?: boolean;
-      rightArmOverride?: { shoulderX: number; shoulderZ: number; elbowBend: number; handPose: HandPoseId };
+      rightArmOverride?: {
+        shoulderX: number;
+        shoulderY?: number;
+        shoulderZ: number;
+        elbowBend: number;
+        wristX?: number;
+        wristY?: number;
+        wristZ?: number;
+        handPose: HandPoseId;
+      };
+      leftArmOverride?: {
+        shoulderX: number;
+        shoulderY?: number;
+        shoulderZ: number;
+        elbowBend: number;
+        wristX?: number;
+        wristY?: number;
+        wristZ?: number;
+        handPose?: HandPoseId;
+      };
+      interactionLayer?: {
+        torsoLeanX?: number;
+        torsoYawY?: number;
+        headNodX?: number;
+        headTurnY?: number;
+        headTiltZ?: number;
+        sitBlend?: number;
+        walkWeight?: number;
+        walkPhaseRad?: number;
+        cupLiquidLevel01?: number;
+      };
     }
   ): THREE.Vector3 {
     const bodySpec = TOKENS.body[this.variant];
@@ -736,53 +806,119 @@ export class Actor3DRig {
       }
     }
 
+    const inter = actingOpts?.interactionLayer;
+    const sitBlend = THREE.MathUtils.clamp(inter?.sitBlend ?? 0, 0, 1);
+    const walkWeight = THREE.MathUtils.clamp(inter?.walkWeight ?? 0, 0, 1);
+    const walkPhase = inter?.walkPhaseRad ?? 0;
+
+    // Smooth seated pelvis lowering while keeping knees bent + feet planted on y = 0!
+    const legLen = TOKENS.limb.legLength * this.spec.body.scale[1];
+    const seatPelvisDrop = sitBlend * (legLen * 0.44);
+    const walkBounce = walkWeight * (Math.abs(Math.cos(walkPhase)) * 0.032 - 0.01);
+
     this.squashRoot.scale.set(
       this.spec.height_ch * squashScale.x,
       this.spec.height_ch * squashScale.y,
       this.spec.height_ch * squashScale.z
     );
 
-    this.pelvisGroup.position.set(holdOffsetX, pose.pelvisY, 0);
-    this.torsoGroup.rotation.set(
-      pose.bodyTiltX + bodySpec.lean + pitchExtra * 0.45,
-      pose.bodyYaw,
-      pose.bodyTiltZ
-    );
-    this.headGroup.rotation.set(
-      pose.headNodX + pitchExtra * 0.35,
-      pose.headTurnY + headDriftY,
-      pose.headTiltZ
+    this.pelvisGroup.position.set(
+      holdOffsetX * (1 - sitBlend * 0.7),
+      Math.max(TOKENS.limb.footHeight + legLen * 0.52, pose.pelvisY - seatPelvisDrop + walkBounce),
+      0
     );
 
-    this.leftShoulderGroup.rotation.set(
-      pose.leftShoulderRotX,
-      0,
-      pose.leftShoulderRotZ + shoulderDrop
+    const torsoLeanExtra = inter?.torsoLeanX ?? 0;
+    const torsoYawExtra = inter?.torsoYawY ?? 0;
+    this.torsoGroup.rotation.set(
+      pose.bodyTiltX + bodySpec.lean + pitchExtra * 0.45 + torsoLeanExtra + walkWeight * 0.06,
+      pose.bodyYaw + torsoYawExtra + walkWeight * Math.sin(walkPhase) * 0.07,
+      pose.bodyTiltZ
     );
-    this.leftElbowGroup.rotation.set(-pose.leftElbowBend, 0, 0);
+
+    const headNodExtra = inter?.headNodX ?? 0;
+    const headTurnExtra = inter?.headTurnY ?? 0;
+    const headTiltExtra = inter?.headTiltZ ?? 0;
+    this.headGroup.rotation.set(
+      pose.headNodX + pitchExtra * 0.35 + headNodExtra,
+      pose.headTurnY + headDriftY * (1 - Math.min(1, Math.abs(headTurnExtra) * 2)) + headTurnExtra,
+      pose.headTiltZ + headTiltExtra
+    );
+
+    if (actingOpts?.leftArmOverride) {
+      const l = actingOpts.leftArmOverride;
+      this.leftShoulderGroup.rotation.set(l.shoulderX, l.shoulderY ?? 0, l.shoulderZ);
+      this.leftElbowGroup.rotation.set(-l.elbowBend, 0, 0);
+      this.leftHandGroup.rotation.set(l.wristX ?? 0, l.wristY ?? 0, l.wristZ ?? 0);
+      this.setLeftHandPose(l.handPose ?? 'relaxed');
+    } else {
+      this.leftHandGroup.rotation.set(0, 0, 0);
+      this.setLeftHandPose('relaxed');
+      const walkArmL = walkWeight * -Math.sin(walkPhase) * 0.46;
+      this.leftShoulderGroup.rotation.set(
+        THREE.MathUtils.lerp(pose.leftShoulderRotX, walkArmL, walkWeight),
+        0,
+        pose.leftShoulderRotZ + shoulderDrop
+      );
+      this.leftElbowGroup.rotation.set(
+        -THREE.MathUtils.lerp(pose.leftElbowBend, 0.32, walkWeight),
+        0,
+        0
+      );
+    }
 
     if (actingOpts?.rightArmOverride) {
       const r = actingOpts.rightArmOverride;
-      this.rightShoulderGroup.rotation.set(r.shoulderX, 0, r.shoulderZ);
+      this.rightShoulderGroup.rotation.set(r.shoulderX, r.shoulderY ?? 0, r.shoulderZ);
       this.rightElbowGroup.rotation.set(-r.elbowBend, 0, 0);
+      this.rightHandGroup.rotation.set(r.wristX ?? 0, r.wristY ?? 0, r.wristZ ?? 0);
       this.setHandPose(r.handPose);
     } else {
-      // When holding prop, raise & present arm slightly forward so prop reads clearly from camera!
+      this.rightHandGroup.rotation.set(0, 0, 0);
       const holdAdjustX = this.currentHoldingPropId ? -0.22 : 0;
       const holdAdjustZ = this.currentHoldingPropId ? -0.18 : 0;
+      const walkArmR = this.currentHoldingPropId ? -0.78 : Math.sin(walkPhase) * 0.46;
       this.rightShoulderGroup.rotation.set(
-        pose.rightShoulderRotX + holdAdjustX,
+        THREE.MathUtils.lerp(pose.rightShoulderRotX + holdAdjustX, walkArmR, walkWeight),
         0,
         pose.rightShoulderRotZ + holdAdjustZ - shoulderDrop
       );
-      this.rightElbowGroup.rotation.set(-pose.rightElbowBend, 0, 0);
+      this.rightElbowGroup.rotation.set(
+        -THREE.MathUtils.lerp(pose.rightElbowBend, this.currentHoldingPropId ? 0.92 : 0.32, walkWeight),
+        0,
+        0
+      );
     }
 
-    this.leftHipGroup.rotation.set(pose.leftHipRotX, 0, 0);
-    this.leftKneeGroup.rotation.set(pose.leftKneeBend, 0, 0);
+    // Update dynamic liquid height inside any drinkable prop during sipping (water glass, tea cup, coffee mug, iced drink, canteen)
+    if (this.currentPropObject && getInteractivePropMeta(this.currentHoldingPropId)?.hasLiquid) {
+      const liquid = this.currentPropObject.getObjectByName('tea_liquid');
+      if (liquid) {
+        const level = THREE.MathUtils.clamp(inter?.cupLiquidLevel01 ?? 1.0, 0.05, 1.0);
+        const baseY = (liquid.userData.baseY as number | undefined) ?? -0.003;
+        const fullY = (liquid.userData.fullY as number | undefined) ?? 0.057;
+        liquid.position.y = THREE.MathUtils.lerp(baseY, fullY, level);
+        const radiusScale = THREE.MathUtils.lerp(0.84, 1.0, level);
+        liquid.scale.set(radiusScale, radiusScale, 1);
+      }
+    }
 
-    this.rightHipGroup.rotation.set(pose.rightHipRotX, 0, 0);
-    this.rightKneeGroup.rotation.set(pose.rightKneeBend, 0, 0);
+    // Lower body: blend cleanly between action pose, walk_to locomotion, and seated posture
+    const stride = Math.sin(walkPhase);
+    const liftL = Math.max(0, Math.cos(walkPhase));
+    const liftR = Math.max(0, -Math.cos(walkPhase));
+
+    const standHipL = THREE.MathUtils.lerp(pose.leftHipRotX, stride * 0.46, walkWeight);
+    const standHipR = THREE.MathUtils.lerp(pose.rightHipRotX, -stride * 0.46, walkWeight);
+    const standKneeL = THREE.MathUtils.lerp(pose.leftKneeBend, 0.08 + liftL * 0.42, walkWeight);
+    const standKneeR = THREE.MathUtils.lerp(pose.rightKneeBend, 0.08 + liftR * 0.42, walkWeight);
+
+    // Seated angles: hip pitches forward (-1.42 rad), knee bends downward (+1.42 rad) so shins stay vertical & feet rest flat on floor!
+    this.leftHipGroup.rotation.set(THREE.MathUtils.lerp(standHipL, -1.42, sitBlend), 0, 0);
+    this.leftKneeGroup.rotation.set(THREE.MathUtils.lerp(standKneeL, 1.42, sitBlend), 0, 0);
+
+    this.rightHipGroup.rotation.set(THREE.MathUtils.lerp(standHipR, -1.42, sitBlend), 0, 0);
+    this.rightKneeGroup.rotation.set(THREE.MathUtils.lerp(standKneeR, 1.42, sitBlend), 0, 0);
 
     const jumpFactor = Math.max(0.55, 1 - Math.min(pose.leftFootY, pose.rightFootY) * 0.9);
     this.blobShadow.scale.set(jumpFactor, 1, jumpFactor * 1.38);
