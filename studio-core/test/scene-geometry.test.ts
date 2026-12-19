@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { buildSceneV3 } from '../../src/scene/buildScene';
 import { ALL_SCENE_SPECS_V3 } from '../../src/scene/specs';
 
-describe('Scene V3 3D geometric invariants across all 17 scenes', () => {
-  it('builds all 17 scenes cleanly with valid finite geometry and no inverted gable roofs', () => {
-    expect(ALL_SCENE_SPECS_V3.length).toBeGreaterThanOrEqual(17);
+describe('Scene V3 3D geometric invariants across all 27 scenes', () => {
+  it('builds all 27 scenes cleanly with valid finite geometry and no inverted gable roofs', () => {
+    expect(ALL_SCENE_SPECS_V3.length).toBe(27);
 
     let gableRoofPlaneCount = 0;
 

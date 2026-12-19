@@ -8,6 +8,10 @@ import { solveTwoBoneArmIK, solveWristOrientation } from '../rig/ik';
 import { applyEasingCurve, quantizeFrame } from '../style/quantize';
 import { planWalkPath, samplePathAtProgress, type ObstacleAABB } from './nav';
 import { getInteractivePropMeta } from '../../packs/storytelling/propCatalog';
+import {
+  evaluateThrownPropTrajectory,
+  type ThrownPropPhase,
+} from '../physics/ThrowPhysics3D';
 
 export interface SeatTargetSpec {
   readonly pos: readonly [number, number, number];
@@ -102,8 +106,14 @@ export interface InteractionFrameState {
   rideBlend: number;
   /** Active mounted vehicle/animal ID when riding or driving */
   mountedObjectId: string | null;
-  /** Ballistic world position for a thrown prop in flight (null when not airborne) */
+  /** Ballistic world position for a thrown prop in flight or bouncing (null when not active) */
   thrownPropWorldPos: THREE.Vector3 | null;
+  /** Prop ID currently airborne/bouncing from a `throw` verb */
+  thrownPropId: string | null;
+  /** World Euler rotation [rx, ry, rz] of thrown prop in flight/bounce */
+  thrownPropRotEuler: readonly [number, number, number] | null;
+  /** Semantic flight phase of thrown prop */
+  thrownPropPhase: ThrownPropPhase | null;
   /** Push/pull world displacement delta applied to target object */
   pushPullObjectDelta: { objectId: string; dx: number; dz: number } | null;
   isSeated: boolean;
@@ -281,6 +291,9 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
   let rideBlend = 0;
   let mountedObjectId: string | null = null;
   let thrownPropWorldPos: THREE.Vector3 | null = null;
+  let thrownPropId: string | null = null;
+  let thrownPropRotEuler: readonly [number, number, number] | null = null;
+  let thrownPropPhase: ThrownPropPhase | null = null;
   let pushPullObjectDelta: InteractionFrameState['pushPullObjectDelta'] = null;
   let isSeated = false;
   let seatHeightWorldY: number | null = null;
@@ -321,6 +334,9 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       rideBlend,
       mountedObjectId,
       thrownPropWorldPos,
+      thrownPropId,
+      thrownPropRotEuler,
+      thrownPropPhase,
       pushPullObjectDelta,
       isSeated,
       seatHeightWorldY,
@@ -1718,50 +1734,114 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       case 'throw': {
         const propId: string = arg0 || holdingPropId || 'letter';
         const targetKey = step.args[1] ?? '';
+        const aimedAtPartner =
+          targetKey === 'partner' ||
+          (!targetKey && Boolean(ctx.partnerPos) && !ctx.stageMarks[targetKey] && !ctx.propScenePositions[targetKey]);
         const targetArr =
+          (aimedAtPartner ? ctx.partnerPos : undefined) ??
           ctx.stageMarks[targetKey] ??
           ctx.propScenePositions[targetKey] ??
           ctx.partnerPos ?? [
             actorPos.x + Math.sin(actorYaw) * 2.1 * actorScale,
-            0.9 * actorScale,
+            0.05 * actorScale,
             actorPos.z + Math.cos(actorYaw) * 2.1 * actorScale,
           ];
-        const released = rawU >= 0.46;
+
+        const throwYaw = Math.atan2(targetArr[0] - actorPos.x, targetArr[2] - actorPos.z);
+        if (rawU > 0 && !isSeated) {
+          actorYaw = lerpAngle(actorYaw, throwYaw, smoothstep(0.0, 0.25, rawU));
+        }
+
+        const released = rawU >= 0.44;
         if (!released) {
           holdingPropId = propId;
           scenePropHiddenId = propId;
+          thrownPropWorldPos = null;
+          thrownPropId = null;
+          thrownPropRotEuler = null;
+          thrownPropPhase = null;
         } else {
           holdingPropId = null;
           scenePropHiddenId = propId;
-          const flightU = smoothstep(0.46, 0.96, rawU);
+          const flightU = clamp01((rawU - 0.44) / 0.54);
           const launchX = actorPos.x + Math.sin(actorYaw) * 0.42 * actorScale;
-          const launchY = 1.42 * actorScale;
+          const launchY = 1.44 * actorScale;
           const launchZ = actorPos.z + Math.cos(actorYaw) * 0.42 * actorScale;
-          const arcY = Math.sin(flightU * Math.PI) * 0.72 * actorScale;
-          thrownPropWorldPos = new THREE.Vector3(
-            THREE.MathUtils.lerp(launchX, targetArr[0], flightU),
-            THREE.MathUtils.lerp(launchY, targetArr[1], flightU) + arcY,
-            THREE.MathUtils.lerp(launchZ, targetArr[2], flightU)
-          );
-          propWorldPos = thrownPropWorldPos.clone();
-          if (rawU >= 0.94) {
-            placedPropOverride = { propId, position: new THREE.Vector3(targetArr[0], targetArr[1], targetArr[2]) };
+          const catchHandY = aimedAtPartner ? 1.12 * actorScale : Math.max(0.05 * actorScale, targetArr[1]);
+          const traj = evaluateThrownPropTrajectory({
+            startPos: [launchX, launchY, launchZ],
+            targetPos: [targetArr[0], catchHandY, targetArr[2]],
+            flightU,
+            actorScale,
+            catchByPartner: aimedAtPartner,
+            surfaceY: aimedAtPartner ? undefined : Math.max(0.05 * actorScale, targetArr[1]),
+            throwYawRad: throwYaw,
+          });
+
+          thrownPropPhase = traj.phase;
+          if (traj.caughtByPartner) {
+            // Atomic hand-off to partner's catching hands — zero duplicate props!
+            thrownPropWorldPos = null;
+            thrownPropId = null;
+            thrownPropRotEuler = null;
+            propWorldPos = traj.position.clone();
+          } else {
+            thrownPropWorldPos = traj.position.clone();
+            thrownPropId = propId;
+            thrownPropRotEuler = traj.rotationEuler;
+            propWorldPos = traj.position.clone();
+            if (traj.justBounced && isActive) {
+              triggeredFx.push('dust_puff');
+            }
+            if (traj.phase === 'settled') {
+              placedPropOverride = { propId, position: traj.position.clone() };
+            }
+          }
+
+          if (aimedAtPartner) {
+            const catchReachU = smoothstep(0.35, 0.86, flightU);
+            const catchAbsorbU = smoothstep(0.86, 1.0, flightU);
+            const pTarget = new THREE.Vector3(
+              -0.06,
+              -0.02 - 0.10 * catchAbsorbU,
+              0.28 + 0.30 * catchReachU - 0.14 * catchAbsorbU
+            );
+            const pIk = solveTwoBoneArmIK(pTarget, upperLen, lowerLen, 1);
+            partnerState = {
+              holdingPropId: traj.caughtByPartner ? propId : null,
+              rightArmIK: {
+                shoulderX: pIk.shoulderPitchX,
+                shoulderY: pIk.shoulderYawY,
+                shoulderZ: pIk.shoulderRollZ,
+                elbowBend: pIk.elbowBend,
+                wristX: 0,
+                wristY: 0,
+                wristZ: 0,
+                handPose: traj.caughtByPartner ? resolvePropGrip(propId) : 'open',
+              },
+              torsoLeanX: 0.08 * catchReachU * (1 - catchAbsorbU),
+              torsoYawY: 0,
+              headNodX: -0.06 * (1 - catchAbsorbU),
+              headTurnY: 0,
+              gazeYawDeg: 0,
+              gazePitchDeg: 8 * (1 - catchAbsorbU),
+            };
           }
         }
         if (isActive) {
           let wristTarget: THREE.Vector3;
-          if (rawU < 0.34) {
-            const w = smoothstep(0.0, 0.34, rawU);
+          if (rawU < 0.32) {
+            const w = smoothstep(0.0, 0.32, rawU);
             torsoYawY = -0.38 * w;
             torsoLeanX = -0.08 * w;
             wristTarget = new THREE.Vector3(0.24 * w, 0.38 * w - 0.10, -0.18 * w + 0.25);
-          } else if (rawU < 0.56) {
-            const f = smoothstep(0.34, 0.56, rawU);
+          } else if (rawU < 0.54) {
+            const f = smoothstep(0.32, 0.54, rawU);
             torsoYawY = -0.38 + 0.76 * f;
             torsoLeanX = -0.08 + 0.26 * f;
             wristTarget = new THREE.Vector3(0.24 * (1 - f), 0.28 - 0.16 * f, 0.07 + 0.58 * f);
           } else {
-            const s = smoothstep(0.56, 1.0, rawU);
+            const s = smoothstep(0.54, 1.0, rawU);
             torsoYawY = 0.38 * (1 - s);
             torsoLeanX = 0.18 * (1 - s);
             wristTarget = new THREE.Vector3(0.06, -0.32, 0.24);
@@ -1940,6 +2020,9 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
     rideBlend,
     mountedObjectId,
     thrownPropWorldPos,
+    thrownPropId,
+    thrownPropRotEuler,
+    thrownPropPhase,
     pushPullObjectDelta,
     isSeated,
     seatHeightWorldY,

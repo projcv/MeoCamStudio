@@ -422,6 +422,66 @@ const SCENE_META_EXTRAS: Readonly<Record<string, SceneMetaExtra>> = {
     safeBounds: 'x ∈ [-5.5, 5.5], z ∈ [-4.2, 4.0]',
     builtInObjects: ['bãi cát vàng', 'đầm nước xanh ngọc', 'cầu tàu gỗ hướng Bắc', 'rặng dừa nghiêng'],
   },
+  kitchen_home: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / daily',
+    safeBounds: 'x ∈ [-2.2, 2.3], z ∈ [-1.2, 2.0]',
+    builtInObjects: ['kệ bếp & bồn rửa (counter_front)', 'bếp nấu & máy hút mùi', 'tủ lạnh hai cánh', 'bàn ăn gỗ sồi & giỏ hoa quả (chair_spot)'],
+  },
+  living_room_modern: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / daily',
+    safeBounds: 'x ∈ [-2.4, 2.5], z ∈ [-1.4, 2.2]',
+    builtInObjects: ['ghế sofa hiện đại (chair_spot)', 'bàn trà mặt kính', 'kệ tivi màn hình lớn (tv_front)', 'đèn sàn vòm đồng'],
+  },
+  rice_field_farm: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'rural / heritage',
+    safeBounds: 'x ∈ [-6.0, 6.0], z ∈ [-5.8, 5.8]',
+    builtInObjects: ['ruộng lúa chín bậc thang', 'cây rơm vàng (haystack_spot)', 'bù nhìn nón lá', 'xe bò gỗ', 'chõng tre (chair_spot)'],
+  },
+  workshop_garage: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / workspace',
+    safeBounds: 'x ∈ [-2.6, 2.6], z ∈ [-1.6, 2.4]',
+    builtInObjects: ['bàn nguội cơ khí & bảng dụng cụ (workbench_front)', 'cầu nâng thủy lực (lift_bay)', 'tủ đồ nghề đỏ đẩy tay', 'chồng lốp xe'],
+  },
+  hospital_clinic: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / medical',
+    safeBounds: 'x ∈ [-2.2, 2.3], z ∈ [-1.4, 2.2]',
+    builtInObjects: ['giường bệnh có thanh chắn (bedside)', 'cây truyền dịch IV', 'máy đo nhịp tim ECG', 'tủ thuốc chữ thập đỏ', 'bàn tư vấn bác sĩ (chair_spot)'],
+  },
+  train_station: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / transport',
+    safeBounds: 'x ∈ [-4.2, -0.9], z ∈ [-7.5, 7.5]',
+    builtInObjects: ['sân ga vạch vàng & đường ray thép', 'đồng hồ nhà ga cổ điển', 'quầy bán vé (ticket_front)', 'ghế chờ sân ga (chair_spot)'],
+  },
+  underwater_reef: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'ocean / underwater',
+    safeBounds: 'x ∈ [-6.2, 6.2], z ∈ [-5.8, 6.2]',
+    builtInObjects: ['vòm đá san hô (coral_arch)', 'rương kho báu chìm (treasure_front)', 'cụm san hô rực rỡ', 'hải quỳ phát sáng', 'rừng tảo bẹ'],
+  },
+  city_street_day: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / urban',
+    safeBounds: 'x ∈ [-2.8, 2.8], z ∈ [-8.0, 8.0]',
+    builtInObjects: ['trạm chờ xe buýt kính (bus_stop_front)', 'cột đèn giao thông 3 màu', 'quầy cà phê vỉa hè', 'ghế vỉa hè (chair_spot)'],
+  },
+  park_garden: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / nature',
+    safeBounds: 'x ∈ [-6.0, 6.0], z ∈ [-5.8, 6.0]',
+    builtInObjects: ['đài phun nước đá (fountain_front)', 'nhà chòi lục giác', 'bồn hoa rực rỡ', 'ghế đá công viên (chair_spot)'],
+  },
+  mountain_pass: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'adventure / highland',
+    safeBounds: 'x ∈ [-4.2, 4.2], z ∈ [-6.8, 6.8]',
+    builtInObjects: ['cung đường đèo vách đá & thung lũng', 'điểm ngắm cảnh kính viễn vọng (overlook_spot)', 'cột mốc cây số (milestone_spot)', 'hộ lan đường đèo'],
+  },
 };
 
 function inferCharacterEraAndVoice(id: string, name: string): { eraTag: string; voiceHint: string } {
@@ -1404,19 +1464,26 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push('');
 
   // =========================================================================
-  // SECTION 12: ENGINE CAPABILITY STATUS & PHASE 2 PROPOSED EXTENSIONS
+  // SECTION 12: ENGINE CAPABILITY STATUS (v3.1 — ALL PHASE 1 & PHASE 2 COMPLETE)
   // =========================================================================
-  lines.push(`## 12. TRẠNG THÁI TÍNH NĂNG ENGINE (v3.0) & HẠNG MỤC PHASE 2 (\`PROPOSED\`)`);
-  lines.push(`### 12.1. Đã hỗ trợ hoàn chỉnh trong Engine Phase 1 (\`SUPPORTED\`)`);
-  lines.push(`- \`SUPPORTED\` **41 hành động 3D (\`action=\`)**, **44 động từ IK (\`act=\`)** (trừ \`throw\`/\`catch\` là \`PARTIALLY_SUPPORTED\`), **10 chế độ \`interact=\`** (\`none\`, \`hold_in_hand\`, \`sit_on\`, \`walk_and_interact\`, \`look_at\`, \`follow_character\`, \`ride_on\`, \`drive\`, \`pet\`, \`feed\`).`);
+  lines.push(`## 12. TRẠNG THÁI TÍNH NĂNG ENGINE (v3.1 — HOÀN THIỆN PHASE 1 & PHASE 2)`);
+  lines.push(`### 12.1. Tất cả tính năng đã hỗ trợ đầy đủ (\`SUPPORTED\`)`);
+  lines.push(`- \`SUPPORTED\` **27 bối cảnh 3D chuẩn mét thực** (bao gồm trọn bộ 10 bối cảnh Phase 2: \`kitchen_home\`, \`living_room_modern\`, \`rice_field_farm\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`underwater_reef\`, \`city_street_day\`, \`park_garden\`, \`mountain_pass\`).`);
+  lines.push(`- \`SUPPORTED\` **41 hành động 3D (\`action=\`)**, **44 động từ IK (\`act=\`)** (bao gồm \`throw\` / \`catch\` với vật lý ném parabol, nảy mặt sàn/bàn có giảm chấn, xoay trên không và bắt tay tự động \`ThrowPhysics3D\`), **10 chế độ \`interact=\`** (\`none\`, \`hold_in_hand\`, \`sit_on\`, \`walk_and_interact\`, \`look_at\`, \`follow_character\`, \`ride_on\`, \`drive\`, \`pet\`, \`feed\`).`);
   lines.push(`- \`SUPPORTED\` **11 Mood** & **17 biểu cảm khuôn mặt (\`expression=\`)** điều khiển trực tiếp \`FaceRig3D\` và tốc độ diễn xuất.`);
   lines.push(`- \`SUPPORTED\` **\`@weather\`** (7 loại thời tiết InstancedMesh 3D + sấm chớp + sương mù) & **\`@lighting\`** (10 preset + Kelvin \`temp=\` + chuyển mượt \`duration=\`).`);
   lines.push(`- \`SUPPORTED\` **Camera nâng cao**: \`cam_target=\`, \`cam_duration=\`, \`cam_shake=\`, \`dolly=\`, \`pan=\`, \`tilt=\`, \`track=\`, \`dutch_angle=\`, \`close_up\`, \`two_shot\`, \`framing=\` với chống xuyên tường và bố cục riêng 16:9 / 9:16.`);
   lines.push(`- \`SUPPORTED\` **Quần chúng thông minh**: \`extras_action=\` (19 hành vi), \`extras_formation=\` (\`arc|line|cluster|scatter\`), \`extras_delay=\`, \`extras_stagger=\`, tối đa 12 diễn viên phụ lệch pha tự nhiên.`);
-  lines.push(`### 12.2. Hỗ trợ một phần (\`PARTIALLY_SUPPORTED\`)`);
-  lines.push(`- \`PARTIALLY_SUPPORTED\` \`throw\` / \`catch\`: mô phỏng quỹ đạo ném parabol xác định và tư thế đón tay, chưa có vật lý va chạm thân cứng (rigid-body collision).`);
-  lines.push(`### 12.3. Đề xuất Phase 2 (\`PROPOSED\` — CHƯA CÓ TRONG ENGINE, AI KHÔNG ĐƯỢC DÙNG)`);
-  lines.push(`- \`PROPOSED\` Bối cảnh 3D mở rộng tương lai (chưa dựng hình 3D): \`kitchen_home\`, \`living_room_modern\`, \`rice_field_farm\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`underwater_reef\`, \`city_street_day\`, \`park_garden\`, \`mountain_pass\`.`);
+  lines.push(`### 12.2. 7 Gói Chủ Đề 3D (Theme Packs) gợi ý phối cảnh`);
+  lines.push(`- **Đời sống & Gia đình**: \`kitchen_home\`, \`living_room_modern\`, \`bedroom_old\`, \`cafe_corner\`.`);
+  lines.push(`- **Phố thị & Giao thông**: \`city_street_day\`, \`night_street_neon\`, \`train_station\`, \`alley_fog\`, \`market_edge\`.`);
+  lines.push(`- **Công sở, Học đường & Y tế**: \`modern_office\`, \`podcast_studio\`, \`classroom_vn\`, \`workshop_garage\`, \`hospital_clinic\`.`);
+  lines.push(`- **Thiên nhiên & Phiêu lưu**: \`park_garden\`, \`forest_clearing\`, \`mountain_pass\`, \`riverside_dock\`.`);
+  lines.push(`- **Làng quê & Cổ điển Việt Nam**: \`village_yard\`, \`rice_field_farm\`, \`old_study\`, \`temple_courtyard\`, \`corridor_night\`.`);
+  lines.push(`- **Chiến tranh & Lịch sử**: \`war_battlefield\`.`);
+  lines.push(`- **Tiền sử & Đại dương**: \`prehistoric_valley\`, \`tropical_island\`, \`underwater_reef\`.`);
+  lines.push(`### 12.3. Lộ trình mở rộng tương lai (\`PROPOSED\` — chưa kích hoạt trong bản v3.1)`);
+  lines.push(`- \`PROPOSED\` Mô phỏng vải/nước mềm động (soft-body cloth/fluid simulation) và tự động tách khẩu hình theo âm vị tiếng Việt (phoneme viseme track).`);
   lines.push('');
   lines.push(
     `> **Đầu ra yêu cầu cho AI**: Khi người dùng đưa chủ đề/câu chuyện, hãy **chỉ trả về toàn bộ nội dung file \`script.md\` hoàn chỉnh** (bắt đầu bằng \`---\`), chỉ định rõ bối cảnh (\`@scene\`), thời tiết/ánh sáng (\`@weather\`, \`@lighting\`), nhạc nền (\`@bgm\`), vật thể 3D & tương tác (\`@object\`), nhân vật trong khung (\`speaker=\`, \`partner=\`, \`extras=\`), góc quay (\`cam=\`), chuỗi hành động (\`act=\`) và lời thoại tiếng Việt — KHÔNG giải thích thừa để người dùng dán trực tiếp vào Studio và bấm **Sinh Video 3D**.`

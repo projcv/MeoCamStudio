@@ -569,6 +569,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
       const weatherController = new WeatherController3D(propsRef.current.qualityTier);
       weatherController.group.visible = false;
       scene.add(weatherController.group);
+      const stageThrownPropSlot = new THREE.Group();
+      stageThrownPropSlot.name = 'stage_thrown_prop_slot';
+      stageThrownPropSlot.visible = false;
+      scene.add(stageThrownPropSlot);
+      let loadedThrownPropId = '';
       const lightingController = new LightingController3D();
       const placed3DCache = new Map<string, { key: string; built: BuiltAsset3D }>();
       let lastMeterToStage = 1;
@@ -1041,6 +1046,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           sceneV3DemoRoot.visible = false;
           demoStandGroup.visible = false;
           demoTablePropSlot.visible = false;
+          stageThrownPropSlot.visible = false;
           demoSeatSlot.visible = false;
           demoDoorGroup.visible = false;
           demoDoorHingePivot.rotation.y = 0;
@@ -2185,6 +2191,25 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           doorOpenAngleRad: interactionState?.doorOpenAngleRad ?? 0,
         });
 
+        // Render airborne / bouncing thrown prop in world space (Phase 2 ThrowPhysics3D)
+        if (interactionState?.thrownPropWorldPos && interactionState.thrownPropId) {
+          if (loadedThrownPropId !== interactionState.thrownPropId) {
+            disposeGroupChildren(stageThrownPropSlot);
+            loadedThrownPropId = interactionState.thrownPropId;
+            const thrownMesh = createStorytellingProp(interactionState.thrownPropId, tier);
+            if (thrownMesh) {
+              stageThrownPropSlot.add(thrownMesh);
+            }
+          }
+          stageThrownPropSlot.visible = true;
+          stageThrownPropSlot.position.copy(interactionState.thrownPropWorldPos);
+          const rot = interactionState.thrownPropRotEuler ?? [0, 0, 0];
+          stageThrownPropSlot.rotation.set(rot[0], rot[1], rot[2]);
+          stageThrownPropSlot.scale.setScalar(stageScale);
+        } else {
+          stageThrownPropSlot.visible = false;
+        }
+
         // Lip-sync active status from timings.json
         const activeTimeSec = frame / p.plan.fps;
         const baseOffset =
@@ -2968,6 +2993,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         scene.remove(placedAssets3DGroup);
         scene.remove(weatherController.group);
         weatherController.dispose();
+        disposeGroupChildren(stageThrownPropSlot);
+        scene.remove(stageThrownPropSlot);
         sceneV3DemoRoot.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {
             obj.geometry?.dispose();

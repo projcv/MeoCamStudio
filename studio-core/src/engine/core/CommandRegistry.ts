@@ -31,17 +31,58 @@ export const ALL_LIGHTING_PRESETS: readonly LightingPreset[] = LightingPresetSch
 export const ALL_SHOT_FRAMINGS: readonly ShotFraming[] = ShotFramingSchema.options;
 export const ALL_CROWD_ACTIONS: readonly CrowdAction[] = CrowdActionSchema.options;
 
-export const PROPOSED_PHASE2_SCENES = [
-  'kitchen_home',
-  'living_room',
-  'hospital_room',
-  'school_yard',
-  'park_bench',
-  'forest_path',
-  'beach_sunset',
-  'rooftop_night',
-  'market_morning',
-  'bus_stop',
+export const PROPOSED_PHASE2_SCENES = [] as const;
+
+export interface ThemePackSpec {
+  readonly id: string;
+  readonly labelVi: string;
+  readonly scenes: readonly string[];
+  readonly moodHints: readonly MoodType[];
+}
+
+export const THEME_PACKS: readonly ThemePackSpec[] = [
+  {
+    id: 'daily_home',
+    labelVi: 'Đời sống & Gia đình',
+    scenes: ['kitchen_home', 'living_room_modern', 'bedroom_old', 'cafe_corner'],
+    moodHints: ['warm', 'happy', 'neutral'],
+  },
+  {
+    id: 'urban_transport',
+    labelVi: 'Phố thị & Giao thông',
+    scenes: ['city_street_day', 'night_street_neon', 'train_station', 'alley_fog', 'market_edge'],
+    moodHints: ['neutral', 'intense', 'mysterious', 'dramatic'],
+  },
+  {
+    id: 'work_study_care',
+    labelVi: 'Công sở, Học đường & Y tế',
+    scenes: ['modern_office', 'podcast_studio', 'classroom_vn', 'workshop_garage', 'hospital_clinic'],
+    moodHints: ['neutral', 'warm', 'dramatic', 'witty'],
+  },
+  {
+    id: 'nature_adventure',
+    labelVi: 'Thiên nhiên & Phiêu lưu',
+    scenes: ['park_garden', 'forest_clearing', 'mountain_pass', 'riverside_dock'],
+    moodHints: ['warm', 'happy', 'mysterious', 'intense'],
+  },
+  {
+    id: 'heritage_rural',
+    labelVi: 'Làng quê & Cổ điển Việt Nam',
+    scenes: ['village_yard', 'rice_field_farm', 'old_study', 'temple_courtyard', 'corridor_night'],
+    moodHints: ['warm', 'sad', 'mysterious', 'neutral'],
+  },
+  {
+    id: 'war_historical',
+    labelVi: 'Chiến tranh & Lịch sử',
+    scenes: ['war_battlefield'],
+    moodHints: ['dramatic', 'scared', 'sad'],
+  },
+  {
+    id: 'prehistoric_ocean',
+    labelVi: 'Tiền sử & Đại dương',
+    scenes: ['prehistoric_valley', 'tropical_island', 'underwater_reef'],
+    moodHints: ['dramatic', 'intense', 'mysterious', 'happy'],
+  },
 ] as const;
 
 export const CAMERA_PARAM_KEYS = [
@@ -117,7 +158,7 @@ export const MOOD_ACTION_CONFLICTS: Partial<Record<MoodType, readonly ActionType
  * Central engine capability registry for parser validation, runtime guards, and docs generation.
  */
 export const COMMAND_REGISTRY = {
-  version: '3.0.0-phase1',
+  version: '3.1.0-phase2',
   actions: Object.fromEntries(
     ALL_ACTIONS.map((id) => [
       id,
@@ -132,10 +173,10 @@ export const COMMAND_REGISTRY = {
       id,
       {
         id,
-        status: id === 'throw' || id === 'catch' ? ('PARTIALLY_SUPPORTED' as SupportStatus) : ('SUPPORTED' as SupportStatus),
+        status: 'SUPPORTED' as SupportStatus,
         notes:
           id === 'throw' || id === 'catch'
-            ? 'Deterministic 3D ballistic parabola & hand transfer (no rigid-body collision mesh)'
+            ? 'ThrowPhysics3D deterministic ballistic parabola, damped floor/table bounce, tumble spin, and atomic partner catch'
             : undefined,
       },
     ])
@@ -203,16 +244,8 @@ export const COMMAND_REGISTRY = {
       },
     ])
   ) as Record<ShotFraming, CapabilityEntry<ShotFraming>>,
-  proposedScenes: Object.fromEntries(
-    PROPOSED_PHASE2_SCENES.map((id) => [
-      id,
-      {
-        id,
-        status: 'PROPOSED' as SupportStatus,
-        notes: 'Phase 2 roadmap — not yet built in 3D scene registry',
-      },
-    ])
-  ) as Record<(typeof PROPOSED_PHASE2_SCENES)[number], CapabilityEntry>,
+  proposedScenes: {} as Record<string, CapabilityEntry>,
+  themePacks: THEME_PACKS,
 } as const;
 
 export function isSupportedAction(value: string): value is ActionType {

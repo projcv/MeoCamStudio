@@ -1,16 +1,18 @@
-# Changelog — Studio 3D Engine
+# CHANGELOG — Studio 3D Engine & AI Script SKILL
 
-## v3.0.0 — Engine Phase 1 Upgrade (Real 3D Renderer & Core Pipeline)
+## v3.1.0 (Phase 2 Complete — 27 3D Scenes, ThrowPhysics3D, Theme Packs, Zero TS Errors)
+- **10 New Real-Meter 3D Scenes (`17 -> 27` Canonical SceneSpecV3 Environments)**:
+  - `kitchen_home`, `living_room_modern`, `rice_field_farm`, `workshop_garage`, `hospital_clinic`, `train_station`, `underwater_reef`, `city_street_day`, `park_garden`, `mountain_pass`.
+  - Added 30+ custom procedural 3D furniture & landmark `meshKind` builders in `src/scene/dress/dress.ts` and custom exterior architectures in `src/scene/build/buildShell.ts` (seabed coral arch & caustic shafts, terraced golden-green rice paddies, vaulted railway platform & tracks, formal park walkways & cherry blossoms, highland cliffs & pass road).
+- **`ThrowPhysics3D` (`PARTIALLY_SUPPORTED -> SUPPORTED`)**:
+  - Added `studio-core/src/engine/physics/ThrowPhysics3D.ts`: deterministic ballistic gravity arc, floor/table surface collision with 2 damped restitution bounces, tumble spin Euler angles, `dust_puff` impact FX, and atomic partner-catch interception.
+  - Wired `stageThrownPropSlot` into `src/components/StudioViewport3D.tsx` to render airborne/bouncing thrown props cleanly in world space with automatic cleanup on unmount.
+- **7 Curated Theme Packs Registry**:
+  - Added `THEME_PACKS` to `CommandRegistry.ts` and synchronized `agentScriptGuide.ts` Section 12 & `/docs/` to v3.1.
+- **Project-Wide TypeScript Cleanliness**:
+  - Removed 3 stale orphaned character build modules (`buildAccessories.ts`, `buildHeadwear.ts`, `buildOutfit.ts`), bringing `tsc --noEmit` to **0 errors project-wide**.
 
-### Added
-- **Animation System (`studio-core/src/engine/actions/`)**: Mở rộng từ 13 → **41 hành động 3D** (`run`, `jump`, `crouch`, `kneel`, `sit`, `stand_up`, `lie_down`, `sneak`, `clap`, `bow`, `nod`, `shake_head`, `shrug`, `think`, `angry_stomp`, `scared_cower`, `celebrate`, `dance`, `hug`, `write`, `read`, `drink`, `cook`, `sweep`, `dig`, `cut`, `photograph`, `use_phone`), bổ sung `blendActorPoses()`, metadata từng hành động, và fallback an toàn về `idle`.
-- **Advanced IK & Object Interaction (`studio-core/src/engine/interaction/verbs.ts`, `Actor3D.ts`, `StudioViewport3D.tsx`)**: Mở rộng từ 13 → **44 động từ IK** và 6 → **10 chế độ `interact=`** (`ride_on`, `drive`, `pet`, `feed`), hỗ trợ nội suy đường đi `to=(x,z) speed=` cho `@object`, tư thế `kneelBlend`/`lieBlend`/`crouchBlend`/`rideBlend` trên `Actor3D`, và quỹ đạo ném parabol `throw`/`catch` (`PARTIALLY_SUPPORTED`).
-- **Mood & Emotion (`studio-core/src/tokens/face.ts`, `FaceRig3D.ts`, `acting.ts`)**: Mở rộng 5 → **11 Mood** và 8 → **17 biểu cảm khuôn mặt (`expression=`)** với lông mày bất đối xứng, ửng má, và điều tốc diễn xuất theo năng lượng cảm xúc.
-- **Weather & Lighting Engine (`WeatherController3D.ts`, `LightingController3D.ts`)**: Thêm `@weather` (7 loại thời tiết InstancedMesh 3D, sấm chớp bão xác định, sương mù, giới hạn hạt theo `QualityTier`) và `@lighting` (10 preset, đường cong Kelvin `kelvinToColor`, chuyển mượt theo `duration_sec`, hỗ trợ cả V2 và V3 scene).
-- **Advanced Camera (`CameraRig3D.ts`)**: Thêm `dolly`, `pan`, `tilt`, `cam_target`, `track`, `cam_duration`, `cam_shake`, `dutch_angle`, `close_up`, `two_shot`, `framing`, chống xuyên tường `roomBounds`, bảo toàn góc quay trên cảnh V3 và giữ bố cục riêng 16:9 / 9:16.
-- **Crowd Engine (`CrowdController3D.ts`)**: Nâng hỗ trợ từ 4 → tối đa **12 diễn viên quần chúng**, 19 hành vi (`extras_action=`), 4 đội hình (`arc|line|cluster|scatter`), độ trễ & lệch pha xác định theo seed.
-- **Core Pipeline (`CommandRegistry.ts`, `StateManager.ts`, `scriptParser.ts`, `planner.ts`)**: Thêm sổ đăng ký năng lực tập trung, quản lý trạng thái xuyên dòng + reset theo cảnh, mức `info` trên linter, 11 mã kiểm duyệt Phase 1, và chia shot theo weather/lighting/expression/camera_params/crowd.
-- **Automated Tests & Docs**: Bổ sung bộ 10 kịch bản kiểm thử Phase 1 (`studio-core/test/engine-phase1.test.ts`), cập nhật `src/studio/agentScriptGuide.ts` (v3.0) và 9 tài liệu kỹ thuật trong `/docs/`.
-
-### Backward Compatibility
-- 100% kịch bản SKILL v2.0 (24 nhân vật, 17 cảnh 3D, 9 camera intents, 118 vật thể 3D, 36 đạo cụ IK, 13 actions/verbs gốc, 5 moods gốc, 11 FX2D, 21 SFX, 10 BGM) tiếp tục hoạt động nguyên vẹn không cần sửa đổi.
+## v3.0.0 (Phase 1 Complete — 7 Engine Subsystems)
+- Expanded actions (`17 -> 41`), interaction verbs (`12 -> 44`), moods (`6 -> 11`), facial expressions (`9 -> 17`), object interactions (`6 -> 10`).
+- Added `WeatherController3D` (7 instanced weather types), `LightingController3D` (10 presets + Kelvin + smooth interpolation), `CameraDirector3D` (11 advanced camera params + framing + wall collision avoidance), `CrowdController3D` (19 crowd actions + 4 formations + phase stagger), `CommandRegistry.ts`, and `ScriptValidator` Phase 1 lint rules.
+- Full backward compatibility with all legacy v2.0 scripts.

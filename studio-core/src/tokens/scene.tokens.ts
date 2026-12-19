@@ -22,6 +22,16 @@ export const CANONICAL_SCENE_IDS = [
   'war_battlefield',
   'prehistoric_valley',
   'tropical_island',
+  'kitchen_home',
+  'living_room_modern',
+  'rice_field_farm',
+  'workshop_garage',
+  'hospital_clinic',
+  'train_station',
+  'underwater_reef',
+  'city_street_day',
+  'park_garden',
+  'mountain_pass',
 ] as const;
 
 export type CanonicalSceneId = (typeof CANONICAL_SCENE_IDS)[number];
@@ -55,6 +65,7 @@ export const SCENE_ID_ALIASES: Readonly<Record<string, CanonicalSceneId>> = {
   village_yard_dusk: 'village_yard',
   market_edge: 'market_edge',
   market_dawn: 'market_edge',
+  market_morning: 'market_edge',
   bedroom_old: 'bedroom_old',
   old_bedroom: 'bedroom_old',
   war_battlefield: 'war_battlefield',
@@ -63,6 +74,30 @@ export const SCENE_ID_ALIASES: Readonly<Record<string, CanonicalSceneId>> = {
   dino_valley: 'prehistoric_valley',
   tropical_island: 'tropical_island',
   island_beach: 'tropical_island',
+  beach_sunset: 'tropical_island',
+  kitchen_home: 'kitchen_home',
+  kitchen: 'kitchen_home',
+  living_room_modern: 'living_room_modern',
+  living_room: 'living_room_modern',
+  rice_field_farm: 'rice_field_farm',
+  farm_field: 'rice_field_farm',
+  workshop_garage: 'workshop_garage',
+  garage: 'workshop_garage',
+  hospital_clinic: 'hospital_clinic',
+  hospital_room: 'hospital_clinic',
+  clinic: 'hospital_clinic',
+  train_station: 'train_station',
+  railway_station: 'train_station',
+  bus_stop: 'city_street_day',
+  underwater_reef: 'underwater_reef',
+  ocean_reef: 'underwater_reef',
+  underwater: 'underwater_reef',
+  city_street_day: 'city_street_day',
+  city_street: 'city_street_day',
+  park_garden: 'park_garden',
+  park_bench: 'park_garden',
+  mountain_pass: 'mountain_pass',
+  mountain_road: 'mountain_pass',
 };
 
 /** Strictly resolves any scene id/alias to CanonicalSceneId; throws on invalid id (Rule 5). */
@@ -71,7 +106,7 @@ export function resolveCanonicalSceneId(rawId: string): CanonicalSceneId {
   const mapped = SCENE_ID_ALIASES[key];
   if (!mapped) {
     throw new Error(
-      `[SceneSpec] Unknown scene id "${rawId}". Expected one of: ${CANONICAL_SCENE_IDS.join(', ')} (or plan aliases village_yard_dusk, market_dawn, old_bedroom, battlefield, dino_valley, island_beach).`
+      `[SceneSpec] Unknown scene id "${rawId}". Expected one of: ${CANONICAL_SCENE_IDS.join(', ')} (or supported aliases).`
     );
   }
   return mapped;
@@ -119,6 +154,16 @@ export const SCENE_TOKENS = {
     war_battlefield: { w: 24.0, h: 5.0, peakH: 6.5, d: 24.0 },
     prehistoric_valley: { w: 24.0, h: 5.2, peakH: 6.8, d: 24.0 },
     tropical_island: { w: 24.0, h: 4.8, peakH: 6.2, d: 24.0 },
+    kitchen_home: { w: 7.4, h: 3.2, peakH: 3.4, d: 6.0 },
+    living_room_modern: { w: 8.4, h: 3.3, peakH: 3.5, d: 6.6 },
+    rice_field_farm: { w: 24.0, h: 4.4, peakH: 5.8, d: 24.0 },
+    workshop_garage: { w: 8.8, h: 3.6, peakH: 3.8, d: 7.2 },
+    hospital_clinic: { w: 7.6, h: 3.3, peakH: 3.5, d: 6.4 },
+    train_station: { w: 12.0, h: 4.8, peakH: 5.8, d: 24.0 },
+    underwater_reef: { w: 24.0, h: 5.2, peakH: 6.8, d: 24.0 },
+    city_street_day: { w: 9.2, h: 5.0, peakH: 5.8, d: 24.0 },
+    park_garden: { w: 24.0, h: 5.0, peakH: 6.4, d: 24.0 },
+    mountain_pass: { w: 24.0, h: 5.6, peakH: 7.4, d: 24.0 },
   },
 
   /** Architectural detailing constants (B2 & B4) */

@@ -267,6 +267,136 @@ function getShellPalette(spec: SceneSpecV3): ShellPalette {
         glowHex: '#ffe08a',
         apronHex: '#d9bc7e',
       };
+    case 'kitchen_home':
+      return {
+        wallHex: '#f5ebd6',
+        wainscotHex: '#8fa99b',
+        floorHex: '#dfd3bc',
+        rugHex: '#c46c4e',
+        woodHex: '#6c492b',
+        stoneHex: '#a5a198',
+        tileHex: '#b86240',
+        accentHex: '#e09843',
+        glowHex: '#ffe1a6',
+        apronHex: '#c5b89d',
+      };
+    case 'living_room_modern':
+      return {
+        wallHex: '#ece7df',
+        wainscotHex: '#6d7b8a',
+        floorHex: '#b99368',
+        rugHex: '#3f6a7d',
+        woodHex: '#5c4028',
+        stoneHex: '#8b9099',
+        tileHex: '#535f6d',
+        accentHex: '#d98c3e',
+        glowHex: '#ffdf9e',
+        apronHex: '#a8a399',
+      };
+    case 'rice_field_farm':
+      return {
+        wallHex: '#e6d7aa',
+        wainscotHex: '#7a5430',
+        floorHex: '#9a8458',
+        rugHex: '#859c44',
+        woodHex: '#5e3d21',
+        stoneHex: '#8b8577',
+        tileHex: '#c25b34',
+        accentHex: '#d9a438',
+        glowHex: '#ffe084',
+        apronHex: '#7f9940',
+      };
+    case 'workshop_garage':
+      return {
+        wallHex: '#aeb5bd',
+        wainscotHex: '#4f5a66',
+        floorHex: '#798088',
+        rugHex: '#b83d2e',
+        woodHex: '#444b54',
+        stoneHex: '#6b727a',
+        tileHex: '#3c434c',
+        accentHex: '#e67c2e',
+        glowHex: '#eef6ff',
+        apronHex: '#6e757d',
+      };
+    case 'hospital_clinic':
+      return {
+        wallHex: '#e6f1f0',
+        wainscotHex: '#78b0b3',
+        floorHex: '#d8e3e4',
+        rugHex: '#4f96a0',
+        woodHex: '#557680',
+        stoneHex: '#9db0b5',
+        tileHex: '#4d828c',
+        accentHex: '#e04f4f',
+        glowHex: '#f0fcff',
+        apronHex: '#c3d2d4',
+      };
+    case 'train_station':
+      return {
+        wallHex: '#dfd4be',
+        wainscotHex: '#4e5d6b',
+        floorHex: '#9c9a93',
+        rugHex: '#d9a326',
+        woodHex: '#4d3b2b',
+        stoneHex: '#888b8f',
+        tileHex: '#8f4732',
+        accentHex: '#d9a326',
+        glowHex: '#ffe599',
+        apronHex: '#7c7e80',
+      };
+    case 'underwater_reef':
+      return {
+        wallHex: '#1f7a96',
+        wainscotHex: '#155a75',
+        floorHex: '#c9be97',
+        rugHex: '#3fa9b8',
+        woodHex: '#3d5866',
+        stoneHex: '#4a7a8c',
+        tileHex: '#2e8da6',
+        accentHex: '#f43f5e',
+        glowHex: '#67e8f9',
+        apronHex: '#9eb8a8',
+      };
+    case 'city_street_day':
+      return {
+        wallHex: '#e6d8be',
+        wainscotHex: '#727b85',
+        floorHex: '#4e545e',
+        rugHex: '#9ea5ae',
+        woodHex: '#5e4633',
+        stoneHex: '#9da1a6',
+        tileHex: '#bd603e',
+        accentHex: '#2b8ed9',
+        glowHex: '#fff4cf',
+        apronHex: '#8c9096',
+      };
+    case 'park_garden':
+      return {
+        wallHex: '#d8e0c5',
+        wainscotHex: '#5a7a48',
+        floorHex: '#69914b',
+        rugHex: '#b3aa96',
+        woodHex: '#5f4226',
+        stoneHex: '#999487',
+        tileHex: '#b85337',
+        accentHex: '#e87954',
+        glowHex: '#ffe596',
+        apronHex: '#5d8342',
+      };
+    case 'mountain_pass':
+      return {
+        wallHex: '#8f9aa3',
+        wainscotHex: '#555d63',
+        floorHex: '#575c63',
+        rugHex: '#6e7655',
+        woodHex: '#4f3a27',
+        stoneHex: '#767d82',
+        tileHex: '#5c666e',
+        accentHex: '#ea8c2e',
+        glowHex: '#ffe29c',
+        apronHex: '#5f7349',
+      };
     case 'village_yard':
     default:
       return {
@@ -1724,6 +1854,168 @@ function buildExteriorArchitecture(
           });
         }
       }
+    }
+  } else if (spec.id === 'underwater_reef') {
+    // Shimmering seabed canyon with coral arches, basalt reef shelves & descending sunlit water rays
+    const reefRockMat = pool.getToon({ color: '#396d82', map: stoneTex, layer: 'back' });
+    const coralTeal = pool.getToon({ color: '#14b8a6', layer: 'mid' });
+    const coralRose = pool.getToon({ color: '#fb7185', layer: 'mid' });
+    const coralGold = pool.getToon({ color: '#f59e0b', layer: 'mid' });
+    const causticMat = createStyleToonMaterial({
+      color: '#7dd3fc',
+      emissive: '#38bdf8',
+      emissiveIntensity: 0.6,
+      layer: 'back',
+    });
+    causticMat.transparent = true;
+    causticMat.opacity = 0.16;
+    causticMat.side = THREE.DoubleSide;
+
+    // Dramatic stone reef arch framing the back skyline
+    solidBatch.add(reefRockMat, new THREE.CylinderGeometry(1.1, 1.8, 7.2, 8), { pos: [-5.8, 3.6, -9.8] });
+    solidBatch.add(reefRockMat, new THREE.CylinderGeometry(1.1, 1.8, 7.2, 8), { pos: [5.8, 3.6, -9.8] });
+    solidBatch.add(reefRockMat, new THREE.BoxGeometry(13.2, 1.8, 2.4), { pos: [0, 7.1, -9.8] });
+
+    // Ring of reef rock shelves, brain corals & branching reef walls
+    for (let i = 0; i < 16; i++) {
+      const ang = (i / 16) * Math.PI * 2 + 0.18;
+      if (ang > 1.15 && ang < 2.0) continue;
+      const rad = 9.4 + (i % 3) * 1.5;
+      const rx = Math.cos(ang) * rad;
+      const rz = Math.sin(ang) * rad;
+      const rh = 1.8 + (i % 4) * 0.9;
+      detailBatch.add(reefRockMat, new THREE.DodecahedronGeometry(1.6 + (i % 2) * 0.6, 0), {
+        pos: [rx, rh * 0.45, rz],
+        scale: [1.1, rh * 0.42, 1.0],
+      });
+      const cMat = i % 3 === 0 ? coralRose : i % 3 === 1 ? coralTeal : coralGold;
+      detailBatch.add(cMat, new THREE.DodecahedronGeometry(0.68, 0), {
+        pos: [rx * 0.92, rh * 0.85, rz * 0.92],
+      });
+    }
+
+    // Descending underwater sunbeams from the ocean surface
+    for (let r = -2; r <= 2; r++) {
+      detailBatch.add(causticMat, new THREE.ConeGeometry(1.5, 11.5, 8, 1, true), {
+        pos: [r * 3.4, 5.8, -3.5 + (r % 2) * 2.4],
+        rot: [0.12, 0, -0.18],
+      });
+    }
+  } else if (spec.id === 'rice_field_farm') {
+    // Terraced golden-green rice paddies, earthen bunds, irrigation channels & wooden farm barn
+    const paddyGreen = pool.getToon({ color: '#6ea842', layer: 'back' });
+    const paddyGold = pool.getToon({ color: '#cfa33e', layer: 'back' });
+    const bundDirt = pool.getToon({ color: '#7d623d', map: stoneTex, layer: 'back' });
+    const canalWater = pool.getToon({ color: '#3b8fb0', layer: 'back' });
+
+    // Surrounding golden & emerald rice terraces
+    for (let s = -1; s <= 1; s += 2) {
+      for (let row = 0; row < 3; row++) {
+        const rx = s * (8.4 + row * 2.8);
+        detailBatch.add(row % 2 === 0 ? paddyGold : paddyGreen, new THREE.BoxGeometry(2.5, 0.36, 18.0), {
+          pos: [rx, 0.18 + row * 0.14, -1.0],
+        });
+        detailBatch.add(bundDirt, new THREE.BoxGeometry(0.32, 0.44, 18.2), {
+          pos: [rx - s * 1.32, 0.22 + row * 0.12, -1.0],
+        });
+      }
+    }
+    // Irrigation ditch across the north border
+    detailBatch.add(canalWater, new THREE.BoxGeometry(24.0, 0.12, 1.5), { pos: [0, 0.04, -8.8] });
+
+    // Thatched rural farm barn on north-west ridge
+    const barnWall = pool.getToon({ color: '#c49b6c', map: woodTex, layer: 'back' });
+    const thatchRoof = pool.getToon({ color: '#c29a3b', layer: 'back' });
+    solidBatch.add(barnWall, new THREE.BoxGeometry(5.6, 2.8, 3.6), { pos: [-5.6, 1.4, -11.4] });
+    solidBatch.add(thatchRoof, new THREE.ConeGeometry(4.4, 2.1, 4), {
+      pos: [-5.6, 3.85, -11.4],
+      rot: [0, Math.PI * 0.25, 0],
+    });
+  } else if (spec.id === 'train_station') {
+    // Raised concrete platform, tactile yellow edge strip, twin steel rail tracks, wooden sleepers & canopy
+    const railSteel = pool.getToon({ color: '#64748b', layer: 'back' });
+    const safetyYellow = pool.getToon({ color: '#eab308', layer: 'mid' });
+    const canopyMat = pool.getToon({ color: '#334155', layer: 'back' });
+    const glassCanopy = pool.getToon({ color: '#93c5fd', layer: 'back' });
+
+    // Raised platform floor on west half + yellow warning line
+    solidBatch.add(stoneMat, new THREE.BoxGeometry(5.8, 0.42, 24.0), { pos: [-3.1, 0.21, 0] });
+    detailBatch.add(safetyYellow, new THREE.BoxGeometry(0.28, 0.03, 24.0), { pos: [-0.45, 0.43, 0] });
+
+    // Vaulted station canopy pillars & overhang
+    for (let z = -9; z <= 9; z += 4.5) {
+      solidBatch.add(canopyMat, new THREE.CylinderGeometry(0.14, 0.16, 4.4, 8), { pos: [-4.2, 2.4, z] });
+    }
+    solidBatch.add(canopyMat, new THREE.BoxGeometry(5.4, 0.22, 22.0), { pos: [-3.2, 4.6, 0] });
+    detailBatch.add(glassCanopy, new THREE.BoxGeometry(2.4, 0.08, 21.0), { pos: [-1.4, 4.72, 0] });
+
+    // Twin steel rails + wooden railway sleepers on the east half
+    for (const railX of [1.4, 2.85]) {
+      detailBatch.add(railSteel, new THREE.BoxGeometry(0.11, 0.12, 24.0), { pos: [railX, 0.14, 0] });
+    }
+    for (let z = -11.5; z <= 11.5; z += 0.85) {
+      detailBatch.add(woodDarkMat, new THREE.BoxGeometry(2.35, 0.08, 0.22), { pos: [2.12, 0.05, z] });
+    }
+    // Far platform wall & station sign
+    const stationWallMat = pool.getToon({ color: pal.wallHex, map: stoneTex, layer: 'back' });
+    solidBatch.add(stationWallMat, new THREE.BoxGeometry(0.4, 3.6, 24.0), { pos: [5.6, 1.8, 0] });
+  } else if (spec.id === 'park_garden') {
+    // Formal stone garden walkways, trimmed boxwood hedges & flowering park trees
+    const pathMat = pool.getToon({ color: '#c4baa4', map: stoneTex, layer: 'back' });
+    const hedgeMat = pool.getToon({ color: '#2f6d34', layer: 'back' });
+    const blossomMat = pool.getToon({ color: '#f472b6', layer: 'mid' });
+
+    // Crossed stone garden promenade & central plaza circle
+    detailBatch.add(pathMat, new THREE.CylinderGeometry(4.4, 4.5, 0.06, 20), { pos: [0, 0.03, 0] });
+    detailBatch.add(pathMat, new THREE.BoxGeometry(2.6, 0.05, 22.0), { pos: [0, 0.025, 0] });
+    detailBatch.add(pathMat, new THREE.BoxGeometry(22.0, 0.05, 2.6), { pos: [0, 0.025, 0] });
+
+    // Trimmed boxwood hedges framing the 4 lawn quadrants
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        solidBatch.add(hedgeMat, new THREE.BoxGeometry(5.2, 0.72, 0.58), { pos: [sx * 5.6, 0.36, sz * 2.2] });
+        solidBatch.add(hedgeMat, new THREE.BoxGeometry(0.58, 0.72, 5.2), { pos: [sx * 2.2, 0.36, sz * 5.6] });
+      }
+    }
+
+    // Ring of ornamental park trees & pink cherry-blossom accents
+    for (let i = 0; i < 14; i++) {
+      const ang = (i / 14) * Math.PI * 2 + 0.22;
+      if (ang > 1.25 && ang < 1.85) continue;
+      const rad = 10.2 + (i % 2) * 1.4;
+      const tx = Math.cos(ang) * rad;
+      const tz = Math.sin(ang) * rad;
+      detailBatch.add(woodDarkMat, new THREE.CylinderGeometry(0.16, 0.24, 3.4, 7), { pos: [tx, 1.7, tz] });
+      detailBatch.add(i % 3 === 0 ? blossomMat : foliageB, new THREE.DodecahedronGeometry(1.75, 0), {
+        pos: [tx, 4.1, tz],
+      });
+    }
+  } else if (spec.id === 'mountain_pass') {
+    // Dramatic highland granite cliffs on west, asphalt pass lane markings, pine ridges & valley overlook on east
+    const cliffMat = pool.getToon({ color: '#6b727a', map: stoneTex, layer: 'back' });
+    const cliffDark = pool.getToon({ color: '#4b5563', layer: 'back' });
+    const laneYellow = pool.getToon({ color: '#facc15', layer: 'mid' });
+
+    // Center dashed yellow mountain road line
+    for (let z = -10.5; z <= 10.5; z += 2.6) {
+      detailBatch.add(laneYellow, new THREE.BoxGeometry(0.18, 0.025, 1.3), { pos: [0, 0.015, z] });
+    }
+    // Towering stepped granite rock cliffs along the west side
+    for (let z = -10; z <= 10; z += 3.6) {
+      const ch = 6.2 + ((Math.abs(Math.round(z)) * 3) % 4) * 1.2;
+      solidBatch.add(cliffMat, new THREE.BoxGeometry(5.5, ch, 4.2), { pos: [-9.2, ch * 0.5, z] });
+      detailBatch.add(cliffDark, new THREE.DodecahedronGeometry(2.4, 0), { pos: [-7.2, ch * 0.35, z + 0.8] });
+    }
+    // Distant highland blue peaks rising across the eastern valley
+    for (let p = -1; p <= 1; p++) {
+      detailBatch.add(cliffDark, new THREE.ConeGeometry(7.5, 11.5 + Math.abs(p) * 2.5, 6), {
+        pos: [17.5, 4.2, p * 9.5 - 4.0],
+      });
+    }
+    // Highland pine clusters clinging to ridges
+    for (let z = -9; z <= 9; z += 4.5) {
+      detailBatch.add(woodDarkMat, new THREE.CylinderGeometry(0.14, 0.24, 3.2, 6), { pos: [-6.4, 1.6, z] });
+      detailBatch.add(foliageA, new THREE.ConeGeometry(1.4, 3.2, 7), { pos: [-6.4, 3.8, z] });
     }
   } else if (spec.kind === 'forest') {
     // Multi-species woodland: pines + spreading broadleaf multi-lobe trees + mossy rocks + wildflower trail
