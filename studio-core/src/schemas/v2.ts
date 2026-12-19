@@ -169,6 +169,7 @@ export const SceneSpecSchema = z.object({
 });
 
 export const InteractionVerbSchema = z.enum([
+  // Legacy 13 verbs (preserved verbatim)
   'walk_to',
   'look_at',
   'pick_up',
@@ -182,6 +183,40 @@ export const InteractionVerbSchema = z.enum([
   'hand_over',
   'read',
   'drink',
+  // Phase 1 Locomotion & Posture verbs
+  'run_to',
+  'turn_to',
+  'kneel',
+  'lie_down',
+  'bow',
+  'stand',
+  'crouch',
+  'jump',
+  // Phase 1 Social & Expressive verbs
+  'wave',
+  'nod',
+  'clap',
+  'hug',
+  'shake_hand',
+  'high_five',
+  // Phase 1 Object, Animal & Vehicle IK verbs
+  'pet',
+  'feed',
+  'ride_on',
+  'drive',
+  'dismount',
+  'push',
+  'pull',
+  'throw',
+  'catch',
+  'receive',
+  'eat',
+  'play',
+  'write',
+  'sweep',
+  'dig',
+  'cut',
+  'photograph',
 ]);
 
 export const InteractionStepSchema = z.object({

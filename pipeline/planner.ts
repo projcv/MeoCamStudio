@@ -103,9 +103,18 @@ function buildShotRangePlan(
 
     const sceneChanged = line.scene !== first.scene;
     const moodChanged = line.mood !== first.mood;
+    const expressionChanged = line.expression !== first.expression;
     const speakerChanged = line.speaker !== first.speaker;
     const cameraChanged = Boolean(line.camera_intent && line.camera_intent !== first.camera_intent);
+    const cameraParamsChanged =
+      JSON.stringify(line.camera_params ?? null) !== JSON.stringify(first.camera_params ?? null);
     const extrasChanged = (line.extras?.join(',') ?? '') !== (first.extras?.join(',') ?? '');
+    const crowdChanged =
+      JSON.stringify(line.crowd ?? null) !== JSON.stringify(first.crowd ?? null);
+    const weatherChanged =
+      JSON.stringify(line.weather ?? null) !== JSON.stringify(first.weather ?? null);
+    const lightingChanged =
+      JSON.stringify(line.lighting ?? null) !== JSON.stringify(first.lighting ?? null);
     const objectsChanged =
       JSON.stringify(line.scene_objects ?? []) !== JSON.stringify(first.scene_objects ?? []);
     const hasDistinctAct = (line.act?.length ?? 0) > 0 && (first.act?.length ?? 0) > 0;
@@ -114,9 +123,14 @@ function buildShotRangePlan(
     if (
       sceneChanged ||
       moodChanged ||
+      expressionChanged ||
       speakerChanged ||
       cameraChanged ||
+      cameraParamsChanged ||
       extrasChanged ||
+      crowdChanged ||
+      weatherChanged ||
+      lightingChanged ||
       objectsChanged ||
       hasDistinctAct ||
       exceedsMax
@@ -211,6 +225,11 @@ function buildShotRangePlan(
     const sceneObjects = Array.from(sceneObjectsMap.values());
     const lookAt = groupLines.find((l) => l.look_at)?.look_at ?? null;
     const timeOfDay = groupLines.find((l) => l.time_of_day)?.time_of_day;
+    const expression = groupLines.find((l) => l.expression)?.expression;
+    const cameraParams = groupLines.find((l) => l.camera_params)?.camera_params;
+    const crowd = groupLines.find((l) => l.crowd)?.crowd;
+    const weather = groupLines.find((l) => l.weather)?.weather;
+    const lighting = groupLines.find((l) => l.lighting)?.lighting;
     const bgm = groupLines.find((l) => l.bgm)?.bgm ?? script.frontmatter.bgm;
     const transition = firstLine.transition;
     const voiceOver = firstLine.voice_over;
@@ -230,17 +249,22 @@ function buildShotRangePlan(
       required_visual: visuals,
       assets: [firstLine.scene, ...visuals, ...sceneObjects.map((o) => o.asset_id)],
       camera_intent: cameraIntent,
+      camera_params: cameraParams,
       mood: firstLine.mood,
+      expression,
       action,
       speaker: firstLine.speaker,
       partner,
       extras,
+      crowd,
       scene_objects: sceneObjects,
       holding_prop: holdingProp,
       act: actSteps,
       fx: fxList,
       look_at: lookAt,
       time_of_day: timeOfDay,
+      weather,
+      lighting,
       bgm,
       transition,
       voice_over: voiceOver,
@@ -349,15 +373,20 @@ export function computeShotChunkHash(
     envVersion,
     propVersions,
     camera_intent: shot.camera_intent,
+    camera_params: shot.camera_params,
     mood: shot.mood,
+    expression: shot.expression,
     action: shot.action,
     holding_prop: shot.holding_prop,
     act: shot.act,
     fx: shot.fx,
     partner: shot.partner,
     extras: shot.extras,
+    crowd: shot.crowd,
     scene_objects: shot.scene_objects,
     time_of_day: shot.time_of_day,
+    weather: shot.weather,
+    lighting: shot.lighting,
     lineTexts,
     tier,
     tokenH: TOKENS.H,

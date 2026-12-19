@@ -131,6 +131,10 @@ export const Character3DInteractionSchema = z.enum([
   'sit_on',
   'look_at',
   'follow_character',
+  'ride_on',
+  'drive',
+  'pet',
+  'feed',
 ]);
 export type Character3DInteraction = z.infer<typeof Character3DInteractionSchema>;
 

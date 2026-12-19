@@ -3,7 +3,40 @@ import { Fx2dTypeSchema, InteractionStepSchema } from './v2';
 
 export const QualityTierSchema = z.enum(['high', 'mid', 'low']);
 export const TimeOfDaySchema = z.enum(['day', 'dusk', 'night']);
-export const MoodSchema = z.enum(['dramatic', 'intense', 'sad', 'witty', 'neutral']);
+export const MoodSchema = z.enum([
+  'dramatic',
+  'intense',
+  'sad',
+  'witty',
+  'neutral',
+  'happy',
+  'scared',
+  'angry',
+  'warm',
+  'mysterious',
+  'surprised',
+]);
+
+export const ExpressionSchema = z.enum([
+  'neutral',
+  'happy',
+  'laugh',
+  'sad',
+  'angry',
+  'surprised',
+  'scared',
+  'thinking',
+  'smug',
+  'suspicious',
+  'embarrassed',
+  'confused',
+  'suffering',
+  'confident',
+  'proud',
+  'tired',
+  'sleepy',
+]);
+
 export const ActionSchema = z.enum([
   'idle',
   'talk',
@@ -18,6 +51,34 @@ export const ActionSchema = z.enum([
   'neutral',
   'hold',
   'carry',
+  'run',
+  'jump',
+  'crouch',
+  'crawl',
+  'walk_back',
+  'kneel',
+  'lie_down',
+  'bow',
+  'stand',
+  'sit',
+  'stand_up',
+  'nod',
+  'clap',
+  'hug',
+  'laugh',
+  'dance',
+  'celebrate',
+  'shrug',
+  'push',
+  'pull',
+  'throw',
+  'catch',
+  'sweep',
+  'dig',
+  'cut',
+  'write',
+  'photograph',
+  'play',
 ]);
 export const BodyVariantSchema = z.enum(['standard', 'belly_chief', 'elder', 'woman_tuthan']);
 export const CameraIntentSchema = z.enum([
@@ -63,9 +124,118 @@ export const ScriptObjectInteractionSchema = z.enum([
   'walk_and_interact',
   'look_at',
   'follow_character',
+  'ride_on',
+  'drive',
+  'pet',
+  'feed',
 ]);
 
 export const SceneTransitionSchema = z.enum(['cut', 'fade', 'wipe']);
+
+export const WeatherTypeSchema = z.enum([
+  'clear',
+  'cloudy',
+  'rain',
+  'storm',
+  'fog',
+  'snow',
+  'wind',
+]);
+
+export const WeatherDirectiveSchema = z.object({
+  type: WeatherTypeSchema.default('clear'),
+  intensity: z.number().min(0).max(1).default(0.6),
+  wind: z.number().min(0).max(1).default(0.25),
+  wind_dir_deg: z.number().min(-360).max(360).default(25),
+  rain_density: z.number().min(0).max(1).optional(),
+  fog_density: z.number().min(0).max(1).optional(),
+  fog: z.number().min(0).max(1).optional(),
+  cloud: z.number().min(0).max(1).optional(),
+  snow_intensity: z.number().min(0).max(1).optional(),
+  duration_sec: z.number().min(0).max(30).default(2.0),
+  hold_sec: z.number().min(0).max(600).optional(),
+});
+
+export const LightingPresetSchema = z.enum([
+  'daylight',
+  'sunset',
+  'sunrise',
+  'night',
+  'moonlight',
+  'warm_indoor',
+  'cold_indoor',
+  'dramatic',
+  'cinematic',
+  'stage',
+]);
+
+export const LightingDirectiveSchema = z.object({
+  preset: LightingPresetSchema.default('daylight'),
+  intensity: z.number().min(0).max(2.5).default(1.0),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  color_temp_k: z.number().min(1800).max(12000).optional(),
+  direction: z.tuple([z.number(), z.number(), z.number()]).optional(),
+  enabled: z.boolean().default(true),
+  duration_sec: z.number().min(0).max(30).default(1.5),
+  fill_intensity: z.number().min(0).max(2.5).optional(),
+  rim_intensity: z.number().min(0).max(2.5).optional(),
+});
+
+export const ShotFramingSchema = z.enum([
+  'close_up',
+  'extreme_close_up',
+  'medium_shot',
+  'two_shot',
+  'group_shot',
+  'full_body',
+]);
+
+export const CameraParamsSchema = z.object({
+  cam_target: z.string().min(1).optional(),
+  cam_duration: z.number().min(0.1).max(15).optional(),
+  cam_shake: z.number().min(0).max(1).optional(),
+  dolly: z.union([z.number().min(-3).max(3), z.enum(['in', 'out', 'zoom_in', 'zoom_out', 'slow', 'fast'])]).optional(),
+  pan: z.union([z.number().min(-3).max(3), z.enum(['left', 'right', 'slow', 'fast'])]).optional(),
+  tilt: z.union([z.number().min(-2).max(2), z.enum(['up', 'down', 'slow', 'fast'])]).optional(),
+  track: z.union([z.boolean(), z.string().min(1)]).optional(),
+  dutch_angle: z.number().min(-35).max(35).optional(),
+  close_up: z.boolean().optional(),
+  two_shot: z.boolean().optional(),
+  framing: ShotFramingSchema.optional(),
+  slow: z.boolean().optional(),
+  dynamic: z.boolean().optional(),
+});
+
+export const CrowdActionSchema = z.enum([
+  'idle',
+  'walk',
+  'run',
+  'clap',
+  'cheer',
+  'raise_hand',
+  'look_at',
+  'react',
+  'panic',
+  'flee',
+  'gather',
+  'chat',
+  'march',
+  'sit',
+  'wave',
+  'bow',
+  'dance',
+  'celebrate',
+  'clean_up',
+]);
+
+export const CrowdDirectiveSchema = z.object({
+  action: CrowdActionSchema.default('idle'),
+  target: z.string().min(1).optional(),
+  delay_sec: z.number().min(0).max(10).default(0),
+  stagger_sec: z.number().min(0).max(3).default(0.18),
+  intensity: z.number().min(0.1).max(1.5).default(1.0),
+  formation: z.enum(['arc', 'line', 'cluster', 'scatter']).default('arc'),
+});
 
 export const ScriptSceneObjectSchema = z.object({
   asset_id: z.string().min(1),
@@ -86,17 +256,22 @@ export const ScriptLineSchema = z.object({
   id: z.string().regex(/^L\d{3,}$/),
   scene: z.string().min(1),
   mood: MoodSchema,
+  expression: ExpressionSchema.optional(),
   speaker: z.string().min(1).default('narrator'),
   visual: z.array(z.string().min(1)).min(1),
   camera_intent: CameraIntentSchema.optional(),
+  camera_params: CameraParamsSchema.optional(),
   action: ActionSchema.optional(),
   act: z.array(InteractionStepSchema).default([]),
   fx: z.array(Fx2dTypeSchema).default([]),
   look_at: z.string().optional(),
   partner: z.string().optional(),
   extras: z.array(z.string().min(1)).default([]),
+  crowd: CrowdDirectiveSchema.optional(),
   scene_objects: z.array(ScriptSceneObjectSchema).default([]),
   time_of_day: TimeOfDaySchema.optional(),
+  weather: WeatherDirectiveSchema.optional(),
+  lighting: LightingDirectiveSchema.optional(),
   bgm: z.string().min(1).optional(),
   transition: SceneTransitionSchema.optional(),
   pause_sec: z.number().min(0).max(10).optional(),
@@ -167,17 +342,22 @@ export const ShotSchema = z.object({
   required_visual: z.array(z.string().min(1)).min(1),
   assets: z.array(z.string().min(1)).min(1),
   camera_intent: CameraIntentSchema,
+  camera_params: CameraParamsSchema.optional(),
   mood: MoodSchema,
+  expression: ExpressionSchema.optional(),
   action: ActionSchema,
   speaker: z.string().min(1).default('narrator'),
   partner: z.string().nullable().default(null),
   extras: z.array(z.string().min(1)).default([]),
+  crowd: CrowdDirectiveSchema.optional(),
   scene_objects: z.array(ScriptSceneObjectSchema).default([]),
   holding_prop: z.string().nullable().default(null),
   act: z.array(InteractionStepSchema).default([]),
   fx: z.array(Fx2dTypeSchema).default([]),
   look_at: z.string().nullable().default(null),
   time_of_day: TimeOfDaySchema.optional(),
+  weather: WeatherDirectiveSchema.optional(),
+  lighting: LightingDirectiveSchema.optional(),
   bgm: z.string().min(1).optional(),
   transition: SceneTransitionSchema.optional(),
   voice_over: z.boolean().optional(),
@@ -337,6 +517,14 @@ export const QaReportSchema = z.object({
   overall_pass: z.boolean(),
 });
 
+export type WeatherType = z.infer<typeof WeatherTypeSchema>;
+export type WeatherDirective = z.infer<typeof WeatherDirectiveSchema>;
+export type LightingPreset = z.infer<typeof LightingPresetSchema>;
+export type LightingDirective = z.infer<typeof LightingDirectiveSchema>;
+export type ShotFraming = z.infer<typeof ShotFramingSchema>;
+export type CameraParams = z.infer<typeof CameraParamsSchema>;
+export type CrowdAction = z.infer<typeof CrowdActionSchema>;
+export type CrowdDirective = z.infer<typeof CrowdDirectiveSchema>;
 export type ScriptSceneObject = z.infer<typeof ScriptSceneObjectSchema>;
 export type ParsedScript = z.infer<typeof ParsedScriptSchema>;
 export type ScriptLine = z.infer<typeof ScriptLineSchema>;

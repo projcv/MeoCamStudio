@@ -356,13 +356,16 @@ export function ScriptPlannerDrawer({
             <div className="max-h-44 overflow-y-auto border-t border-[var(--ui-border)] bg-[var(--ui-surface)] px-5 py-3 space-y-1.5 shrink-0">
               {issues.map((issue, idx) => {
                 const isErr = issue.severity === 'error';
+                const isInfo = issue.severity === 'info';
                 return (
                   <div
                     key={`${issue.code}-${idx}`}
                     className={`text-xs flex items-start gap-2 rounded px-2 py-1 border ${
                       isErr
                         ? 'text-[var(--ui-danger)] bg-[var(--ui-danger-bg)] border-[var(--ui-danger-border)]'
-                        : 'text-[var(--ui-highlight)] bg-[var(--ui-highlight-bg)] border-[var(--ui-highlight-border)]'
+                        : isInfo
+                          ? 'text-[var(--ui-text-muted)] bg-[var(--ui-surface-2)] border-[var(--ui-border)]'
+                          : 'text-[var(--ui-highlight)] bg-[var(--ui-highlight-bg)] border-[var(--ui-highlight-border)]'
                     }`}
                   >
                     <span className="font-mono font-semibold shrink-0">

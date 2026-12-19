@@ -3,6 +3,7 @@ import {
   FACE_TOKENS,
   type BrowStyleId,
   type ExpressionId,
+  type ExpressionPreset,
   type EyeStyleId,
   type MouthShapeId,
   type NoseStyleId,
@@ -359,13 +360,21 @@ export class FaceRig3D {
     this.leftPupilGroup.position.set(gazeX, gazeY, 0);
     this.rightPupilGroup.position.set(gazeX, gazeY, 0);
 
-    // 4. Brows
-    const browRad = THREE.MathUtils.degToRad(preset.browTiltDeg);
-    const browY = this.browBaseY + preset.browLiftH * H;
-    this.leftBrow.position.y = browY;
-    this.rightBrow.position.y = browY;
-    this.leftBrow.rotation.z = -browRad;
-    this.rightBrow.rotation.z = browRad;
+    // 4. Brows (including asymmetric tilt for suspicious / confused / thinking!)
+    const typedPreset: ExpressionPreset = preset;
+    const browRad = THREE.MathUtils.degToRad(typedPreset.browTiltDeg);
+    const asymDeg = typedPreset.browAsymmetryDeg ?? 0;
+    const asymRad = THREE.MathUtils.degToRad(asymDeg);
+    const browY = this.browBaseY + typedPreset.browLiftH * H;
+    this.leftBrow.position.y = browY - (asymDeg ? 0.008 * H : 0);
+    this.rightBrow.position.y = browY + (asymDeg ? 0.012 * H : 0);
+    this.leftBrow.rotation.z = -browRad + asymRad * 0.45;
+    this.rightBrow.rotation.z = browRad + asymRad * 0.65;
+
+    // 4b. Eye slant & blush tint modulation
+    const slantZ = preset.eyeMode === 'angry_slant' ? 0.14 : preset.eyeMode === 'happy_arc' ? -0.08 : 0;
+    this.leftEyeGroup.rotation.z = -slantZ;
+    this.rightEyeGroup.rotation.z = slantZ;
 
     // 5. Mouth viseme / expression switch + loud speech cheat (1.2x)
     const shape = params.mouthShape;

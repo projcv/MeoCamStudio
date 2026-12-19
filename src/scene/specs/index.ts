@@ -21,6 +21,16 @@ import { OLD_BEDROOM_SPEC } from './old_bedroom';
 import { WAR_BATTLEFIELD_SPEC } from './war_battlefield';
 import { PREHISTORIC_VALLEY_SPEC } from './prehistoric_valley';
 import { TROPICAL_ISLAND_SPEC } from './tropical_island';
+import { KITCHEN_HOME_SPEC } from './kitchen_home';
+import { LIVING_ROOM_MODERN_SPEC } from './living_room_modern';
+import { RICE_FIELD_FARM_SPEC } from './rice_field_farm';
+import { WORKSHOP_GARAGE_SPEC } from './workshop_garage';
+import { HOSPITAL_CLINIC_SPEC } from './hospital_clinic';
+import { TRAIN_STATION_SPEC } from './train_station';
+import { UNDERWATER_REEF_SPEC } from './underwater_reef';
+import { CITY_STREET_DAY_SPEC } from './city_street_day';
+import { PARK_GARDEN_SPEC } from './park_garden';
+import { MOUNTAIN_PASS_SPEC } from './mountain_pass';
 
 export const SCENE_SPECS_V3: Readonly<Record<CanonicalSceneId, SceneSpecV3>> = {
   cafe_corner: CAFE_CORNER_SPEC,
@@ -40,6 +50,16 @@ export const SCENE_SPECS_V3: Readonly<Record<CanonicalSceneId, SceneSpecV3>> = {
   war_battlefield: WAR_BATTLEFIELD_SPEC,
   prehistoric_valley: PREHISTORIC_VALLEY_SPEC,
   tropical_island: TROPICAL_ISLAND_SPEC,
+  kitchen_home: KITCHEN_HOME_SPEC,
+  living_room_modern: LIVING_ROOM_MODERN_SPEC,
+  rice_field_farm: RICE_FIELD_FARM_SPEC,
+  workshop_garage: WORKSHOP_GARAGE_SPEC,
+  hospital_clinic: HOSPITAL_CLINIC_SPEC,
+  train_station: TRAIN_STATION_SPEC,
+  underwater_reef: UNDERWATER_REEF_SPEC,
+  city_street_day: CITY_STREET_DAY_SPEC,
+  park_garden: PARK_GARDEN_SPEC,
+  mountain_pass: MOUNTAIN_PASS_SPEC,
 };
 
 export const ALL_SCENE_SPECS_V3: readonly SceneSpecV3[] = CANONICAL_SCENE_IDS.map(
@@ -70,4 +90,14 @@ export {
   WAR_BATTLEFIELD_SPEC,
   PREHISTORIC_VALLEY_SPEC,
   TROPICAL_ISLAND_SPEC,
+  KITCHEN_HOME_SPEC,
+  LIVING_ROOM_MODERN_SPEC,
+  RICE_FIELD_FARM_SPEC,
+  WORKSHOP_GARAGE_SPEC,
+  HOSPITAL_CLINIC_SPEC,
+  TRAIN_STATION_SPEC,
+  UNDERWATER_REEF_SPEC,
+  CITY_STREET_DAY_SPEC,
+  PARK_GARDEN_SPEC,
+  MOUNTAIN_PASS_SPEC,
 };

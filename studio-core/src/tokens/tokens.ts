@@ -7,9 +7,21 @@
 
 export type QualityTier = 'high' | 'mid' | 'low';
 export type AspectMode = '16x9' | '9x16';
-export type MoodType = 'dramatic' | 'intense' | 'sad' | 'witty' | 'neutral';
+export type MoodType =
+  | 'dramatic'
+  | 'intense'
+  | 'sad'
+  | 'witty'
+  | 'neutral'
+  | 'happy'
+  | 'scared'
+  | 'angry'
+  | 'warm'
+  | 'mysterious'
+  | 'surprised';
 
 export type ActionType =
+  // Legacy 13 actions (preserved verbatim)
   | 'idle'
   | 'talk'
   | 'walk'
@@ -22,7 +34,38 @@ export type ActionType =
   | 'cry'
   | 'neutral'
   | 'hold'
-  | 'carry';
+  | 'carry'
+  // Phase 1 Locomotion & Posture
+  | 'run'
+  | 'jump'
+  | 'crouch'
+  | 'crawl'
+  | 'walk_back'
+  | 'kneel'
+  | 'lie_down'
+  | 'bow'
+  | 'stand'
+  | 'sit'
+  | 'stand_up'
+  // Phase 1 Expressive Gestures
+  | 'nod'
+  | 'clap'
+  | 'hug'
+  | 'laugh'
+  | 'dance'
+  | 'celebrate'
+  | 'shrug'
+  // Phase 1 Labor & Prop Manipulation
+  | 'push'
+  | 'pull'
+  | 'throw'
+  | 'catch'
+  | 'sweep'
+  | 'dig'
+  | 'cut'
+  | 'write'
+  | 'photograph'
+  | 'play';
 
 export type BodyVariant = 'standard' | 'belly_chief' | 'elder' | 'woman_tuthan';
 
@@ -353,13 +396,46 @@ export const TOKENS = {
     minContrastRatioHeadBg: 3.0,
   },
 
-  /** Mood -> allowed ActionType whitelist (Section 6.2) */
+  /** Mood -> allowed ActionType whitelist (v2.0 + Phase 1 Engine Upgrade) */
   moodActions: {
-    dramatic: ['walk', 'hold', 'point', 'talk', 'neutral', 'carry', 'shock_jump', 'idle'],
-    intense: ['shock_jump', 'point', 'walk', 'push_cart', 'talk', 'carry', 'hold'],
-    sad: ['cry', 'neutral', 'idle', 'hold', 'walk', 'talk'],
-    witty: ['wave', 'laugh_bounce', 'point', 'talk', 'eat', 'idle', 'walk', 'hold'],
-    neutral: ['idle', 'talk', 'walk', 'neutral', 'hold', 'carry', 'eat', 'point', 'wave'],
+    dramatic: [
+      'walk', 'hold', 'point', 'talk', 'neutral', 'carry', 'shock_jump', 'idle',
+      'run', 'jump', 'kneel', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'push', 'pull', 'throw', 'catch', 'cut', 'write', 'photograph', 'walk_back', 'crouch',
+    ],
+    intense: [
+      'shock_jump', 'point', 'walk', 'push_cart', 'talk', 'carry', 'hold',
+      'run', 'jump', 'crouch', 'crawl', 'walk_back', 'kneel', 'stand', 'push', 'pull', 'throw', 'catch', 'dig', 'cut', 'sweep',
+    ],
+    sad: [
+      'cry', 'neutral', 'idle', 'hold', 'walk', 'talk',
+      'kneel', 'lie_down', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'hug', 'shrug', 'crouch', 'walk_back', 'write',
+    ],
+    witty: [
+      'wave', 'laugh_bounce', 'point', 'talk', 'eat', 'idle', 'walk', 'hold',
+      'run', 'jump', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'clap', 'laugh', 'dance', 'celebrate', 'shrug', 'play', 'photograph', 'throw', 'catch',
+    ],
+    neutral: [
+      'idle', 'talk', 'walk', 'neutral', 'hold', 'carry', 'eat', 'point', 'wave',
+      'run', 'jump', 'crouch', 'crawl', 'walk_back', 'kneel', 'lie_down', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'clap', 'hug', 'shrug', 'push', 'pull', 'throw', 'catch', 'sweep', 'dig', 'cut', 'write', 'photograph', 'play', 'push_cart',
+    ],
+    happy: [
+      'idle', 'talk', 'walk', 'wave', 'laugh_bounce', 'laugh', 'clap', 'dance', 'celebrate', 'hug', 'jump', 'run', 'nod', 'bow', 'eat', 'play', 'hold', 'carry', 'sit', 'stand', 'stand_up', 'photograph', 'point', 'throw', 'catch',
+    ],
+    scared: [
+      'shock_jump', 'run', 'crouch', 'crawl', 'walk_back', 'kneel', 'cry', 'idle', 'talk', 'walk', 'hold', 'shrug', 'jump', 'sit', 'stand', 'stand_up',
+    ],
+    angry: [
+      'point', 'talk', 'walk', 'run', 'push', 'pull', 'throw', 'shock_jump', 'push_cart', 'stand', 'stand_up', 'shrug', 'cut', 'dig', 'idle', 'hold', 'carry', 'jump',
+    ],
+    warm: [
+      'idle', 'talk', 'walk', 'wave', 'hug', 'nod', 'bow', 'clap', 'laugh', 'eat', 'hold', 'carry', 'sit', 'stand', 'stand_up', 'play', 'write', 'sweep', 'photograph', 'neutral', 'point',
+    ],
+    mysterious: [
+      'idle', 'talk', 'walk', 'neutral', 'hold', 'point', 'crouch', 'walk_back', 'sit', 'stand', 'stand_up', 'nod', 'bow', 'write', 'photograph', 'shrug', 'carry',
+    ],
+    surprised: [
+      'shock_jump', 'jump', 'talk', 'idle', 'walk_back', 'point', 'wave', 'clap', 'shrug', 'stand', 'stand_up', 'sit', 'hold', 'catch', 'crouch',
+    ],
   } as const satisfies Record<MoodType, readonly ActionType[]>,
 } as const;
 
@@ -377,6 +453,34 @@ export const ALL_ACTIONS: readonly ActionType[] = [
   'neutral',
   'hold',
   'carry',
+  'run',
+  'jump',
+  'crouch',
+  'crawl',
+  'walk_back',
+  'kneel',
+  'lie_down',
+  'bow',
+  'stand',
+  'sit',
+  'stand_up',
+  'nod',
+  'clap',
+  'hug',
+  'laugh',
+  'dance',
+  'celebrate',
+  'shrug',
+  'push',
+  'pull',
+  'throw',
+  'catch',
+  'sweep',
+  'dig',
+  'cut',
+  'write',
+  'photograph',
+  'play',
 ];
 
 export const ALL_CAMERA_INTENTS: readonly CameraIntent[] = [
@@ -397,4 +501,10 @@ export const ALL_MOODS: readonly MoodType[] = [
   'sad',
   'witty',
   'neutral',
+  'happy',
+  'scared',
+  'angry',
+  'warm',
+  'mysterious',
+  'surprised',
 ];
