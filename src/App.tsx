@@ -73,6 +73,9 @@ import {
 } from './studio/assetLibrary';
 import { QaContactSheetDrawer } from './components/QaContactSheetDrawer';
 import { ExportPackageDrawer } from './components/ExportPackageDrawer';
+import { VoiceStudioDrawer } from './components/VoiceStudioDrawer';
+import { applyTtsDurationsToTimings, type TtsAudioMap, type TtsLineAudioEntry } from './studio/lipSync';
+import { autoAssignVoicesByGender, type VoiceCatalogItem } from './studio/voiceAssigner';
 import {
   CharacterCreatorDrawer,
   type CharacterPreviewState,
@@ -105,7 +108,7 @@ import { UI_SLOT_PRESETS } from './camera/presets';
 import { getSceneSpecV3 } from './scene/specs';
 import { useStudioTheme } from './studio/theme';
 
-type ActiveDrawer = 'none' | 'project' | 'character' | 'scene' | 'script' | 'qa' | 'export';
+type ActiveDrawer = 'none' | 'project' | 'character' | 'scene' | 'script' | 'voice' | 'qa' | 'export';
 
 const NAV_TABS: readonly { id: Exclude<ActiveDrawer, 'qa' | 'export'>; label: string }[] = [
   { id: 'none', label: 'Sân khấu' },
@@ -113,6 +116,7 @@ const NAV_TABS: readonly { id: Exclude<ActiveDrawer, 'qa' | 'export'>; label: st
   { id: 'character', label: 'Nhân vật' },
   { id: 'scene', label: 'Bối cảnh' },
   { id: 'script', label: 'Kịch bản' },
+  { id: 'voice', label: 'Lời thoại & TTS' },
 ];
 
 const CHANNEL_CONFIG = ChannelConfigSchema.parse(channelConfigJson);
@@ -133,7 +137,7 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [selectedPresetSlug, setSelectedPresetSlug] = useState(EPISODE_PRESETS[1]?.slug ?? EPISODE_PRESETS[0]!.slug);
   const [scriptMarkdown, setScriptMarkdown] = useState(EPISODE_PRESETS[1]?.markdown ?? EPISODE_PRESETS[0]!.markdown);
-  const [activeFormatKey, setActiveFormatKey] = useState<string>('full_16x9');
+  const [activeFormatKey, setActiveFormatKey] = useState<string>('full_9x16');
   const [qualityTier, setQualityTier] = useState<QualityTier>(STUDIO_CONFIG.defaultQualityTier);
   const [currentFrame, setCurrentFrame] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -301,7 +305,11 @@ export default function App() {
   }
   const activeScript = parseResult.script ?? lastValidScriptRef.current!;
 
-  const timings = useMemo(() => generateDeterministicTimings(activeScript), [activeScript]);
+  const [ttsAudioMap, setTtsAudioMap] = useState<TtsAudioMap>({});
+  const timings = useMemo(
+    () => applyTtsDurationsToTimings(generateDeterministicTimings(activeScript), ttsAudioMap),
+    [activeScript, ttsAudioMap]
+  );
 
   const fullPlan = useMemo(() => {
     const built = buildFullShotPlan(activeScript, timings, runtimeManifest);
@@ -426,9 +434,12 @@ export default function App() {
   );
 
   const activePlan: ShotPlan = useMemo(() => {
+    if (activeFormatKey === 'full_9x16') {
+      return { ...fullPlan, format: 'short_9x16' as const };
+    }
     if (activeFormatKey === 'full_16x9') return fullPlan;
     const found = shortPlans.find((sp) => `short_${sp.highlight_id}` === activeFormatKey);
-    return found ?? fullPlan;
+    return found ?? { ...fullPlan, format: 'short_9x16' as const };
   }, [activeFormatKey, fullPlan, shortPlans]);
 
   const aspect: AspectMode = activePlan.format === 'short_9x16' ? '9x16' : '16x9';
@@ -524,7 +535,7 @@ export default function App() {
     if (!found) return;
     setSelectedPresetSlug(found.slug);
     setScriptMarkdown(found.markdown);
-    setActiveFormatKey('full_16x9');
+    setActiveFormatKey('full_9x16');
     setCurrentFrame(0);
     setIsPlaying(false);
     setContactStills([]);
@@ -637,9 +648,14 @@ export default function App() {
       }
 
       const targetPlan =
-        req.planKey === 'full_16x9'
-          ? fullPlan
-          : shortPlans.find((sp) => `short_${sp.highlight_id}` === req.planKey) ?? fullPlan;
+        req.planKey === 'full_9x16'
+          ? { ...fullPlan, format: 'short_9x16' as const }
+          : req.planKey === 'full_16x9'
+            ? fullPlan
+            : shortPlans.find((sp) => `short_${sp.highlight_id}` === req.planKey) ?? {
+                ...fullPlan,
+                format: 'short_9x16' as const,
+              };
 
       videoAbortRef.current?.abort();
       const controller = new AbortController();
@@ -652,14 +668,88 @@ export default function App() {
         frame: 0,
         totalFrames: targetPlan.total_frames,
         percent: 0,
-        shotId: targetPlan.shots[0]?.shot_id ?? 'S001',
-        env: targetPlan.shots[0]?.env ?? '',
+        shotId: 'TTS',
+        env: 'Đang tạo thoại nhân vật...',
       });
 
       try {
+        // 1. Auto-extract/synthesize VieNeu-TTS audio for any missing lines in this video plan
+        const targetLineIds = new Set(targetPlan.shots.flatMap((s) => s.line_ids));
+        const missingLines = activeScript.lines.filter(
+          (l) => targetLineIds.has(l.id) && !ttsAudioMap[l.id]
+        );
+        let mergedTtsMap: TtsAudioMap = { ...ttsAudioMap };
+
+        if (missingLines.length > 0) {
+          let assignedVoices: Record<string, string> = {};
+          let defaultVoice = 'Hải Đăng';
+          try {
+            const vr = await fetch('/api/tts/voices', { signal: controller.signal });
+            if (vr.ok) {
+              const vdata = (await vr.json()) as {
+                voices?: VoiceCatalogItem[];
+                default_voice?: string;
+              };
+              if (vdata.default_voice) defaultVoice = vdata.default_voice;
+              if (Array.isArray(vdata.voices) && vdata.voices.length > 0) {
+                const speakers = Array.from(new Set(missingLines.map((l) => l.speaker)));
+                assignedVoices = autoAssignVoicesByGender(speakers, vdata.voices, true);
+              }
+            }
+          } catch {
+            // proceed with default voice
+          }
+
+          const synthResp = await fetch('/api/tts/synthesize-batch', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: controller.signal,
+            body: JSON.stringify({
+              defaultVoice,
+              lines: missingLines.map((l) => ({
+                id: l.id,
+                text: l.displayText,
+                voice: assignedVoices[l.speaker] || defaultVoice,
+              })),
+            }),
+          });
+          if (!synthResp.ok) {
+            const errJson = (await synthResp.json().catch(() => ({}))) as { error?: string };
+            throw new Error(
+              `Không tạo được giọng nói VieNeu-TTS: ${errJson.error ?? `HTTP ${synthResp.status}`}`
+            );
+          }
+          const synthData = (await synthResp.json()) as {
+            ok?: boolean;
+            error?: string;
+            lines?: TtsLineAudioEntry[];
+          };
+          if (!synthData.ok || !Array.isArray(synthData.lines)) {
+            throw new Error(synthData.error ?? 'Phản hồi TTS không hợp lệ.');
+          }
+          for (const entry of synthData.lines) {
+            mergedTtsMap[entry.lineId] = entry;
+          }
+          setTtsAudioMap(mergedTtsMap);
+        }
+
+        const renderTimings = applyTtsDurationsToTimings(
+          generateDeterministicTimings(activeScript),
+          mergedTtsMap
+        );
+
+        setVideoProgress({
+          frame: 0,
+          totalFrames: targetPlan.total_frames,
+          percent: 5,
+          shotId: targetPlan.shots[0]?.shot_id ?? 'S001',
+          env: targetPlan.shots[0]?.env ?? '',
+        });
+
         const result = await handle.renderEpisodeVideo({
           plan: targetPlan,
-          timings,
+          timings: renderTimings,
+          ttsAudioMap: mergedTtsMap,
           includeCaptions: req.includeCaptions,
           fps: req.fps,
           resolution: req.resolution,
@@ -695,7 +785,7 @@ export default function App() {
       sceneId: 'old_study',
     });
     setScriptMarkdown(starter);
-    setActiveFormatKey('full_16x9');
+    setActiveFormatKey('full_9x16');
     setCurrentFrame(0);
     setIsPlaying(false);
   }, [projectWorkspace.customCharacters]);
@@ -1049,6 +1139,7 @@ export default function App() {
           ref={viewportRef}
           plan={activePlan}
           timings={timings}
+          ttsAudioMap={ttsAudioMap}
           currentFrame={currentFrame}
           isPlaying={isPlaying}
           aspect={aspect}
@@ -1211,6 +1302,7 @@ export default function App() {
                     }}
                     className="bg-[var(--ui-surface-2)] text-[var(--ui-text)] border border-[var(--ui-border)] rounded-md px-2.5 py-1.5 text-xs focus:outline-none focus:border-[var(--ui-accent)]"
                   >
+                    <option value="full_9x16">FULL 9:16</option>
                     <option value="full_16x9">FULL 16:9</option>
                     {shortPlans.map((sp, i) => (
                       <option key={sp.highlight_id ?? i} value={`short_${sp.highlight_id}`}>
@@ -1454,6 +1546,22 @@ export default function App() {
         />
       )}
 
+      {activeDrawer === 'voice' && (
+        <VoiceStudioDrawer
+          parsedScript={activeScript}
+          ttsAudioMap={ttsAudioMap}
+          onUpdateTtsAudioMap={setTtsAudioMap}
+          onAppendDialogueLine={(speakerId, text) => {
+            const nextIdx = (activeScript?.lines.length ?? 0) + 1;
+            const id = `L${String(nextIdx).padStart(3, '0')}`;
+            const line = `{#${id} speaker=${speakerId} mood=neutral} ${text}`;
+            setScriptMarkdown((prev) => `${prev.trimEnd()}\n${line}\n`);
+          }}
+          onOpenVideoExport={() => setActiveDrawer('script')}
+          onClose={() => setActiveDrawer('none')}
+        />
+      )}
+
       {activeDrawer === 'script' && (
         <ScriptPlannerDrawer
           scriptMarkdown={scriptMarkdown}
@@ -1524,7 +1632,7 @@ export default function App() {
           onGenerateThumbnail={handleGenerateThumbnail}
           onRenderFullVideo={() =>
             handleStartRenderVideo({
-              planKey: 'full_16x9',
+              planKey: 'full_9x16',
               includeCaptions: true,
               fps: 24,
               resolution: 'hd',

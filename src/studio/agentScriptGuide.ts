@@ -3,7 +3,6 @@ import {
   type CharacterWorkshopSpec,
 } from '../../studio-core/src/character';
 import { CHARACTER_PRESETS } from '../../studio-core/src/content/characters/presets';
-import { STORYTELLING_SCENES } from '../../studio-core/src/content/scenes/presets';
 import {
   INTERACTIVE_PROP_CATALOG,
   PROP_THEMES,
@@ -612,31 +611,8 @@ export function buildAgentGuideData(params: {
     pushWorkshopChar(arch, stagePresetIds.has(arch.id) ? 'stage_preset' : 'archetype');
   }
 
-  // 2. Scenes (6 V2 Storytelling Stage Presets + all additional V3 scenes)
-  const seenSceneIds = new Set<string>();
-  const scenes: AgentGuideSceneItem[] = [];
-
-  for (const sc of STORYTELLING_SCENES) {
-    seenSceneIds.add(sc.id);
-    const marks = Object.keys(sc.zones.stage_marks);
-    const extra = SCENE_META_EXTRAS[sc.id];
-    scenes.push({
-      id: sc.id,
-      label: sc.label,
-      kind: 'v2_stage',
-      defaultTime: sc.lighting.default_time,
-      allowedTimes: extra?.allowedTimes ?? ['day', 'dusk', 'night'],
-      eraTag: extra?.eraTag ?? 'rural / classical',
-      safeBounds: extra?.safeBounds ?? 'x ∈ [-3.0, 3.0], z ∈ [-2.5, 2.5]',
-      builtInObjects: extra?.builtInObjects ?? [],
-      stageMarks: marks,
-      insertSnippet: `## @scene ${sc.id} time=${sc.lighting.default_time}`,
-    });
-  }
-
-  for (const v3 of ALL_SCENE_SPECS_V3) {
-    if (seenSceneIds.has(v3.id)) continue;
-    seenSceneIds.add(v3.id);
+  // 2. Scenes — unified V3-only pipeline (17 canonical scenes)
+  const scenes: AgentGuideSceneItem[] = ALL_SCENE_SPECS_V3.map((v3) => {
     const marks = v3.stageMarks.map((m) => m.id);
     const defaultTime: 'day' | 'dusk' | 'night' =
       v3.id.includes('night') || v3.id.includes('fog')
@@ -645,10 +621,10 @@ export function buildAgentGuideData(params: {
           ? 'dusk'
           : 'day';
     const extra = SCENE_META_EXTRAS[v3.id];
-    scenes.push({
+    return {
       id: v3.id,
       label: v3.titleVi,
-      kind: 'v3_scene',
+      kind: 'v3_scene' as const,
       defaultTime,
       allowedTimes: extra?.allowedTimes ?? ['day', 'dusk', 'night'],
       eraTag: extra?.eraTag ?? 'universal',
@@ -656,8 +632,8 @@ export function buildAgentGuideData(params: {
       builtInObjects: extra?.builtInObjects ?? [],
       stageMarks: marks,
       insertSnippet: `## @scene ${v3.id} time=${defaultTime}`,
-    });
-  }
+    };
+  });
 
   // 3. All 9 Camera Angles
   const cameras: AgentGuideCameraItem[] = ALL_CAMERA_INTENTS.map((cam) => ({
@@ -873,7 +849,8 @@ export function buildAgentScriptPromptMarkdown(params: {
   const builtinChars = guide.characters.filter((c) => c.source !== 'custom');
 
   const lines: string[] = [];
-  lines.push(`# SKILL TẠO KỊCH BẢN HOẠT HÌNH 3D (STUDIO 3D RENDER — v2.0)`);
+  lines.push(`# SKILL TẠO KỊCH BẢN HOẠT HÌNH 3D (STUDIO 3D RENDER — v3.0 Unified)`);
+  lines.push(`> Hệ bối cảnh đã chuyển toàn bộ sang **V3** (17 bối cảnh chuẩn trong \`src/scene/specs/\`); không còn dùng V2.`);
   lines.push('');
   lines.push(
     `> **Vai trò của AI**: Bạn là Đạo diễn & Biên kịch hoạt hình 3D. Dựa vào toàn bộ thư viện **${guide.characters.length} nhân vật**, **${guide.scenes.length} bối cảnh 3D**, **${guide.cameras.length} góc quay**, **${guide.objects3d.length} vật thể 3D**, **${guide.props.length} đạo cụ cầm tay**, **${guide.verbs.length} động từ tương tác IK**, **${guide.sfxIds.length} hiệu ứng âm thanh SFX** và **${guide.bgmIds.length} bản nhạc nền BGM** dưới đây, hãy viết file kịch bản \`script.md\` chuẩn 0 lỗi để hệ thống Studio 3D đọc trực tiếp và **render thành video hoạt hình 3D hoàn chỉnh**.`
@@ -944,6 +921,17 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push(`- **Vùng cấm chồng lấn nhân vật (No-go zone)**: Tránh đặt vật thể tĩnh lớn (\`interact=none\`) đè vào vùng đứng chính \`x ∈ [-0.7, 0.7], z ∈ [-0.5, 0.7]\` (nơi \`speaker\` và \`partner\` đứng thoại).`);
   lines.push(`- **Tỷ lệ \`scale\` khuyến nghị**: Động vật nhỏ \`0.7–1.1\` · Khủng long/voi/tàu \`0.9–1.3\` · Phương tiện \`0.85–1.15\` · Nội thất \`0.9–1.1\` · Dụng cụ cầm tay \`0.8–1.1\` · Cây cối/môi trường \`0.9–1.4\`.`);
   lines.push(`- **Giới hạn mật độ**: Tối đa **6 \`@object\`** đồng thời trong một cảnh (dùng \`@remove_object\` hoặc \`@clear_objects\` khi cần dọn bớt).`);
+  lines.push('');
+  lines.push(`### 1.5. Quy tắc Lời thoại VieNeu-TTS (26 giọng), Gán giọng & Khẩu hình miệng (Lip-Sync)`);
+  lines.push(`- **Engine TTS mặc định**: \`VieNeu-TTS-v3-Turbo\` (48kHz, chạy local qua \`voice-engine/vieneu_local\`, 25 giọng preset + 1 chế độ \`Voice Clone\`).`);
+  lines.push(`- **Thứ tự tự động gán giọng theo giới tính (\`Nam\`/\`Nữ\`)**:`);
+  lines.push(`  1. Mỗi nhân vật (\`speaker\`) được tự suy luận giới tính và gán ngẫu nhiên 1 giọng cùng giới tính, tránh trùng lặp nếu còn giọng.`);
+  lines.push(`  2. **Ưu tiên số 1**: Các giọng đánh dấu sao (\`★ featured 1→10\`) theo thứ tự từ trên xuống dưới.`);
+  lines.push(`  3. **Ưu tiên số 2 (khi hết giọng ★ cùng giới)**: Xếp theo vùng miền **Bắc → Nam → Trung**.`);
+  lines.push(`- **Chuẩn câu thoại cho Lip-Sync 9 visemes tiếng Việt**: Viết câu ngắn gọn, đúng dấu tiếng Việt, ngắt câu rõ ràng (\`,\`, \`.\`, \`?\`, \`!\`, \`…\`) để hệ thống khớp 9 khẩu hình (\`rest\`, \`MBP\`, \`FV\`, \`IH\`, \`UW\`, \`LTH\`, \`EH\`, \`OH\`, \`AH\`) và **RMS amplitude envelope 30fps** từ file WAV thật.`);
+  lines.push(`- **Thẻ cảm xúc hợp lệ**: Đặt trong ngoặc vuông ngay trong lời thoại (${guide.supportedVoiceTags.map((t) => `\`[${t}]\``).join(', ')}); phụ đề tự ẩn thẻ khi hiển thị.`);
+  lines.push(`- **Định dạng video mặc định**: **9:16 dọc** (\`formats: [short_9x16, long_16x9]\`, xuất **MP4** tự đính kèm thoại VieNeu-TTS + khẩu hình miệng khớp thoại + phụ đề).`);
+  lines.push(`- **Quy trình xuất video có thoại**: Bấm **Kịch bản → Tạo Video** (mặc định \`FULL 9:16 Dọc\`; hệ thống tự động tạo âm thanh VieNeu-TTS cho các câu còn thiếu rồi đính kèm thẳng vào file MP4).`);
   lines.push('');
 
   // =========================================================================

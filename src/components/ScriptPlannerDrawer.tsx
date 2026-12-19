@@ -108,18 +108,21 @@ export function ScriptPlannerDrawer({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
 
-  const [videoPlanKey, setVideoPlanKey] = useState<string>('full_16x9');
+  const [videoPlanKey, setVideoPlanKey] = useState<string>('full_9x16');
   const [includeCaptions, setIncludeCaptions] = useState<boolean>(true);
-  const [videoFps, setVideoFps] = useState<24 | 30>(24);
+  const [videoFps, setVideoFps] = useState<24 | 30>(30);
   const [videoResolution, setVideoResolution] = useState<'hd' | 'preview'>('hd');
 
   const errorCount = issues.filter((i) => i.severity === 'error').length;
   const canGenerateVideo = Boolean(parsedScript) && errorCount === 0;
 
   const selectedVideoPlan = useMemo(() => {
+    if (videoPlanKey === 'full_9x16') {
+      return { ...fullPlan, format: 'short_9x16' as const };
+    }
     if (videoPlanKey === 'full_16x9') return fullPlan;
     const found = shortPlans.find((sp) => `short_${sp.highlight_id}` === videoPlanKey);
-    return found ?? fullPlan;
+    return found ?? { ...fullPlan, format: 'short_9x16' as const };
   }, [videoPlanKey, fullPlan, shortPlans]);
 
   const q = guideQuery.trim().toLowerCase();
@@ -856,8 +859,11 @@ export function ScriptPlannerDrawer({
                       disabled={isRenderingVideo}
                       className="w-full bg-[var(--ui-surface-2)] border border-[var(--ui-border)] rounded-md px-2.5 py-2 text-xs text-[var(--ui-text)] focus:outline-none focus:border-[var(--ui-accent)]"
                     >
+                      <option value="full_9x16">
+                        FULL 9:16 Dọc ({fullPlan.total_sec.toFixed(1)}s)
+                      </option>
                       <option value="full_16x9">
-                        FULL 16:9 ({fullPlan.total_sec.toFixed(1)}s)
+                        FULL 16:9 Ngang ({fullPlan.total_sec.toFixed(1)}s)
                       </option>
                       {shortPlans.map((sp, i) => (
                         <option key={sp.highlight_id ?? i} value={`short_${sp.highlight_id}`}>
@@ -877,7 +883,7 @@ export function ScriptPlannerDrawer({
                       disabled={isRenderingVideo}
                       className="w-full bg-[var(--ui-surface-2)] border border-[var(--ui-border)] rounded-md px-2.5 py-2 text-xs text-[var(--ui-text)] focus:outline-none focus:border-[var(--ui-accent)]"
                     >
-                      <option value="hd">HD (1280×720 / 720×1280)</option>
+                      <option value="hd">Full HD (1920×1080 / 1080×1920)</option>
                       <option value="preview">Nhanh (854×480 / 540×960)</option>
                     </select>
                   </label>
@@ -979,7 +985,8 @@ export function ScriptPlannerDrawer({
                       <p className="text-xs text-[var(--ui-text-muted)] mt-0.5 tabular-nums">
                         {renderedVideo.width}×{renderedVideo.height} ·{' '}
                         {renderedVideo.durationSec.toFixed(1)}s ·{' '}
-                        {(renderedVideo.blob.size / (1024 * 1024)).toFixed(2)} MB · WebM
+                        {(renderedVideo.blob.size / (1024 * 1024)).toFixed(2)} MB ·{' '}
+                        {renderedVideo.mimeType.includes('mp4') ? 'MP4' : 'WebM'}
                       </p>
                     </div>
                     <button
@@ -988,7 +995,7 @@ export function ScriptPlannerDrawer({
                       className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[var(--ui-play-fg)] bg-[var(--ui-play-bg)] hover:bg-[var(--ui-play-hover)] rounded-md transition-colors whitespace-nowrap"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      Tải Video (.webm)
+                      Tải Video ({renderedVideo.mimeType.includes('mp4') ? '.mp4' : '.webm'})
                     </button>
                   </div>
 

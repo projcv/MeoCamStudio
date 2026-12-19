@@ -13,9 +13,10 @@ import { Actor3DRig } from '../../studio-core/src/engine/Actor3D';
 import { evaluateActionPose } from '../../studio-core/src/engine/actions';
 import {
   assertGrounded,
-  computeMouthOpen,
   isActorBlinking,
 } from '../../studio-core/src/engine/actions/types';
+import { evaluateLipSyncAtTime, type TtsAudioMap } from '../studio/lipSync';
+import { exportSeekableMp4, isWebCodecsMp4Supported } from '../studio/mp4Exporter';
 import { applyCameraRigFrame } from '../../studio-core/src/engine/CameraRig3D';
 import { WorkshopStage3D } from '../../studio-core/src/engine/creator/WorkshopStage3D';
 import { OcclusionFadeController } from '../../studio-core/src/engine/creator/occlusionFade';
@@ -150,6 +151,7 @@ export interface VideoRenderProgress {
 export interface RenderEpisodeVideoOptions {
   plan: ShotPlan;
   timings: Timings;
+  ttsAudioMap?: TtsAudioMap;
   includeCaptions?: boolean;
   fps?: number;
   resolution?: 'hd' | 'preview';
@@ -180,6 +182,7 @@ export interface StudioViewportHandle {
 export interface StudioViewportProps {
   plan: ShotPlan;
   timings: Timings;
+  ttsAudioMap?: TtsAudioMap;
   currentFrame: number;
   isPlaying: boolean;
   aspect: AspectMode;
@@ -1637,7 +1640,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         // STAGE MODE (Episode playback, deterministic contact sheet & 3D video export)
         const shot = customShot ?? findShotForFrame(p.plan, frame);
         const aspect = customAspect ?? p.aspect;
-        const useV2Stage = isV2StageSceneId(shot.env);
+        const useV2Stage = false; // Unified V3-only scene pipeline
         const meterScale = actorNativeUnitsToMetersScale();
         const stageScale = useV2Stage ? 1 : meterScale;
 
@@ -2030,17 +2033,14 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           doorOpenAngleRad: interactionState?.doorOpenAngleRad ?? 0,
         });
 
-        // Lip-sync active status from timings.json
+        // Lip-sync active status & Vietnamese phoneme/RMS viseme from timings.json + VieNeu-TTS WAV
         const activeTimeSec = frame / p.plan.fps;
         const baseOffset =
           p.plan.format === 'short_9x16' && p.plan.shots[0]
             ? (p.timings.lines.find((l) => l.id === p.plan.shots[0]!.line_ids[0])?.start ?? 0)
             : 0;
-        const isTalking = p.timings.lines.some((line) => {
-          const s = line.start - baseOffset;
-          const e = line.end - baseOffset;
-          return activeTimeSec >= s && activeTimeSec <= e;
-        });
+        const lipSync = evaluateLipSyncAtTime(activeTimeSec, p.timings, baseOffset, p.ttsAudioMap);
+        const isTalking = lipSync.isTalking;
 
         const rawAction = customShot ? shot.action : (p.overrideAction ?? shot.action);
         // Prevent walking in place once `walk_to` or 3D sit/interact takes over
@@ -2133,9 +2133,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           camera.position
         );
         const mouthOpen =
-          interactionState?.mouthOverride === 'sip'
-            ? 0
-            : computeMouthOpen(actorFrame, p.plan.fps, isTalking);
+          interactionState?.mouthOverride === 'sip' ? 0 : lipSync.mouthOpen;
         primaryActor.updateFaceExpression(
           shot.mood,
           isActorBlinking(primaryActor.characterId, actorFrame),
@@ -2901,19 +2899,19 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         const targetAspect: AspectMode = isPortrait ? '9x16' : '16x9';
         const width = isPortrait
           ? resolution === 'hd'
-            ? 720
+            ? 1080
             : 540
           : resolution === 'hd'
-            ? 1280
+            ? 1920
             : 854;
         const height = isPortrait
           ? resolution === 'hd'
-            ? 1280
+            ? 1920
             : 960
           : resolution === 'hd'
-            ? 720
+            ? 1080
             : 480;
-        const exportFps = Math.max(12, Math.min(30, requestedFps ?? Math.min(24, targetPlan.fps)));
+        const exportFps = Math.max(12, Math.min(30, requestedFps ?? 30));
         const frameStep = Math.max(1, targetPlan.fps / exportFps);
         const totalSourceFrames = Math.max(1, targetPlan.total_frames);
 
@@ -2937,18 +2935,182 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               )
             : 0;
 
+        const drawCompositeFrame = (frame: number) => {
+          const shot = findShotForFrame(targetPlan, frame);
+          eng.renderDeterministicFrame(frame, shot, targetAspect);
+
+          // Draw 3D WebGL frame (includes true 3D Shared Assets & character interactions!) onto 2D composite canvas
+          ctx.drawImage(eng.renderer.domElement, 0, 0, width, height);
+
+          // Subtle cinema vignette
+          const vig = ctx.createRadialGradient(
+            width / 2,
+            height * 0.45,
+            Math.min(width, height) * 0.28,
+            width / 2,
+            height / 2,
+            Math.max(width, height) * 0.72
+          );
+          vig.addColorStop(0, 'rgba(0,0,0,0)');
+          vig.addColorStop(1, 'rgba(12,10,10,0.24)');
+          ctx.fillStyle = vig;
+          ctx.fillRect(0, 0, width, height);
+
+          // Optional subtle channel watermark
+          if (channelWatermark) {
+            ctx.save();
+            ctx.font = `700 ${Math.round(height * 0.024)}px "Plus Jakarta Sans", sans-serif`;
+            ctx.fillStyle = 'rgba(245, 242, 235, 0.55)';
+            ctx.textAlign = 'right';
+            ctx.fillText(channelWatermark, width - 28, 38);
+            ctx.restore();
+          }
+
+          // Burned-in Vietnamese WordPop Captions
+          if (includeCaptions) {
+            const cap = getActiveCaptionAtFrame(captionGroups, frame + baseOffsetFrames);
+            if (cap) {
+              drawCaptionOnCanvas(ctx, cap.text, cap.accentWordIndex, width, height, isPortrait);
+            }
+          }
+          return shot;
+        };
+
+        // Preferred path: WebCodecs H.264 + AAC 48kHz MP4 (frame-accurate, zero lag, instant seeking!)
+        if (isWebCodecsMp4Supported()) {
+          const outFrames = Math.max(1, Math.ceil(targetPlan.total_sec * exportFps));
+          const baseOffsetSec =
+            isPortrait && targetPlan.shots[0]
+              ? (targetTimings.lines.find((l) => l.id === targetPlan.shots[0]!.line_ids[0])
+                  ?.start ?? 0)
+              : 0;
+          const formatSuffix = isPortrait ? '9x16' : '16x9';
+
+          try {
+            eng.camera.aspect = width / height;
+            eng.camera.updateProjectionMatrix();
+            eng.renderer.setSize(width, height, false);
+
+            const blob = await exportSeekableMp4({
+              canvas: compositeCanvas,
+              width,
+              height,
+              fps: exportFps,
+              totalFrames: outFrames,
+              durationSec: targetPlan.total_sec,
+              bitrate: resolution === 'hd' ? 8_000_000 : 2_500_000,
+              timings: targetTimings,
+              baseOffsetSec,
+              ttsAudioMap: options.ttsAudioMap ?? propsRef.current.ttsAudioMap,
+              signal,
+              renderFrame: (outIdx) => {
+                const srcFrame = Math.min(
+                  totalSourceFrames - 1,
+                  Math.floor((outIdx / exportFps) * targetPlan.fps)
+                );
+                drawCompositeFrame(srcFrame);
+              },
+              onProgress: (done, total) => {
+                const srcFrame = Math.min(
+                  totalSourceFrames - 1,
+                  Math.floor((done / exportFps) * targetPlan.fps)
+                );
+                const shot = findShotForFrame(targetPlan, srcFrame);
+                onProgress?.({
+                  frame: done,
+                  totalFrames: total,
+                  percent: Math.min(99, Math.round((done / total) * 100)),
+                  shotId: shot.shot_id,
+                  env: shot.env,
+                });
+              },
+            });
+
+            const url = URL.createObjectURL(blob);
+            onProgress?.({
+              frame: outFrames,
+              totalFrames: outFrames,
+              percent: 100,
+              shotId: targetPlan.shots[targetPlan.shots.length - 1]?.shot_id ?? 'DONE',
+              env: targetPlan.shots[targetPlan.shots.length - 1]?.env ?? '',
+            });
+
+            return {
+              blob,
+              url,
+              mimeType: 'video/mp4',
+              filename: `${targetPlan.slug}_${formatSuffix}.mp4`,
+              durationSec: targetPlan.total_sec,
+              width,
+              height,
+              totalFrames: outFrames,
+            };
+          } finally {
+            eng.camera.aspect = Math.max(1, prevW) / Math.max(1, prevH);
+            eng.camera.updateProjectionMatrix();
+            eng.renderer.setSize(prevW, prevH, false);
+            eng.renderDeterministicFrame(propsRef.current.currentFrame);
+          }
+        }
+
         const mimeCandidates = [
+          'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+          'video/mp4;codecs=avc1,mp4a.40.2',
+          'video/mp4',
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
           'video/webm;codecs=vp9',
           'video/webm;codecs=vp8',
           'video/webm',
         ];
         const mimeType =
           mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? 'video/webm';
+        const fileExt = mimeType.includes('mp4') ? 'mp4' : 'webm';
 
         const stream = compositeCanvas.captureStream(exportFps);
+        const audioMapForExport = options.ttsAudioMap ?? propsRef.current.ttsAudioMap;
+        let exportAudioCtx: AudioContext | null = null;
+        const audioSources: AudioBufferSourceNode[] = [];
+        let hasExportAudio = false;
+
+        if (audioMapForExport && Object.keys(audioMapForExport).length > 0 && typeof AudioContext !== 'undefined') {
+          try {
+            exportAudioCtx = new AudioContext();
+            const dest = exportAudioCtx.createMediaStreamDestination();
+            const baseOffsetSec =
+              isPortrait && targetPlan.shots[0]
+                ? (targetTimings.lines.find((l) => l.id === targetPlan.shots[0]!.line_ids[0])?.start ?? 0)
+                : 0;
+            const loadJobs = targetTimings.lines
+              .map((line) => ({ line, entry: audioMapForExport[line.id] }))
+              .filter((x): x is { line: Timings['lines'][number]; entry: NonNullable<TtsAudioMap[string]> } => Boolean(x.entry?.audioUrl));
+
+            for (const { line, entry } of loadJobs) {
+              const offset = line.start - baseOffsetSec;
+              if (offset + entry.durationSec < 0 || offset > targetPlan.total_sec) continue;
+              const resp = await fetch(entry.audioUrl);
+              if (!resp.ok) continue;
+              const buf = await exportAudioCtx.decodeAudioData(await resp.arrayBuffer());
+              const src = exportAudioCtx.createBufferSource();
+              src.buffer = buf;
+              src.connect(dest);
+              audioSources.push(src);
+              const startAt = exportAudioCtx.currentTime + Math.max(0.02, offset);
+              const trimOffset = offset < 0 ? -offset : 0;
+              src.start(startAt, trimOffset);
+              hasExportAudio = true;
+            }
+            if (hasExportAudio) {
+              dest.stream.getAudioTracks().forEach((t) => stream.addTrack(t));
+            }
+          } catch {
+            // Fall back to video-only stream if audio decode fails
+          }
+        }
+
         const recorder = new MediaRecorder(stream, {
           mimeType,
-          videoBitsPerSecond: resolution === 'hd' ? 4_500_000 : 2_200_000,
+          videoBitsPerSecond: resolution === 'hd' ? 8_000_000 : 2_200_000,
         });
 
         const chunks: BlobPart[] = [];
@@ -3046,7 +3208,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             blob,
             url,
             mimeType,
-            filename: `${targetPlan.slug}_${formatSuffix}.webm`,
+            filename: `${targetPlan.slug}_${formatSuffix}.${fileExt}`,
             durationSec: targetPlan.total_sec,
             width,
             height,
@@ -3059,6 +3221,16 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             } catch {
               // ignore cleanup stop errors
             }
+          }
+          audioSources.forEach((s) => {
+            try {
+              s.stop();
+            } catch {
+              // ignore already stopped
+            }
+          });
+          if (exportAudioCtx) {
+            void exportAudioCtx.close().catch(() => {});
           }
           stream.getTracks().forEach((t) => t.stop());
           eng.camera.aspect = Math.max(1, prevW) / Math.max(1, prevH);

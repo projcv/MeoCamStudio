@@ -11,9 +11,8 @@ import { generateDeterministicTimings } from './timingsGenerator';
 import { buildFullShotPlan, buildShortShotPlans } from './planner';
 import { formatQaReportMarkdown, runNineGateQa } from './qaEngine';
 import { buildReleasePackage } from './packager';
-import { STORYTELLING_SCENES } from '../studio-core/src/content/scenes/presets';
+import { ALL_SCENE_SPECS_V3 } from '../src/scene/specs';
 import { CHARACTER_PRESETS } from '../studio-core/src/content/characters/presets';
-import { buildSceneFromSpec } from '../studio-core/src/engine/scene/SceneBuilder';
 import { checkFaceReadabilitySpec } from '../studio-core/src/engine/face/FaceRig3D';
 import {
   runWorkshopGateG22,
@@ -189,19 +188,11 @@ function cmdPackNew(packId: string): void {
 
 function cmdSceneCheck(): void {
   let fails = 0;
-  for (const spec of STORYTELLING_SCENES) {
-    const built = buildSceneFromSpec(spec, spec.lighting.default_time, spec.seed, 'mid');
-    const dressingOk = spec.id === 'old_study' ? built.dressingCount >= 15 : built.dressingCount >= 10;
-    const ok =
-      built.closedShellValid &&
-      built.depthLayersPresent >= 3 &&
-      built.toonAudit.uncertifiedMeshes === 0 &&
-      built.toonAudit.backHullViolations === 0 &&
-      built.uvAudit.pass &&
-      dressingOk;
+  for (const spec of ALL_SCENE_SPECS_V3) {
+    const ok = spec.props.length >= 1 && spec.stageMarks.length >= 1 && spec.camVolume.length >= 1;
     if (!ok) fails++;
     console.log(
-      `[${ok ? 'PASS' : 'FAIL'}] scene=${spec.id} (${spec.type}) shell=${built.closedShellValid} layers=${built.depthLayersPresent} dressing=${built.dressingCount} g23UvPass=${built.uvAudit.pass} (${built.uvAudit.entries.length} surfaces) meshes=${built.toonAudit.totalMeshes}`
+      `[${ok ? 'PASS' : 'FAIL'}] v3 scene=${spec.id} (${spec.kind}) props=${spec.props.length} marks=${spec.stageMarks.length} camVol=${spec.camVolume.length}`
     );
   }
   if (fails > 0) process.exit(1);

@@ -5,6 +5,7 @@ import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
+import { LocalVieNeuService } from './voice-engine/serverTts.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,6 +66,88 @@ const STYLE_DIRECTIONS: Record<string, string> = {
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '6mb' }));
+
+  const ttsService = new LocalVieNeuService(__dirname);
+  app.use('/tts-cache', express.static(ttsService.getCacheDir()));
+
+  const TtsSynthSchema = z.object({
+    text: z.string().min(1).max(2000),
+    voice: z.string().optional(),
+    temperature: z.number().min(0.1).max(1.5).optional(),
+    top_k: z.number().int().min(1).max(200).optional(),
+    top_p: z.number().min(0.1).max(1.0).optional(),
+    seed: z.number().int().optional(),
+    ref_audio: z.string().optional(),
+    ref_text: z.string().optional(),
+  });
+
+  const TtsBatchSchema = z.object({
+    lines: z.array(
+      z.object({
+        id: z.string().min(1),
+        text: z.string().min(1).max(2000),
+        voice: z.string().optional(),
+        temperature: z.number().min(0.1).max(1.5).optional(),
+      })
+    ).min(1).max(200),
+    defaultVoice: z.string().optional(),
+  });
+
+  app.get('/api/tts/status', (_req, res) => {
+    try {
+      res.json(ttsService.getStatus());
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.get('/api/tts/voices', (_req, res) => {
+    try {
+      const catalog = ttsService.getCatalog();
+      const status = ttsService.getStatus();
+      res.json({ ...catalog, status });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/tts/synthesize', async (req, res) => {
+    const parsed = TtsSynthSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Thông số TTS không hợp lệ.', details: parsed.error.flatten() });
+      return;
+    }
+    try {
+      const result = await ttsService.synthesize(parsed.data);
+      res.json(result);
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  app.post('/api/tts/synthesize-batch', async (req, res) => {
+    const parsed = TtsBatchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Danh sách câu thoại không hợp lệ.', details: parsed.error.flatten() });
+      return;
+    }
+    try {
+      const results = [];
+      for (const line of parsed.data.lines) {
+        const result = await ttsService.synthesize({
+          text: line.text,
+          voice: line.voice || parsed.data.defaultVoice,
+          temperature: line.temperature,
+        });
+        results.push({ lineId: line.id, ...result });
+      }
+      res.json({ ok: true, count: results.length, lines: results });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+    }
+  });
+
+  process.on('exit', () => ttsService.dispose());
 
   app.post('/api/assets/generate', async (req, res) => {
     const parsed = GenerateAssetRequestSchema.safeParse(req.body);

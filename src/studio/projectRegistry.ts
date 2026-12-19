@@ -13,7 +13,6 @@ import {
 } from '../../studio-core/src/packs/storytelling/propCatalog';
 import type { AudioCatalog, PackManifest, ParsedScript, ShotPlan } from '../../studio-core/src/schemas';
 import type { InteractionVerb } from '../../studio-core/src/schemas/v2';
-import { STORYTELLING_SCENES } from '../../studio-core/src/content/scenes/presets';
 import { SCENE_CATEGORIES } from '../../studio-core/src/tokens/scene.tokens';
 import { ALL_ACTIONS, type ActionType } from '../../studio-core/src/tokens/tokens';
 import { ALL_SCENE_SPECS_V3 } from '../scene/specs';
@@ -912,29 +911,19 @@ export function buildRuntimePackManifest(
   baseManifest: PackManifest,
   workspace: ProjectWorkspaceState
 ): PackManifest {
-  // 1. Environments: base manifest + V2 presets + all V3 scenes (deduplicated by ID)
+  // 1. Environments: unified V3 scenes (all 17 scenes including canonical replacements of legacy V2 IDs)
   const envMap = new Map<string, PackManifest['environments'][number]>();
-  for (const env of baseManifest.environments) {
-    envMap.set(env.id, env);
-  }
-  for (const v2 of STORYTELLING_SCENES) {
-    if (!envMap.has(v2.id)) {
-      envMap.set(v2.id, {
-        id: v2.id,
-        label: v2.label,
-        version: 2,
-        palette: v2.lighting.default_time,
-      });
-    }
-  }
   for (const v3 of ALL_SCENE_SPECS_V3) {
-    if (!envMap.has(v3.id)) {
-      envMap.set(v3.id, {
-        id: v3.id,
-        label: v3.titleVi,
-        version: 3,
-        palette: v3.category,
-      });
+    envMap.set(v3.id, {
+      id: v3.id,
+      label: v3.titleVi,
+      version: 3,
+      palette: v3.category,
+    });
+  }
+  for (const env of baseManifest.environments) {
+    if (!envMap.has(env.id)) {
+      envMap.set(env.id, { ...env, version: 3 });
     }
   }
 
