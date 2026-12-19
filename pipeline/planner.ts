@@ -211,6 +211,9 @@ function buildShotRangePlan(
     const sceneObjects = Array.from(sceneObjectsMap.values());
     const lookAt = groupLines.find((l) => l.look_at)?.look_at ?? null;
     const timeOfDay = groupLines.find((l) => l.time_of_day)?.time_of_day;
+    const bgm = groupLines.find((l) => l.bgm)?.bgm ?? script.frontmatter.bgm;
+    const transition = firstLine.transition;
+    const voiceOver = firstLine.voice_over;
 
     const shotId = `S${String(i + 1).padStart(3, '0')}`;
 
@@ -238,6 +241,9 @@ function buildShotRangePlan(
       fx: fxList,
       look_at: lookAt,
       time_of_day: timeOfDay,
+      bgm,
+      transition,
+      voice_over: voiceOver,
       sfx: sfxCues,
       locked: false,
       status: 'Pending',

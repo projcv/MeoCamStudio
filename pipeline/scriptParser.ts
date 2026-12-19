@@ -3,6 +3,7 @@ import {
   CameraIntentSchema,
   MoodSchema,
   ParsedScriptSchema,
+  SceneTransitionSchema,
   ScriptObjectInteractionSchema,
   TimeOfDaySchema,
   type PackManifest,
@@ -18,6 +19,7 @@ import {
   type InteractionStep,
 } from '../studio-core/src/schemas/v2';
 import { parseActChain } from '../studio-core/src/engine/interaction/verbs';
+import { INTERACTIVE_PROP_CATALOG } from '../studio-core/src/packs/storytelling/propCatalog';
 import { TOKENS, type ActionType, type CameraIntent, type MoodType } from '../studio-core/src/tokens/tokens';
 import type { TimeOfDay } from '../studio-core/src/tokens/style';
 
@@ -33,6 +35,92 @@ export interface ScriptParseResult {
   script: ParsedScript | null;
   issues: ScriptValidationIssue[];
 }
+
+export interface ScriptValidationOptions {
+  knownObjectIds?: ReadonlySet<string>;
+  knownObjectAnims?: ReadonlyMap<string, readonly string[]>;
+  knownCharIds?: ReadonlySet<string>;
+  knownSfxIds?: ReadonlySet<string>;
+  knownBgmIds?: ReadonlySet<string>;
+}
+
+const PROP_VERB_SUPPORT = new Map<string, ReadonlySet<string>>(
+  INTERACTIVE_PROP_CATALOG.map((p) => [p.id, new Set<string>(p.supportedVerbs)])
+);
+
+const PROP_TARGET_VERBS = new Set<string>([
+  'pick_up',
+  'drink',
+  'put_down',
+  'read',
+  'hold',
+  'carry',
+  'hand_over',
+  'open_door',
+]);
+
+const INTERIOR_SCENE_IDS = new Set<string>([
+  'old_study',
+  'bedroom_old',
+  'corridor_night',
+  'cafe_corner',
+  'podcast_studio',
+  'classroom_vn',
+  'modern_office',
+]);
+
+const HISTORICAL_RURAL_SCENES = new Set<string>([
+  'old_study',
+  'bedroom_old',
+  'corridor_night',
+  'village_yard',
+  'temple_courtyard',
+]);
+
+const MODERN_SCENES = new Set<string>([
+  'cafe_corner',
+  'podcast_studio',
+  'classroom_vn',
+  'modern_office',
+  'night_street_neon',
+]);
+
+const MODERN_TECH_IDS = new Set<string>([
+  'smartphone',
+  'tablet_screen',
+  'laptop_open',
+  'podcast_mic',
+  'headphones',
+  'boba_tea',
+  'equip_smartphone',
+  'equip_laptop',
+  'equip_desktop_pc',
+  'equip_tv',
+  'equip_fridge',
+  'equip_washing_machine',
+  'equip_air_conditioner',
+  'equip_camera',
+  'equip_drone',
+  'vehicle_car',
+  'vehicle_taxi',
+  'vehicle_bus',
+  'vehicle_police_car',
+  'vehicle_fire_truck',
+  'vehicle_ambulance',
+  'vehicle_airplane',
+]);
+
+const DEFAULT_SUPPORTED_INLINE_TAGS: readonly string[] = [
+  'thở dài',
+  'ngập ngừng',
+  'nhấn mạnh',
+  'cười nhẹ',
+  'thì thầm',
+  'cười',
+  'hét',
+  'khóc nấc',
+  'ho',
+];
 
 function parseSimpleArray(raw: string): string[] {
   const trimmed = raw.trim();
@@ -91,7 +179,7 @@ function parseFrontmatterBlock(yamlLines: string[]): Record<string, unknown> {
       continue;
     }
 
-    if (key === 'formats' || key === 'sources') {
+    if (key === 'formats' || key === 'sources' || key === 'tags') {
       result[key] = parseSimpleArray(val);
     } else if (key === 'target_duration_sec') {
       result[key] = Number(val);
@@ -104,11 +192,43 @@ function parseFrontmatterBlock(yamlLines: string[]): Record<string, unknown> {
   return result;
 }
 
+function parsePairCoords(raw: string): [number, number] | null {
+  const m = raw.match(/^\(([-\d.]+),([-\d.]+)\)$/);
+  if (!m?.[1] || !m?.[2]) return null;
+  const a = Number(m[1]);
+  const b = Number(m[2]);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return [a, b];
+}
+
+function validateObjectAnim(
+  assetId: string,
+  anim: string,
+  lineNo: number,
+  issues: ScriptValidationIssue[],
+  knownObjectAnims?: ReadonlyMap<string, readonly string[]>,
+  lineId?: string
+): void {
+  if (!knownObjectAnims) return;
+  const allowed = knownObjectAnims.get(assetId);
+  if (allowed && allowed.length > 0 && !allowed.includes(anim)) {
+    issues.push({
+      severity: 'error',
+      code: 'BAD_ANIM_FOR_ASSET',
+      lineNumber: lineNo,
+      lineId,
+      message: `Hoạt ảnh anim="${anim}" không hỗ trợ cho vật thể "${assetId}" (chỉ hỗ trợ: ${allowed.join(', ')}).`,
+    });
+  }
+}
+
 function parseObjectDirective(
   rawBody: string,
   lineNo: number,
+  currentScene: string,
   issues: ScriptValidationIssue[],
-  knownObjectIds?: ReadonlySet<string>
+  knownObjectIds?: ReadonlySet<string>,
+  knownObjectAnims?: ReadonlyMap<string, readonly string[]>
 ): ScriptSceneObject | null {
   const tokens = rawBody.trim().split(/\s+/).filter(Boolean);
   const assetId = tokens[0];
@@ -119,11 +239,12 @@ function parseObjectDirective(
       severity: 'error',
       code: 'UNKNOWN_OBJECT_3D',
       lineNumber: lineNo,
-      message: `Vật thể 3D "${assetId}" không có trong Thư viện 82 vật thể 3D dùng chung.`,
+      message: `Vật thể 3D "${assetId}" không có trong Thư viện vật thể 3D dùng chung.`,
     });
     return null;
   }
 
+  const maxBound = INTERIOR_SCENE_IDS.has(currentScene) ? 4.5 : 8.0;
   let x = 0.95;
   let y = 0;
   let z = 0.45;
@@ -132,6 +253,9 @@ function parseObjectDirective(
   let anim = 'idle';
   let interact: ScriptSceneObject['interact'] = 'none';
   let actor: 'speaker' | 'partner' = 'speaker';
+  let toX: number | undefined;
+  let toZ: number | undefined;
+  let speed: number | undefined;
 
   for (let i = 1; i < tokens.length; i++) {
     const tok = tokens[i]!;
@@ -141,13 +265,33 @@ function parseObjectDirective(
     const v = tok.slice(eq + 1).trim();
     if (k === 'x') {
       const n = Number(v);
-      if (Number.isFinite(n)) x = Math.max(-4.5, Math.min(4.5, n));
+      if (Number.isFinite(n)) {
+        if (Math.abs(n) > maxBound) {
+          issues.push({
+            severity: 'warning',
+            code: 'OUT_OF_BOUNDS',
+            lineNumber: lineNo,
+            message: `Tọa độ x=${n} của "${assetId}" vượt vùng an toàn ±${maxBound}m của cảnh "${currentScene}" (đã tự giới hạn).`,
+          });
+        }
+        x = Math.max(-maxBound, Math.min(maxBound, n));
+      }
     } else if (k === 'y') {
       const n = Number(v);
-      if (Number.isFinite(n)) y = Math.max(0, Math.min(3.0, n));
+      if (Number.isFinite(n)) y = Math.max(0, Math.min(3.5, n));
     } else if (k === 'z') {
       const n = Number(v);
-      if (Number.isFinite(n)) z = Math.max(-4.5, Math.min(4.5, n));
+      if (Number.isFinite(n)) {
+        if (Math.abs(n) > maxBound) {
+          issues.push({
+            severity: 'warning',
+            code: 'OUT_OF_BOUNDS',
+            lineNumber: lineNo,
+            message: `Tọa độ z=${n} của "${assetId}" vượt vùng an toàn ±${maxBound}m của cảnh "${currentScene}" (đã tự giới hạn).`,
+          });
+        }
+        z = Math.max(-maxBound, Math.min(maxBound, n));
+      }
     } else if (k === 'scale') {
       const n = Number(v);
       if (Number.isFinite(n) && n > 0.1) scale = Math.max(0.2, Math.min(3.5, n));
@@ -156,6 +300,15 @@ function parseObjectDirective(
       if (Number.isFinite(n)) rotY = n;
     } else if (k === 'anim') {
       anim = v || 'idle';
+    } else if (k === 'to') {
+      const pair = parsePairCoords(v);
+      if (pair) {
+        toX = Math.max(-maxBound, Math.min(maxBound, pair[0]));
+        toZ = Math.max(-maxBound, Math.min(maxBound, pair[1]));
+      }
+    } else if (k === 'speed') {
+      const n = Number(v);
+      if (Number.isFinite(n) && n > 0) speed = Math.min(8, n);
     } else if (k === 'interact') {
       const parsedInt = ScriptObjectInteractionSchema.safeParse(v);
       if (parsedInt.success) {
@@ -173,6 +326,8 @@ function parseObjectDirective(
     }
   }
 
+  validateObjectAnim(assetId, anim, lineNo, issues, knownObjectAnims);
+
   return {
     asset_id: assetId,
     x,
@@ -183,19 +338,29 @@ function parseObjectDirective(
     anim,
     interact,
     actor,
+    to_x: toX,
+    to_z: toZ,
+    speed,
   };
 }
 
 function parseInlineObjAttr(
   rawAttr: string,
   lineNo: number,
+  lineId: string,
+  currentScene: string,
   issues: ScriptValidationIssue[],
-  knownObjectIds?: ReadonlySet<string>
+  knownObjectIds?: ReadonlySet<string>,
+  knownObjectAnims?: ReadonlyMap<string, readonly string[]>
 ): ScriptSceneObject[] {
-  // Syntax: asset_id@(x,z):anim:interact:actor (separated by ;)
+  // Syntax: asset_id@(x,z[,scale[,rot]]):anim:interact:actor (separated by ;)
   const result: ScriptSceneObject[] = [];
+  const maxBound = INTERIOR_SCENE_IDS.has(currentScene) ? 4.5 : 8.0;
+
   for (const entry of rawAttr.split(';').map((s) => s.trim()).filter(Boolean)) {
-    const m = entry.match(/^([a-z0-9_-]+)(?:@\(([-\d.]+),([-\d.]+)(?:,([-\d.]+))?\))?(.*)$/i);
+    const m = entry.match(
+      /^([a-z0-9_-]+)(?:@\(([-\d.]+),([-\d.]+)(?:,([-\d.]+))?(?:,([-\d.]+))?\))?(.*)$/i
+    );
     if (!m?.[1]) continue;
     const assetId = m[1];
     if (knownObjectIds && knownObjectIds.size > 0 && !knownObjectIds.has(assetId)) {
@@ -203,28 +368,56 @@ function parseInlineObjAttr(
         severity: 'error',
         code: 'UNKNOWN_OBJECT_3D',
         lineNumber: lineNo,
+        lineId,
         message: `Vật thể 3D obj="${assetId}" không có trong Thư viện vật thể 3D.`,
       });
       continue;
     }
-    const x = m[2] !== undefined && Number.isFinite(Number(m[2])) ? Number(m[2]) : 0.95;
-    const z = m[3] !== undefined && Number.isFinite(Number(m[3])) ? Number(m[3]) : 0.45;
-    const scale = m[4] !== undefined && Number.isFinite(Number(m[4])) && Number(m[4]) > 0.1 ? Number(m[4]) : 1;
-    const tailParts = (m[5] ?? '').split(':').map((s) => s.trim()).filter(Boolean);
+    const rawX = m[2] !== undefined && Number.isFinite(Number(m[2])) ? Number(m[2]) : 0.95;
+    const rawZ = m[3] !== undefined && Number.isFinite(Number(m[3])) ? Number(m[3]) : 0.45;
+    if (Math.abs(rawX) > maxBound || Math.abs(rawZ) > maxBound) {
+      issues.push({
+        severity: 'warning',
+        code: 'OUT_OF_BOUNDS',
+        lineNumber: lineNo,
+        lineId,
+        message: `Tọa độ obj="${assetId}@(${rawX},${rawZ})" vượt vùng an toàn ±${maxBound}m của cảnh "${currentScene}".`,
+      });
+    }
+    const x = Math.max(-maxBound, Math.min(maxBound, rawX));
+    const z = Math.max(-maxBound, Math.min(maxBound, rawZ));
+    const scale =
+      m[4] !== undefined && Number.isFinite(Number(m[4])) && Number(m[4]) > 0.1
+        ? Math.max(0.2, Math.min(3.5, Number(m[4])))
+        : 1;
+    const rotY = m[5] !== undefined && Number.isFinite(Number(m[5])) ? Number(m[5]) : 0;
+    const tailParts = (m[6] ?? '').split(':').map((s) => s.trim()).filter(Boolean);
     const anim = tailParts[0] || 'idle';
     let interact: ScriptSceneObject['interact'] = 'none';
     if (tailParts[1]) {
       const check = ScriptObjectInteractionSchema.safeParse(tailParts[1]);
-      if (check.success) interact = check.data;
+      if (check.success) {
+        interact = check.data;
+      } else {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_OBJECT_INTERACT',
+          lineNumber: lineNo,
+          lineId,
+          message: `Chế độ tương tác "${tailParts[1]}" trong obj="${assetId}" không hợp lệ.`,
+        });
+      }
     }
     const actor: 'speaker' | 'partner' = tailParts[2] === 'partner' ? 'partner' : 'speaker';
+    validateObjectAnim(assetId, anim, lineNo, issues, knownObjectAnims, lineId);
+
     result.push({
       asset_id: assetId,
       x,
       y: 0,
       z,
       scale,
-      rot_y: 0,
+      rot_y: rotY,
       anim,
       interact,
       actor,
@@ -233,16 +426,57 @@ function parseInlineObjAttr(
   return result;
 }
 
+function checkEraCompatibility(
+  sceneId: string,
+  itemIds: readonly string[],
+  lineNo: number,
+  issues: ScriptValidationIssue[],
+  lineId?: string
+): void {
+  for (const itemId of itemIds) {
+    if (
+      (HISTORICAL_RURAL_SCENES.has(sceneId) || sceneId === 'prehistoric_valley') &&
+      MODERN_TECH_IDS.has(itemId)
+    ) {
+      issues.push({
+        severity: 'warning',
+        code: 'ANACHRONISM',
+        lineNumber: lineNo,
+        lineId,
+        message: `Cảnh báo lệch thời đại: "${itemId}" (hiện đại) xuất hiện trong bối cảnh "${sceneId}".`,
+      });
+    } else if (
+      (MODERN_SCENES.has(sceneId) || HISTORICAL_RURAL_SCENES.has(sceneId)) &&
+      itemId.startsWith('animal_dino_')
+    ) {
+      issues.push({
+        severity: 'warning',
+        code: 'ANACHRONISM',
+        lineNumber: lineNo,
+        lineId,
+        message: `Cảnh báo lệch thời đại: khủng long "${itemId}" xuất hiện trong bối cảnh "${sceneId}" (chỉ hợp với prehistoric_valley hoặc kịch bản giả tưởng).`,
+      });
+    }
+  }
+}
+
 /**
- * Parses and validates script.md against Section 5.2 rules, pack manifest,
- * voice supported_tags, and the 3D Shared Asset Library catalog.
+ * Parses and validates script.md against Studio 3D syntax rules, pack manifest,
+ * voice supported_tags, 3D Shared Asset Library, stateful continuity, and camera rules.
  */
 export function parseAndValidateScript(
   markdown: string,
   manifest: PackManifest,
-  supportedInlineTags: readonly string[] = ['thở dài', 'ngập ngừng', 'nhấn mạnh', 'cười nhẹ', 'thì thầm'],
-  knownObjectIds?: ReadonlySet<string>
+  supportedInlineTags: readonly string[] = DEFAULT_SUPPORTED_INLINE_TAGS,
+  knownObjectIdsOrOptions?: ReadonlySet<string> | ScriptValidationOptions
 ): ScriptParseResult {
+  const options: ScriptValidationOptions =
+    knownObjectIdsOrOptions instanceof Set
+      ? { knownObjectIds: knownObjectIdsOrOptions }
+      : ((knownObjectIdsOrOptions as ScriptValidationOptions | undefined) ?? {});
+
+  const { knownObjectIds, knownObjectAnims, knownCharIds, knownSfxIds, knownBgmIds } = options;
+
   const issues: ScriptValidationIssue[] = [];
   const rawLines = markdown.replace(/\r\n/g, '\n').split('\n');
 
@@ -275,16 +509,41 @@ export function parseAndValidateScript(
   }
 
   const rawFrontmatter = parseFrontmatterBlock(rawLines.slice(1, fmEnd));
+  const frontmatterBgm =
+    typeof rawFrontmatter.bgm === 'string' && rawFrontmatter.bgm.trim()
+      ? rawFrontmatter.bgm.trim()
+      : undefined;
+
+  if (frontmatterBgm && knownBgmIds && knownBgmIds.size > 0 && !knownBgmIds.has(frontmatterBgm)) {
+    issues.push({
+      severity: 'error',
+      code: 'UNKNOWN_BGM',
+      lineNumber: 2,
+      message: `Nhạc nền bgm="${frontmatterBgm}" trong frontmatter không tồn tại trong thư viện BGM.`,
+    });
+  }
+
   const lines: ScriptLine[] = [];
   const seenIds = new Set<string>();
   let currentScene = manifest.environments[0]?.id ?? '';
   let currentMood: MoodType = 'neutral';
   let currentTimeOfDay: TimeOfDay | undefined;
+  let currentBgm: string | undefined = frontmatterBgm;
+  let pendingTransition: 'cut' | 'fade' | 'wipe' | undefined;
   let currentSceneObjects: ScriptSceneObject[] = [];
+
+  // Stateful per-scene continuity tracking (resets on every ## @scene)
+  const seatedActors = new Set<string>();
+  const heldPropsByActor = new Map<string, Set<string>>();
+  let recentSceneCams: Array<CameraIntent | undefined> = [];
 
   const envIds = new Set(manifest.environments.map((e) => e.id));
   const propIds = new Set(manifest.hero_props.map((p) => p.id));
   const tagSet = new Set(supportedInlineTags.map((t) => t.toLowerCase()));
+  const validCharIds =
+    knownCharIds && knownCharIds.size > 0
+      ? new Set<string>([...knownCharIds, ...manifest.crowd, 'narrator'])
+      : null;
 
   for (let i = fmEnd + 1; i < rawLines.length; i++) {
     const lineNo = i + 1;
@@ -297,6 +556,9 @@ export function parseAndValidateScript(
       currentScene = sceneMatch[1];
       currentTimeOfDay = sceneMatch[2] ? (sceneMatch[2].toLowerCase() as TimeOfDay) : undefined;
       currentSceneObjects = [];
+      seatedActors.clear();
+      heldPropsByActor.clear();
+      recentSceneCams = [];
       if (!envIds.has(currentScene)) {
         issues.push({
           severity: 'error',
@@ -308,12 +570,97 @@ export function parseAndValidateScript(
       continue;
     }
 
-    // Scene 3D object directive: @object <asset_id> x=-1.1 z=0.6 scale=1 rot=20 anim=walk interact=follow_character actor=speaker
+    // Scene BGM directive: @bgm bgm_storytelling_lantern
+    const bgmMatch = trimmed.match(/^@bgm\s+([a-z0-9_-]+)/i);
+    if (bgmMatch?.[1]) {
+      const nextBgm = bgmMatch[1];
+      if (knownBgmIds && knownBgmIds.size > 0 && !knownBgmIds.has(nextBgm)) {
+        issues.push({
+          severity: 'error',
+          code: 'UNKNOWN_BGM',
+          lineNumber: lineNo,
+          message: `Nhạc nền @bgm "${nextBgm}" không tồn tại trong thư viện BGM.`,
+        });
+      } else {
+        currentBgm = nextBgm;
+      }
+      continue;
+    }
+
+    // Scene transition directive: @transition fade|cut|wipe
+    const transitionMatch = trimmed.match(/^@transition\s+([a-z0-9_-]+)/i);
+    if (transitionMatch?.[1]) {
+      const check = SceneTransitionSchema.safeParse(transitionMatch[1].toLowerCase());
+      if (check.success) {
+        pendingTransition = check.data;
+      } else {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_TRANSITION',
+          lineNumber: lineNo,
+          message: `Hiệu ứng chuyển cảnh @transition "${transitionMatch[1]}" không hợp lệ (chỉ nhận cut|fade|wipe).`,
+        });
+      }
+      continue;
+    }
+
+    // Move existing 3D object mid-scene: @move_object <asset_id> to=(x,z) [speed=1.2]
+    const moveObjMatch = trimmed.match(/^@move_object\s+(.+)$/i);
+    if (moveObjMatch?.[1]) {
+      const parts = moveObjMatch[1].trim().split(/\s+/);
+      const assetId = parts[0];
+      if (assetId) {
+        const target = currentSceneObjects.find((o) => o.asset_id === assetId);
+        if (!target) {
+          issues.push({
+            severity: 'warning',
+            code: 'UNKNOWN_OBJECT_3D',
+            lineNumber: lineNo,
+            message: `Không tìm thấy "${assetId}" đang đặt trong cảnh để thực hiện @move_object.`,
+          });
+        } else {
+          const maxBound = INTERIOR_SCENE_IDS.has(currentScene) ? 4.5 : 8.0;
+          for (const tok of parts.slice(1)) {
+            const eq = tok.indexOf('=');
+            if (eq <= 0) continue;
+            const k = tok.slice(0, eq).toLowerCase();
+            const v = tok.slice(eq + 1).trim();
+            if (k === 'to') {
+              const pair = parsePairCoords(v);
+              if (pair) {
+                target.to_x = Math.max(-maxBound, Math.min(maxBound, pair[0]));
+                target.to_z = Math.max(-maxBound, Math.min(maxBound, pair[1]));
+              }
+            } else if (k === 'speed') {
+              const n = Number(v);
+              if (Number.isFinite(n) && n > 0) target.speed = Math.min(8, n);
+            }
+          }
+        }
+      }
+      continue;
+    }
+
+    // Remove a 3D object mid-scene: @remove_object <asset_id>
+    const removeObjMatch = trimmed.match(/^@remove_object\s+([a-z0-9_-]+)/i);
+    if (removeObjMatch?.[1]) {
+      const targetId = removeObjMatch[1];
+      currentSceneObjects = currentSceneObjects.filter((o) => o.asset_id !== targetId);
+      continue;
+    }
+
+    // Scene 3D object directive: @object <asset_id> x=-1.1 z=0.6 scale=1 rot=20 anim=walk interact=follow_character actor=speaker [to=(x,z) speed=1.2]
     const objectMatch = trimmed.match(/^@object\s+(.+)$/i);
     if (objectMatch?.[1]) {
-      const parsedObj = parseObjectDirective(objectMatch[1], lineNo, issues, knownObjectIds);
+      const parsedObj = parseObjectDirective(
+        objectMatch[1],
+        lineNo,
+        currentScene,
+        issues,
+        knownObjectIds,
+        knownObjectAnims
+      );
       if (parsedObj) {
-        // Replace existing object with same asset_id+actor or append
         const idx = currentSceneObjects.findIndex(
           (o) => o.asset_id === parsedObj.asset_id && o.actor === parsedObj.actor
         );
@@ -321,6 +668,15 @@ export function parseAndValidateScript(
           currentSceneObjects[idx] = parsedObj;
         } else {
           currentSceneObjects.push(parsedObj);
+        }
+        checkEraCompatibility(currentScene, [parsedObj.asset_id], lineNo, issues);
+        if (currentSceneObjects.length > 6) {
+          issues.push({
+            severity: 'warning',
+            code: 'TOO_MANY_OBJECTS',
+            lineNumber: lineNo,
+            message: `Cảnh "${currentScene}" đang có ${currentSceneObjects.length} vật thể @object (khuyến nghị tối đa 6 vật thể/cảnh để khung hình gọn và mượt).`,
+          });
         }
       }
       continue;
@@ -335,7 +691,7 @@ export function parseAndValidateScript(
       continue;
     }
 
-    // Dialogue line: {#L001 mood=dramatic speaker=narrator visual=oil_lamp action=walk} Text...
+    // Dialogue line: {#L001 mood=dramatic speaker=host_meocam visual=oil_lamp+tea_cup action=walk} Text...
     const lineMatch = trimmed.match(/^\{#(L\d{3,})\s*([^}]*)\}\s*(.+)$/);
     if (!lineMatch) {
       issues.push({
@@ -389,11 +745,57 @@ export function parseAndValidateScript(
     }
 
     const speaker = attrs.speaker || 'narrator';
-    const visual = attrs.visual
-      ? attrs.visual
+    const voiceOver = attrs.voice_over === 'true' || speaker === 'narrator';
+    const partner = attrs.partner;
+    const extras = attrs.extras
+      ? attrs.extras
           .split(',')
-          .map((v) => v.trim())
+          .map((s) => s.trim())
           .filter(Boolean)
+      : [];
+
+    if (validCharIds) {
+      if (!validCharIds.has(speaker)) {
+        issues.push({
+          severity: 'error',
+          code: 'UNKNOWN_CHAR',
+          lineNumber: lineNo,
+          lineId: id,
+          message: `Nhân vật speaker="${speaker}" ở câu ${id} không có trong Thư viện nhân vật 3D.`,
+        });
+      }
+      if (partner && !validCharIds.has(partner)) {
+        issues.push({
+          severity: 'error',
+          code: 'UNKNOWN_CHAR',
+          lineNumber: lineNo,
+          lineId: id,
+          message: `Nhân vật partner="${partner}" ở câu ${id} không có trong Thư viện nhân vật 3D.`,
+        });
+      }
+      for (const ex of extras) {
+        if (!validCharIds.has(ex)) {
+          issues.push({
+            severity: 'error',
+            code: 'UNKNOWN_CHAR',
+            lineNumber: lineNo,
+            lineId: id,
+            message: `Nhân vật phụ extras="${ex}" ở câu ${id} không có trong Thư viện nhân vật 3D.`,
+          });
+        }
+      }
+    }
+
+    // visual= accepts one or more IDs separated by '+', '|', or ',' (recommended '+' to avoid colliding with obj=)
+    const visual = attrs.visual
+      ? Array.from(
+          new Set(
+            attrs.visual
+              .split(/[+|,]/)
+              .map((v) => v.trim())
+              .filter(Boolean)
+          )
+        )
       : [];
 
     if (visual.length === 0) {
@@ -413,13 +815,14 @@ export function parseAndValidateScript(
             code: 'UNKNOWN_VISUAL',
             lineNumber: lineNo,
             lineId: id,
-            message: `Asset visual="${v}" ở câu ${id} không có trong manifest pack "${manifest.id}" hoặc thư viện 3D.`,
+            message: `Asset visual="${v}" ở câu ${id} không có trong danh sách đạo cụ hoặc thư viện 3D.`,
           });
         }
       }
+      checkEraCompatibility(currentScene, visual, lineNo, issues, id);
     }
 
-    // Optional explicit camera angle: cam=establishing_wide|readable_action|reaction|insert|reveal_pullback|orbit|ots|low_angle|high_angle
+    // Optional explicit camera angle
     let cameraIntent: CameraIntent | undefined;
     if (attrs.cam) {
       const parsedCam = CameraIntentSchema.safeParse(attrs.cam);
@@ -436,17 +839,17 @@ export function parseAndValidateScript(
       }
     }
 
-    // Optional extra background/supporting characters in frame: extras=ba_ban_nuoc,cau_be_ban_bao
-    const extras = attrs.extras
-      ? attrs.extras
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean)
-      : [];
-
     // Optional inline 3D objects merged with active scene @object directives
     const inlineObjects = attrs.obj
-      ? parseInlineObjAttr(attrs.obj, lineNo, issues, knownObjectIds)
+      ? parseInlineObjAttr(
+          attrs.obj,
+          lineNo,
+          id,
+          currentScene,
+          issues,
+          knownObjectIds,
+          knownObjectAnims
+        )
       : [];
     const mergedSceneObjects: ScriptSceneObject[] = [
       ...currentSceneObjects.map((o) => ({ ...o })),
@@ -458,6 +861,55 @@ export function parseAndValidateScript(
       if (idx >= 0) mergedSceneObjects[idx] = obj;
       else mergedSceneObjects.push(obj);
     }
+    if (inlineObjects.length > 0) {
+      checkEraCompatibility(
+        currentScene,
+        inlineObjects.map((o) => o.asset_id),
+        lineNo,
+        issues,
+        id
+      );
+    }
+
+    // Phase 7 camera context & variety validation
+    if (cameraIntent) {
+      if (cameraIntent === 'ots' && !partner) {
+        issues.push({
+          severity: 'warning',
+          code: 'BAD_CAM_FOR_CONTEXT',
+          lineNumber: lineNo,
+          lineId: id,
+          message: `Góc quay cam=ots ở câu ${id} yêu cầu có partner= để quay qua vai đối thoại.`,
+        });
+      }
+      if (
+        cameraIntent === 'insert' &&
+        visual.every((v) => v === 'host') &&
+        mergedSceneObjects.length === 0
+      ) {
+        issues.push({
+          severity: 'warning',
+          code: 'BAD_CAM_FOR_CONTEXT',
+          lineNumber: lineNo,
+          lineId: id,
+          message: `Góc quay cam=insert ở câu ${id} cần có đạo cụ trong visual= hoặc vật thể 3D để lấy cận cảnh.`,
+        });
+      }
+      if (
+        recentSceneCams.length >= 2 &&
+        recentSceneCams[recentSceneCams.length - 1] === cameraIntent &&
+        recentSceneCams[recentSceneCams.length - 2] === cameraIntent
+      ) {
+        issues.push({
+          severity: 'warning',
+          code: 'CAM_REPEAT_3X',
+          lineNumber: lineNo,
+          lineId: id,
+          message: `Góc quay cam=${cameraIntent} lặp 3 dòng liên tiếp ở câu ${id} — nên đổi góc máy để nhịp dựng sinh động hơn.`,
+        });
+      }
+    }
+    recentSceneCams.push(cameraIntent);
 
     let action: ActionType | undefined;
     if (attrs.action) {
@@ -492,8 +944,36 @@ export function parseAndValidateScript(
           .filter(Boolean)
       : [];
 
-    // Optional v2 act=verb(arg);verb2(arg2)
+    if (knownSfxIds && knownSfxIds.size > 0) {
+      for (const sfxId of sfx) {
+        if (!knownSfxIds.has(sfxId)) {
+          issues.push({
+            severity: 'error',
+            code: 'UNKNOWN_SFX',
+            lineNumber: lineNo,
+            lineId: id,
+            message: `Âm thanh sfx="${sfxId}" ở câu ${id} không có trong Thư viện SFX.`,
+          });
+        }
+      }
+    }
+
+    // Optional pause=<seconds>
+    let pauseSec: number | undefined;
+    if (attrs.pause) {
+      const p = Number(attrs.pause);
+      if (Number.isFinite(p) && p >= 0 && p <= 10) {
+        pauseSec = p;
+      }
+    }
+
+    // Optional v2 act=verb(arg);verb2(arg2) with stateful sit/stand_up & prop/verb validation
     const actSteps: InteractionStep[] = [];
+    const actorHeld = heldPropsByActor.get(speaker) ?? new Set<string>();
+    heldPropsByActor.set(speaker, actorHeld);
+    const visualSet = new Set(visual);
+    const sceneObjectIds = new Set(mergedSceneObjects.map((o) => o.asset_id));
+
     if (attrs.act) {
       const parsedSteps = parseActChain(attrs.act);
       for (const st of parsedSteps) {
@@ -506,8 +986,56 @@ export function parseAndValidateScript(
             lineId: id,
             message: `Động từ tương tác "${st.verb}" trong act= ở câu ${id} không hợp lệ.`,
           });
-        } else {
-          actSteps.push({ verb: verbCheck.data, args: st.args });
+          continue;
+        }
+        const verb = verbCheck.data;
+        actSteps.push({ verb, args: st.args });
+
+        const targetArg = st.args[0];
+        if (verb === 'sit') {
+          seatedActors.add(speaker);
+        } else if (verb === 'stand_up') {
+          if (!seatedActors.has(speaker)) {
+            issues.push({
+              severity: 'warning',
+              code: 'INVALID_STAND_UP',
+              lineNumber: lineNo,
+              lineId: id,
+              message: `Câu ${id} gọi stand_up(${targetArg ?? ''}) nhưng "${speaker}" chưa ngồi (sit) trong cảnh "${currentScene}".`,
+            });
+          }
+          seatedActors.delete(speaker);
+        } else if (PROP_TARGET_VERBS.has(verb) && targetArg) {
+          const supported = PROP_VERB_SUPPORT.get(targetArg);
+          if (supported && !supported.has(verb)) {
+            issues.push({
+              severity: 'error',
+              code: 'BAD_PROP_VERB',
+              lineNumber: lineNo,
+              lineId: id,
+              message: `Đạo cụ "${targetArg}" ở câu ${id} không hỗ trợ động từ "${verb}" (chỉ hỗ trợ: ${Array.from(supported).join(', ')}).`,
+            });
+          }
+
+          const isVisibleOrHeld =
+            visualSet.has(targetArg) ||
+            sceneObjectIds.has(targetArg) ||
+            actorHeld.has(targetArg);
+          if (!isVisibleOrHeld && propIds.has(targetArg)) {
+            issues.push({
+              severity: 'warning',
+              code: 'MISSING_ACT_VISUAL',
+              lineNumber: lineNo,
+              lineId: id,
+              message: `Đạo cụ "${targetArg}" được dùng trong act=${verb}(${targetArg}) ở câu ${id} nhưng chưa khai báo trong visual=.`,
+            });
+          }
+
+          if (verb === 'pick_up' || verb === 'hold' || verb === 'carry') {
+            actorHeld.add(targetArg);
+          } else if (verb === 'put_down' || verb === 'hand_over') {
+            actorHeld.delete(targetArg);
+          }
         }
       }
     }
@@ -545,6 +1073,7 @@ export function parseAndValidateScript(
     let m: RegExpExecArray | null;
     while ((m = tagRegex.exec(rawText)) !== null) {
       const tag = m[1]!.trim();
+      if (tag.toLowerCase() === 'im lặng') continue;
       inlineTags.push(tag);
       if (!tagSet.has(tag.toLowerCase())) {
         issues.push({
@@ -559,6 +1088,9 @@ export function parseAndValidateScript(
 
     const displayText = rawText.replace(/\[[^\]]+\]/g, '').replace(/\s+/g, ' ').trim();
 
+    const lineTransition = pendingTransition;
+    pendingTransition = undefined;
+
     lines.push({
       id,
       scene: currentScene,
@@ -570,10 +1102,14 @@ export function parseAndValidateScript(
       act: actSteps,
       fx: fxList,
       look_at: attrs.look_at,
-      partner: attrs.partner,
+      partner,
       extras,
       scene_objects: mergedSceneObjects,
       time_of_day: lineTimeOfDay,
+      bgm: currentBgm,
+      transition: lineTransition,
+      pause_sec: pauseSec,
+      voice_over: voiceOver || undefined,
       sfx,
       inlineTags,
       displayText: displayText || rawText,
@@ -607,13 +1143,16 @@ export function parseAndValidateScript(
     });
   }
 
-  // Validate highlight line references exist
+  // Validate highlight line references exist & are ordered
+  const lineOrder = new Map<string, number>(lines.map((l, idx) => [l.id, idx]));
   for (const h of fm.highlights) {
-    if (!seenIds.has(h.from) || !seenIds.has(h.to)) {
+    const fromIdx = lineOrder.get(h.from);
+    const toIdx = lineOrder.get(h.to);
+    if (fromIdx === undefined || toIdx === undefined || toIdx < fromIdx) {
       issues.push({
         severity: 'error',
         code: 'INVALID_HIGHLIGHT_RANGE',
-        message: `Highlight "${h.id}" tham chiếu câu không tồn tại (${h.from} → ${h.to}).`,
+        message: `Highlight "${h.id}" tham chiếu khoảng câu không hợp lệ (${h.from} → ${h.to}).`,
       });
     }
   }

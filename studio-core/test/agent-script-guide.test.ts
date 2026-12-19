@@ -120,7 +120,9 @@ describe('Agent Script Guide, Runtime Manifest & Script-to-Plan Pipeline', () =>
     expect(fullPlan.shots[1]?.camera_intent).toBe('reaction');
     expect(fullPlan.shots[2]?.camera_intent).toBe('ots');
     expect(fullPlan.shots[3]?.camera_intent).toBe('readable_action');
-    expect(fullPlan.shots[0]?.extras).toEqual(['ba_ngoai']);
+    expect(fullPlan.shots[0]?.extras).toEqual(['ba_lao']);
+    expect(fullPlan.shots[0]?.bgm).toBe('bgm_storytelling_lantern');
+    expect(fullPlan.shots[3]?.bgm).toBe('bgm_modern_lofi');
     expect(fullPlan.shots[0]?.scene_objects?.some((o) => o.asset_id === 'animal_corgi_dog' && o.interact === 'follow_character')).toBe(true);
     expect(fullPlan.shots[3]?.scene_objects?.some((o) => o.asset_id === 'vehicle_motorbike')).toBe(true);
     expect(fullPlan.shots[3]?.scene_objects?.some((o) => o.asset_id === 'animal_corgi_dog')).toBe(false);

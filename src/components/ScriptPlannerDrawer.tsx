@@ -350,18 +350,28 @@ export function ScriptPlannerDrawer({
           />
 
           {issues.length > 0 && (
-            <div className="max-h-40 overflow-y-auto border-t border-[var(--ui-danger-border)] bg-[var(--ui-danger-bg)] px-5 py-3 space-y-1.5 shrink-0">
-              {issues.map((issue, idx) => (
-                <div
-                  key={`${issue.code}-${idx}`}
-                  className="text-xs text-[var(--ui-danger)] flex gap-2"
-                >
-                  <span className="font-mono font-semibold shrink-0">
-                    {issue.lineId ? `[${issue.lineId}]` : `L${issue.lineNumber ?? 1}`}
-                  </span>
-                  <span>{issue.message}</span>
-                </div>
-              ))}
+            <div className="max-h-44 overflow-y-auto border-t border-[var(--ui-border)] bg-[var(--ui-surface)] px-5 py-3 space-y-1.5 shrink-0">
+              {issues.map((issue, idx) => {
+                const isErr = issue.severity === 'error';
+                return (
+                  <div
+                    key={`${issue.code}-${idx}`}
+                    className={`text-xs flex items-start gap-2 rounded px-2 py-1 border ${
+                      isErr
+                        ? 'text-[var(--ui-danger)] bg-[var(--ui-danger-bg)] border-[var(--ui-danger-border)]'
+                        : 'text-[var(--ui-highlight)] bg-[var(--ui-highlight-bg)] border-[var(--ui-highlight-border)]'
+                    }`}
+                  >
+                    <span className="font-mono font-semibold shrink-0">
+                      {issue.lineId ? `[${issue.lineId}]` : `L${issue.lineNumber ?? 1}`}
+                    </span>
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-wide shrink-0 mt-0.5 opacity-90">
+                      {issue.code}
+                    </span>
+                    <span className="leading-snug">{issue.message}</span>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -485,13 +495,16 @@ export function ScriptPlannerDrawer({
                     <div className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-lg p-3.5 space-y-2.5 text-xs">
                       <div className="font-mono text-[11px] text-[var(--ui-text)] leading-relaxed bg-[var(--ui-code-bg)] p-2.5 rounded border border-[var(--ui-border)] overflow-x-auto space-y-1">
                         <div>## @scene old_study time=dusk</div>
+                        <div className="text-[var(--ui-text-secondary)]">
+                          @bgm bgm_storytelling_lantern
+                        </div>
                         <div className="text-[var(--ui-highlight)]">
                           @object animal_corgi_dog x=1.2 z=0.4 scale=0.95 anim=walk
                           interact=follow_character actor=speaker
                         </div>
                         <div>
                           {
-                            '{#L001 mood=neutral speaker=host_meocam partner=ong_giao extras=ba_ngoai cam=ots visual=tea_cup action=walk act=walk_to(chair_spot);sit(chair_spot);pick_up(tea_cup);drink(tea_cup) fx=smoke_curl sfx=footsteps_wood} Nội dung lời thoại...'
+                            '{#L001 mood=neutral speaker=host_meocam partner=ong_giao extras=ba_lao cam=ots visual=oil_lamp+tea_cup action=walk act=walk_to(chair_spot);sit(chair_spot);pick_up(tea_cup);drink(tea_cup) fx=smoke_curl sfx=footsteps_wood} Nội dung lời thoại...'
                           }
                         </div>
                       </div>

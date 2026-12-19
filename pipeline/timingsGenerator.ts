@@ -23,16 +23,20 @@ export function generateDeterministicTimings(script: ParsedScript): Timings {
 
     // Vietnamese syllables average ~0.27s per word in clear storytelling narration
     const totalChars = wordsRaw.reduce((acc, w) => acc + Math.max(2, w.length), 0);
-    const baseDuration = Math.max(1.85, (wordsRaw.length * 0.285 + totalChars * 0.012) * tempo);
+    const isSilentBeat = /^(\[im lặng\]|\.\.\.|—|-)$/i.test(line.displayText.trim());
+    const baseDuration = isSilentBeat
+      ? Math.max(0.8, line.pause_sec ?? 1.5)
+      : Math.max(1.85, (wordsRaw.length * 0.285 + totalChars * 0.012) * tempo);
     const tagPause = line.inlineTags.length * 0.25;
-    const duration = Number((baseDuration + tagPause).toFixed(3));
+    const extraPause = !isSilentBeat && line.pause_sec ? line.pause_sec : 0;
+    const duration = Number((baseDuration + tagPause + extraPause).toFixed(3));
 
     const start = Number(cursor.toFixed(3));
     const end = Number((start + duration).toFixed(3));
 
     const words: Array<{ w: string; s: number; e: number }> = [];
     let wordCursor = start;
-    const speakWindow = Math.max(0.6, duration - tagPause * 0.6);
+    const speakWindow = Math.max(0.6, duration - tagPause * 0.6 - extraPause);
 
     for (let i = 0; i < wordsRaw.length; i++) {
       const w = wordsRaw[i]!;

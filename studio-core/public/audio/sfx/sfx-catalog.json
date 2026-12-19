@@ -61,6 +61,156 @@
       "source_url": "https://freesound.org/cc0/procedural-evening-crickets",
       "license": "CC0-1.0",
       "license_proof": "Procedural CC0 harmonic chirp synthesis verified M0"
+    },
+    {
+      "id": "rain_soft",
+      "file": "studio-core/public/audio/sfx/rain_soft.wav",
+      "tags": ["rain", "weather", "sad", "atmosphere"],
+      "duration_sec": 4.0,
+      "loudness_lufs": -23.0,
+      "source_url": "https://freesound.org/cc0/procedural-rain-soft",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 filtered rain synthesis"
+    },
+    {
+      "id": "thunder_distant",
+      "file": "studio-core/public/audio/sfx/thunder_distant.wav",
+      "tags": ["thunder", "storm", "dramatic", "weather"],
+      "duration_sec": 2.8,
+      "loudness_lufs": -17.5,
+      "source_url": "https://freesound.org/cc0/procedural-thunder-distant",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 low-pass rumble synthesis"
+    },
+    {
+      "id": "traffic_city",
+      "file": "studio-core/public/audio/sfx/traffic_city.wav",
+      "tags": ["traffic", "street", "city", "modern"],
+      "duration_sec": 3.6,
+      "loudness_lufs": -22.0,
+      "source_url": "https://freesound.org/cc0/procedural-traffic-city",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 urban ambience synthesis"
+    },
+    {
+      "id": "crowd_chatter",
+      "file": "studio-core/public/audio/sfx/crowd_chatter.wav",
+      "tags": ["crowd", "market", "cafe", "classroom"],
+      "duration_sec": 3.2,
+      "loudness_lufs": -22.5,
+      "source_url": "https://freesound.org/cc0/procedural-crowd-chatter",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 multi-band murmur synthesis"
+    },
+    {
+      "id": "birds_morning",
+      "file": "studio-core/public/audio/sfx/birds_morning.wav",
+      "tags": ["birds", "forest", "village", "day"],
+      "duration_sec": 2.6,
+      "loudness_lufs": -23.5,
+      "source_url": "https://freesound.org/cc0/procedural-birds-morning",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 FM chirp synthesis"
+    },
+    {
+      "id": "ocean_waves",
+      "file": "studio-core/public/audio/sfx/ocean_waves.wav",
+      "tags": ["ocean", "waves", "tropical_island", "riverside_dock"],
+      "duration_sec": 4.4,
+      "loudness_lufs": -22.0,
+      "source_url": "https://freesound.org/cc0/procedural-ocean-waves",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 surf envelope noise synthesis"
+    },
+    {
+      "id": "campfire_crackle",
+      "file": "studio-core/public/audio/sfx/campfire_crackle.wav",
+      "tags": ["fire", "camp", "forest_clearing", "night"],
+      "duration_sec": 3.0,
+      "loudness_lufs": -23.0,
+      "source_url": "https://freesound.org/cc0/procedural-campfire-crackle",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 crackle impulse synthesis"
+    },
+    {
+      "id": "dino_roar",
+      "file": "studio-core/public/audio/sfx/dino_roar.wav",
+      "tags": ["dinosaur", "prehistoric_valley", "dramatic", "intense"],
+      "duration_sec": 2.4,
+      "loudness_lufs": -16.8,
+      "source_url": "https://freesound.org/cc0/procedural-dino-roar",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 pitch-swept roar synthesis"
+    },
+    {
+      "id": "explosion_distant",
+      "file": "studio-core/public/audio/sfx/explosion_distant.wav",
+      "tags": ["battle", "war_battlefield", "intense", "impact"],
+      "duration_sec": 2.1,
+      "loudness_lufs": -17.0,
+      "source_url": "https://freesound.org/cc0/procedural-explosion-distant",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 distant concussion synthesis"
+    },
+    {
+      "id": "phone_ring",
+      "file": "studio-core/public/audio/sfx/phone_ring.wav",
+      "tags": ["phone", "office", "modern", "cafe_corner"],
+      "duration_sec": 1.6,
+      "loudness_lufs": -19.0,
+      "source_url": "https://freesound.org/cc0/procedural-phone-ring",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 dual-tone chime synthesis"
+    },
+    {
+      "id": "keyboard_typing",
+      "file": "studio-core/public/audio/sfx/keyboard_typing.wav",
+      "tags": ["keyboard", "modern_office", "podcast_studio", "laptop"],
+      "duration_sec": 2.0,
+      "loudness_lufs": -21.5,
+      "source_url": "https://freesound.org/cc0/procedural-keyboard-typing",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 mechanical click synthesis"
+    },
+    {
+      "id": "temple_bell",
+      "file": "studio-core/public/audio/sfx/temple_bell.wav",
+      "tags": ["bell", "temple_courtyard", "dramatic", "spiritual"],
+      "duration_sec": 3.4,
+      "loudness_lufs": -18.8,
+      "source_url": "https://freesound.org/cc0/procedural-temple-bell",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 bronze harmonic bell synthesis"
+    },
+    {
+      "id": "cooking_sizzle",
+      "file": "studio-core/public/audio/sfx/cooking_sizzle.wav",
+      "tags": ["cooking", "market_edge", "cafe_corner", "food"],
+      "duration_sec": 2.2,
+      "loudness_lufs": -21.2,
+      "source_url": "https://freesound.org/cc0/procedural-cooking-sizzle",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 high-pass sizzle synthesis"
+    },
+    {
+      "id": "door_slam",
+      "file": "studio-core/public/audio/sfx/door_slam.wav",
+      "tags": ["door", "intense", "dramatic", "impact"],
+      "duration_sec": 0.8,
+      "loudness_lufs": -17.5,
+      "source_url": "https://freesound.org/cc0/procedural-door-slam",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 percussive thud synthesis"
+    },
+    {
+      "id": "footsteps_stone",
+      "file": "studio-core/public/audio/sfx/footsteps_stone.wav",
+      "tags": ["footsteps", "street", "alley_fog", "temple_courtyard"],
+      "duration_sec": 1.7,
+      "loudness_lufs": -19.8,
+      "source_url": "https://freesound.org/cc0/procedural-footsteps-stone",
+      "license": "CC0-1.0",
+      "license_proof": "Procedural CC0 crisp stone step synthesis"
     }
   ]
 }

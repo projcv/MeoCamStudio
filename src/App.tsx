@@ -271,9 +271,17 @@ export default function App() {
     return new Map<string, StudioAsset>(merged.map((a) => [a.assetId, a]));
   }, [projectWorkspace.customAssets]);
 
-  const knownObjectIds = useMemo(
-    () => new Set<string>(sharedAssetById.keys()),
-    [sharedAssetById]
+  const scriptValidationOptions = useMemo(
+    () => ({
+      knownObjectIds: new Set<string>(sharedAssetById.keys()),
+      knownObjectAnims: new Map<string, readonly string[]>(
+        Array.from(sharedAssetById.entries()).map(([id, asset]) => [id, asset.animationList])
+      ),
+      knownCharIds: new Set<string>(agentGuide.characters.map((c) => c.id)),
+      knownSfxIds: new Set<string>(SFX_CATALOG.items.map((s) => s.id)),
+      knownBgmIds: new Set<string>(BGM_CATALOG.items.map((b) => b.id)),
+    }),
+    [sharedAssetById, agentGuide.characters]
   );
 
   const parseResult = useMemo(
@@ -282,9 +290,9 @@ export default function App() {
         scriptMarkdown,
         runtimeManifest,
         voiceProfilesJson.supported_tags,
-        knownObjectIds
+        scriptValidationOptions
       ),
-    [scriptMarkdown, runtimeManifest, knownObjectIds]
+    [scriptMarkdown, runtimeManifest, scriptValidationOptions]
   );
 
   const lastValidScriptRef = useRef(parseResult.script);
@@ -472,6 +480,7 @@ export default function App() {
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !audioEnabled) return;
+    audio.setBgmTrack(currentShot.bgm ?? activeScript.frontmatter.bgm);
     audio.setVoiceDucking(isPlaying);
     for (const cue of currentShot.sfx) {
       if (Math.abs(currentFrame - cue.at_frame) <= 2) {
@@ -482,7 +491,7 @@ export default function App() {
         }
       }
     }
-  }, [currentFrame, currentShot, audioEnabled, isPlaying]);
+  }, [currentFrame, currentShot, activeScript.frontmatter.bgm, audioEnabled, isPlaying]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

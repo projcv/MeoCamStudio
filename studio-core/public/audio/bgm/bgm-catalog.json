@@ -21,6 +21,86 @@
       "source_url": "https://meocam.local/cc0/procedural-village-dusk",
       "license": "CC0-1.0",
       "license_proof": "Original studio procedural acoustic motif (CC0)"
+    },
+    {
+      "id": "bgm_comedy_upbeat",
+      "file": "studio-core/public/audio/bgm/bgm_comedy_upbeat.wav",
+      "tags": ["comedy", "witty", "playful", "modern"],
+      "duration_sec": 84.0,
+      "loudness_lufs": -20.5,
+      "source_url": "https://meocam.local/cc0/procedural-comedy-upbeat",
+      "license": "CC0-1.0",
+      "license_proof": "Original studio procedural pizzicato bounce motif (CC0)"
+    },
+    {
+      "id": "bgm_suspense_tension",
+      "file": "studio-core/public/audio/bgm/bgm_suspense_tension.wav",
+      "tags": ["suspense", "dramatic", "mystery", "night"],
+      "duration_sec": 108.0,
+      "loudness_lufs": -22.0,
+      "source_url": "https://meocam.local/cc0/procedural-suspense-tension",
+      "license": "CC0-1.0",
+      "license_proof": "Original studio procedural low-pulse tension bed (CC0)"
+    },
+    {
+      "id": "bgm_battle_epic",
+      "file": "studio-core/public/audio/bgm/bgm_battle_epic.wav",
+      "tags": ["war", "battle", "intense", "heroic"],
+      "duration_sec": 112.0,
+      "loudness_lufs": -19.8,
+      "source_url": "https://meocam.local/cc0/procedural-battle-epic",
+      "license": "CC0-1.0",
+      "license_proof": "Original studio procedural war drums & brass march (CC0)"
+    },
+    {
+      "id": "bgm_adventure_quest",
+      "file": "studio-core/public/audio/bgm/bgm_adventure_quest.wav",
+      "tags": ["adventure", "exploration", "dramatic", "ocean"],
+      "duration_sec": 100.0,
+      "loudness_lufs": -20.6,
+      "source_url": "https://meocam.local/cc0/procedural-adventure-quest",
+      "license": "CC0-1.0",
+      "license_proof": "Original studio procedural heroic adventure motif (CC0)"
+    },
+    {
+      "id": "bgm_sad_piano",
+      "file": "studio-core/public/audio/bgm/bgm_sad_piano.wav",
+      "tags": ["sad", "emotional", "reflective", "piano"],
+      "duration_sec": 115.0,
+      "loudness_lufs": -22.4,
+      "source_url": "https://meocam.local/cc0/procedural-sad-piano",
+      "license": "CC0-1.0",
+      "license_proof": "Original studio procedural gentle minor piano bed (CC0)"
+    },
+    {
+      "id": "bgm_tropical_breeze",
+      "file": "studio-core/public/audio/bgm/bgm_tropical_breeze.wav",
+      "tags": ["ocean", "tropical", "island", "relaxed"],
+      "duration_sec": 92.0,
+      "loudness_lufs": -21.0,
+      "source_url": "https://meocam.local/cc0/procedural-tropical-breeze",
+      "license": "CC0-1.0",
+      "license_proof": "Original studio procedural marimba island groove (CC0)"
+    },
+    {
+      "id": "bgm_prehistoric_drums",
+      "file": "studio-core/public/audio/bgm/bgm_prehistoric_drums.wav",
+      "tags": ["prehistoric", "dinosaur", "jungle", "tribal"],
+      "duration_sec": 104.0,
+      "loudness_lufs": -20.2,
+      "source_url": "https://meocam.local/cc0/procedural-prehistoric-drums",
+      "license": "CC0-1.0",
+      "license_proof": "Original studio procedural primordial percussion rhythm (CC0)"
+    },
+    {
+      "id": "bgm_modern_lofi",
+      "file": "studio-core/public/audio/bgm/bgm_modern_lofi.wav",
+      "tags": ["modern", "cafe", "office", "podcast", "neutral"],
+      "duration_sec": 98.0,
+      "loudness_lufs": -21.2,
+      "source_url": "https://meocam.local/cc0/procedural-modern-lofi",
+      "license": "CC0-1.0",
+      "license_proof": "Original studio procedural warm lo-fi electric keys (CC0)"
     }
   ]
 }

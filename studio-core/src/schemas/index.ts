@@ -50,6 +50,10 @@ export const ScriptFrontmatterSchema = z.object({
   sources: z.array(z.string().min(1)).default([]),
   target_duration_sec: z.number().min(15).max(900),
   highlights: z.array(HighlightRangeSchema).default([]),
+  bgm: z.string().min(1).optional(),
+  language: z.string().min(2).optional(),
+  description: z.string().optional(),
+  tags: z.array(z.string().min(1)).optional(),
 });
 
 export const ScriptObjectInteractionSchema = z.enum([
@@ -61,6 +65,8 @@ export const ScriptObjectInteractionSchema = z.enum([
   'follow_character',
 ]);
 
+export const SceneTransitionSchema = z.enum(['cut', 'fade', 'wipe']);
+
 export const ScriptSceneObjectSchema = z.object({
   asset_id: z.string().min(1),
   x: z.number().default(0.95),
@@ -71,6 +77,9 @@ export const ScriptSceneObjectSchema = z.object({
   anim: z.string().default('idle'),
   interact: ScriptObjectInteractionSchema.default('none'),
   actor: z.enum(['speaker', 'partner']).default('speaker'),
+  to_x: z.number().optional(),
+  to_z: z.number().optional(),
+  speed: z.number().positive().optional(),
 });
 
 export const ScriptLineSchema = z.object({
@@ -88,6 +97,10 @@ export const ScriptLineSchema = z.object({
   extras: z.array(z.string().min(1)).default([]),
   scene_objects: z.array(ScriptSceneObjectSchema).default([]),
   time_of_day: TimeOfDaySchema.optional(),
+  bgm: z.string().min(1).optional(),
+  transition: SceneTransitionSchema.optional(),
+  pause_sec: z.number().min(0).max(10).optional(),
+  voice_over: z.boolean().optional(),
   sfx: z.array(z.string().min(1)).default([]),
   inlineTags: z.array(z.string()).default([]),
   displayText: z.string().min(1),
@@ -165,6 +178,9 @@ export const ShotSchema = z.object({
   fx: z.array(Fx2dTypeSchema).default([]),
   look_at: z.string().nullable().default(null),
   time_of_day: TimeOfDaySchema.optional(),
+  bgm: z.string().min(1).optional(),
+  transition: SceneTransitionSchema.optional(),
+  voice_over: z.boolean().optional(),
   sfx: z.array(ShotSfxCueSchema).default([]),
   locked: z.boolean().default(false),
   talk_reason: z.string().optional(),
