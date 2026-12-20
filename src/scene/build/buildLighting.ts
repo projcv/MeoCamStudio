@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import { stabilizeDirectionalShadowFrustum } from '../../../studio-core/src/engine/textureFiltering';
 import type { Vec3 } from '../../../studio-core/src/world/coords';
 import type { SceneSpecV3, TimeOfDayV3 } from '../SceneSpec';
 
@@ -97,22 +98,24 @@ export function buildSceneLighting(
 
   const maxSpan = Math.max(spec.dimsReal.w, spec.dimsReal.d);
 
-  // Exactly ONE directional shadow caster (Gate B-G9)
+  // Exactly ONE directional shadow caster (Gate B-G9), upgraded to 2048x2048 scene-anchored texel-snapped frustum
+  const shadowSpan = Math.max(10, Math.min(24, maxSpan * 0.85));
   const keyLight = new THREE.DirectionalLight('#fff4e0', 1.6);
   keyLight.name = 'key_directional';
+  keyLight.target.position.set(0, 0, 0);
+  group.add(keyLight);
+  group.add(keyLight.target);
   if (options?.enableShadows) {
     keyLight.castShadow = true;
-    const shadowSpan = Math.max(10, Math.min(26, maxSpan * 0.85));
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 68;
-    keyLight.shadow.camera.left = -shadowSpan;
-    keyLight.shadow.camera.right = shadowSpan;
-    keyLight.shadow.camera.top = shadowSpan;
-    keyLight.shadow.camera.bottom = -shadowSpan;
-    keyLight.shadow.bias = -0.0005;
+    stabilizeDirectionalShadowFrustum(keyLight, {
+      sceneCenter: [0, 0, 0],
+      keyDir: [0.55, 0.72, 0.42],
+      shadowSpanM: shadowSpan,
+      mapSize: 2048,
+      bias: -0.0005,
+      normalBias: 0.02,
+    });
   }
-  group.add(keyLight);
 
   const hemi = new THREE.HemisphereLight('#d9ecff', '#7c6a55', 0.9);
   hemi.name = 'fill_hemisphere';
@@ -207,7 +210,22 @@ export function buildSceneLighting(
     const p = getLightingRigParams(spec, time);
     keyLight.color.set(p.keyHex);
     keyLight.intensity = p.keyIntensity;
-    keyLight.position.set(p.keyPos[0], p.keyPos[1], p.keyPos[2]);
+    const kLen = Math.hypot(p.keyPos[0], p.keyPos[1], p.keyPos[2]) || 1;
+    const normKeyDir: Vec3 = [p.keyPos[0] / kLen, p.keyPos[1] / kLen, p.keyPos[2] / kLen];
+    if (options?.enableShadows) {
+      stabilizeDirectionalShadowFrustum(keyLight, {
+        sceneCenter: [0, 0, 0],
+        keyDir: normKeyDir,
+        shadowSpanM: shadowSpan,
+        lightDistanceM: Math.max(18, kLen),
+        mapSize: 2048,
+        bias: -0.0005,
+        normalBias: 0.02,
+      });
+    } else {
+      keyLight.position.set(p.keyPos[0], p.keyPos[1], p.keyPos[2]);
+      keyLight.target.position.set(0, 0, 0);
+    }
 
     hemi.color.set(p.hemiSkyHex);
     hemi.groundColor.set(p.hemiGroundHex);
@@ -222,23 +240,32 @@ export function buildSceneLighting(
       sm.opacity = p.shaftOpacity;
     }
 
-    const kLen = Math.hypot(p.keyPos[0], p.keyPos[1], p.keyPos[2]) || 1;
     currentState = {
       clearColorHex: p.clearColorHex,
       fogColorHex: p.fogColorHex,
       fogNear: p.fogNear,
       fogFar: p.fogFar,
-      keyDir: [p.keyPos[0] / kLen, p.keyPos[1] / kLen, p.keyPos[2] / kLen],
+      keyDir: normKeyDir,
       directionalCount: 1,
     };
 
     if (targetScene) {
-      targetScene.background = new THREE.Color(currentState.clearColorHex);
-      targetScene.fog = new THREE.Fog(
-        currentState.fogColorHex,
-        currentState.fogNear,
-        currentState.fogFar
-      );
+      if (targetScene.background instanceof THREE.Color) {
+        targetScene.background.set(currentState.clearColorHex);
+      } else {
+        targetScene.background = new THREE.Color(currentState.clearColorHex);
+      }
+      if (targetScene.fog instanceof THREE.Fog) {
+        targetScene.fog.color.set(currentState.fogColorHex);
+        targetScene.fog.near = currentState.fogNear;
+        targetScene.fog.far = currentState.fogFar;
+      } else {
+        targetScene.fog = new THREE.Fog(
+          currentState.fogColorHex,
+          currentState.fogNear,
+          currentState.fogFar
+        );
+      }
     }
 
     return currentState;

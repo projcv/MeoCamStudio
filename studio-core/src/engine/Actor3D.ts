@@ -9,7 +9,7 @@ import {
   type MoodType,
   type QualityTier,
 } from '../tokens/tokens';
-import type { ActorPose } from './actions/types';
+import { blendActorPoses, type ActorPose } from './actions/types';
 import { FaceRig3D, selectMouthShape } from './face/FaceRig3D';
 import { evaluateActingModifiers } from './rig/acting';
 import { updateOutlineUniforms } from './style/outline';
@@ -89,6 +89,11 @@ export class Actor3DRig {
   private currentHoldingPropId: string | null = null;
   private currentPropObject: THREE.Object3D | null = null;
   private qualityTier: QualityTier;
+  private lastAppliedPose: ActorPose | null = null;
+  private crossfadeFromPose: ActorPose | null = null;
+  private crossfadeStartFrame = 0;
+  private crossfadeDurationFrames = 8;
+  private lastAppliedFrame = -999;
 
   constructor(config: Actor3DConfig) {
     this.spec = config.spec ?? getCharacterSpecById(config.characterId);
@@ -105,9 +110,11 @@ export class Actor3DRig {
     const legLen = TOKENS.limb.legLength * this.spec.body.scale[1];
     const armLen = TOKENS.limb.armLength * this.spec.body.scale[1];
 
-    // 1. Directional contact blob shadow at y = 0.008 (pivoted at ground)
+    // 1. Soft radial contact shadow decal at y = 0.005 (ALWAYS visible across all tiers for crisp grounding!)
     this.blobShadow = createBlobShadowMesh(TOKENS.ground.blobShadowRadius * this.spec.body.scale[0]);
-    this.blobShadow.visible = this.qualityTier !== 'high';
+    this.blobShadow.visible = true;
+    const shadowMat = this.blobShadow.material as THREE.MeshBasicMaterial;
+    shadowMat.opacity = this.qualityTier === 'high' ? 0.36 : TOKENS.ground.blobShadowOpacity;
     this.root.add(this.blobShadow);
 
     // 2. Squash & stretch root pivoted strictly at ground (y = 0)
@@ -1585,10 +1592,19 @@ export class Actor3DRig {
 
   public setQualityTier(tier: QualityTier): void {
     this.qualityTier = tier;
-    this.blobShadow.visible = tier !== 'high';
+    // Contact shadow stays ALWAYS visible across all tiers (softer opacity on 'high' to complement real shadow map)
+    this.blobShadow.visible = true;
+    const shadowMat = this.blobShadow.material as THREE.MeshBasicMaterial;
+    shadowMat.opacity = tier === 'high' ? 0.36 : TOKENS.ground.blobShadowOpacity;
     for (const bundle of this.toonBundles) {
       bundle.setQualityTier(tier);
     }
+  }
+
+  public resetPoseCrossfade(): void {
+    this.lastAppliedPose = null;
+    this.crossfadeFromPose = null;
+    this.lastAppliedFrame = -999;
   }
 
   /**
@@ -1598,7 +1614,7 @@ export class Actor3DRig {
     const yaw = Math.atan2(keyDir[0], keyDir[2]);
     this.blobShadow.rotation.y = yaw;
     this.blobShadow.scale.set(1.0, 1.0, 1.38);
-    this.blobShadow.position.set(-keyDir[0] * 0.22, TOKENS.ground.blobShadowYOffset, -keyDir[2] * 0.22);
+    this.blobShadow.position.set(-keyDir[0] * 0.22, 0.005, -keyDir[2] * 0.22);
   }
 
   /**
@@ -1805,6 +1821,34 @@ export class Actor3DRig {
   ): THREE.Vector3 {
     const bodySpec = TOKENS.body[this.variant];
     const expr = actingOpts?.expressionOverride ?? FACE_TOKENS.moodToExpression[actingOpts?.mood ?? 'neutral'];
+
+    // Smooth Pose Crossfade (0.25s = ~7-8 frames @ 30fps, easeInOutCubic) when switching actions sequentially
+    let effectivePose = pose;
+    if (actingOpts) {
+      const f = actingOpts.frame;
+      const fps = Math.max(1, actingOpts.fps || 30);
+      const isSeq = this.lastAppliedPose !== null && f >= this.lastAppliedFrame && f - this.lastAppliedFrame <= 4;
+      if (!isSeq) {
+        this.crossfadeFromPose = null;
+      } else if (this.lastAppliedPose && pose.action !== this.lastAppliedPose.action) {
+        this.crossfadeFromPose = { ...this.lastAppliedPose };
+        this.crossfadeStartFrame = f;
+        this.crossfadeDurationFrames = Math.max(5, Math.min(10, Math.round(fps * 0.25)));
+      }
+      if (this.crossfadeFromPose) {
+        const rawT = (f - this.crossfadeStartFrame + 1) / Math.max(1, this.crossfadeDurationFrames);
+        if (rawT >= 1) {
+          this.crossfadeFromPose = null;
+        } else {
+          const u = Math.max(0, Math.min(1, rawT));
+          const easeInOutCubic = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+          effectivePose = blendActorPoses(this.crossfadeFromPose, pose, easeInOutCubic);
+        }
+      }
+      this.lastAppliedPose = { ...effectivePose };
+      this.lastAppliedFrame = f;
+    }
+    pose = effectivePose;
 
     let squashScale = new THREE.Vector3(1, 1, 1);
     let pitchExtra = 0;

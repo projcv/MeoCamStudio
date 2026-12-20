@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { PACK_PALETTES, type PackPaletteId } from '../tokens/palettes';
 import { TOKENS, type QualityTier } from '../tokens/tokens';
+import { stabilizeDirectionalShadowFrustum } from './textureFiltering';
 
 /**
  * LightingRig3D — Enforces Section 3.3 hard budget:
@@ -23,21 +24,19 @@ export class LightingRig3D {
 
     // 1. Warm Key Directional Light (primary shadow caster when tier === 'high')
     this.keyLight = new THREE.DirectionalLight(palette.keyLightColor, palette.keyLightIntensity);
-    this.keyLight.position.set(5.5, 8.2, 5.2);
+    this.keyLight.target.position.set(0, 0, 0);
     this.keyLight.castShadow = tier === 'high';
-    this.keyLight.shadow.mapSize.set(
-      TOKENS.lighting.primaryShadowMapSize,
-      TOKENS.lighting.primaryShadowMapSize
-    );
-    this.keyLight.shadow.camera.near = 1.0;
-    this.keyLight.shadow.camera.far = 28.0;
-    this.keyLight.shadow.camera.left = -8;
-    this.keyLight.shadow.camera.right = 8;
-    this.keyLight.shadow.camera.top = 8;
-    this.keyLight.shadow.camera.bottom = -8;
-    this.keyLight.shadow.bias = TOKENS.lighting.shadowBias;
-    this.keyLight.shadow.normalBias = TOKENS.lighting.shadowNormalBias;
+    stabilizeDirectionalShadowFrustum(this.keyLight, {
+      sceneCenter: [0, 0, 0],
+      keyDir: [5.5, 8.2, 5.2],
+      shadowSpanM: 8,
+      lightDistanceM: 12,
+      mapSize: TOKENS.lighting.primaryShadowMapSize,
+      bias: TOKENS.lighting.shadowBias,
+      normalBias: TOKENS.lighting.shadowNormalBias,
+    });
     this.group.add(this.keyLight);
+    this.group.add(this.keyLight.target);
 
     // 2. Cool Sky / Warm Ground Hemisphere Fill (never flat white AmbientLight alone)
     this.hemiLight = new THREE.HemisphereLight(
@@ -66,8 +65,17 @@ export class LightingRig3D {
     this.rimLight.color.set(palette.rimLightColor);
     this.rimLight.intensity = palette.rimLightIntensity;
 
-    scene.background = new THREE.Color(palette.skyTop);
-    scene.fog = new THREE.FogExp2(palette.fogColor, 0.036);
+    if (scene.background instanceof THREE.Color) {
+      scene.background.set(palette.skyTop);
+    } else {
+      scene.background = new THREE.Color(palette.skyTop);
+    }
+    if (scene.fog instanceof THREE.FogExp2) {
+      scene.fog.color.set(palette.fogColor);
+      scene.fog.density = 0.036;
+    } else {
+      scene.fog = new THREE.FogExp2(palette.fogColor, 0.036);
+    }
   }
 
   public setQualityTier(tier: QualityTier): void {

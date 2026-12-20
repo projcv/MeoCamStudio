@@ -158,36 +158,33 @@ export const shockJumpAction: ActionFn = (frame, params) => {
   const u = local / cycleFrames;
   const pose = baseGroundedPose('shock_jump');
 
-  if (u < 0.18) {
-    pose.pelvisY -= 0.09;
-    pose.leftKneeBend = 0.45;
-    pose.rightKneeBend = 0.45;
-    pose.leftShoulderRotZ = 0.35;
-    pose.rightShoulderRotZ = -0.35;
-  } else if (u < 0.52) {
-    const arc = Math.sin(((u - 0.18) / 0.34) * Math.PI);
-    const lift = arc * 0.38;
-    pose.pelvisY += lift;
-    pose.leftFootY = lift;
-    pose.rightFootY = lift;
-    pose.allowAirborne = true;
-    pose.bodyTiltX = -0.14 * arc;
-    pose.leftShoulderRotX = -2.1 * arc;
-    pose.rightShoulderRotX = -2.1 * arc;
-    pose.leftShoulderRotZ = 0.65;
-    pose.rightShoulderRotZ = -0.65;
-    pose.leftKneeBend = 0.55 * arc;
-    pose.rightKneeBend = 0.55 * arc;
-    pose.headNodX = -0.18 * arc;
-  } else {
-    const settle = Math.exp(-(u - 0.52) * 8) * Math.sin((u - 0.52) * 32);
-    pose.pelvisY += settle * 0.025;
-    pose.leftShoulderRotX = -0.65;
-    pose.rightShoulderRotX = -0.65;
-    pose.leftElbowBend = 0.9;
-    pose.rightElbowBend = 0.9;
-    pose.headTiltZ = settle * 0.12;
-  }
+  // Smooth ease-in-out anticipation crouch (0..0.18)
+  const crouchIn = smooth01(0.0, 0.12, u) * (1 - smooth01(0.14, 0.21, u));
+  // Smooth airborne arc (0.18..0.54)
+  const airT = Math.max(0, Math.min(1, (u - 0.18) / 0.36));
+  const arc = u >= 0.18 && u <= 0.54 ? Math.sin(airT * Math.PI) : 0;
+  // Smooth landing squash/compression + damped recovery (0.54..1.0)
+  const landComp = smooth01(0.52, 0.60, u) * (1 - smooth01(0.64, 0.84, u));
+  const postT = Math.max(0, u - 0.54);
+  const settle = u > 0.54 ? Math.exp(-postT * 7.5) * Math.sin(postT * 24) : 0;
+
+  const lift = arc * 0.38;
+  pose.pelvisY += lift - crouchIn * 0.085 - landComp * 0.075 + settle * 0.018;
+  pose.leftFootY = lift;
+  pose.rightFootY = lift;
+  if (arc > 0.02) pose.allowAirborne = true;
+
+  pose.bodyTiltX = crouchIn * 0.09 - arc * 0.14 + landComp * 0.08;
+  pose.leftShoulderRotX = -2.05 * arc - smooth01(0.50, 0.64, u) * (1 - smooth01(0.84, 1.0, u)) * 0.65;
+  pose.rightShoulderRotX = pose.leftShoulderRotX;
+  pose.leftShoulderRotZ = 0.14 + crouchIn * 0.22 + arc * 0.50 + landComp * 0.18;
+  pose.rightShoulderRotZ = -pose.leftShoulderRotZ;
+  pose.leftElbowBend = 0.16 + crouchIn * 0.28 + smooth01(0.50, 0.64, u) * (1 - smooth01(0.84, 1.0, u)) * 0.72;
+  pose.rightElbowBend = pose.leftElbowBend;
+  pose.leftKneeBend = 0.04 + crouchIn * 0.44 + arc * 0.52 + landComp * 0.38;
+  pose.rightKneeBend = pose.leftKneeBend;
+  pose.headNodX = crouchIn * 0.08 - arc * 0.18 + landComp * 0.06;
+  pose.headTiltZ = settle * 0.10;
   return pose;
 };
 

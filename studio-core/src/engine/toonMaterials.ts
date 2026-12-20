@@ -27,15 +27,36 @@ export function getSharedToonGradientMap(): THREE.DataTexture {
 }
 
 /**
- * Shared soft radial contact shadow texture (for quality tiers 'mid' and 'low').
+ * Shared soft radial contact shadow texture (used across ALL quality tiers: low, mid, high).
+ * Smooth alpha falloff from dark core to 0 at edges so grounded entities never look pasted or floating.
  */
 export function getSharedBlobShadowTexture(): THREE.Texture {
   if (sharedBlobShadowTexture) {
     return sharedBlobShadowTexture;
   }
   if (typeof document === 'undefined') {
-    const data = new Uint8Array([13, 11, 10, 140]);
-    const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+    // True 32x32 smooth radial gradient DataTexture for deterministic headless/Node audits
+    const size = 32;
+    const data = new Uint8Array(size * size * 4);
+    const half = (size - 1) * 0.5;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = (x - half) / half;
+        const dy = (y - half) / half;
+        const r = Math.min(1, Math.hypot(dx, dy));
+        const alpha = Math.pow(Math.max(0, 1 - r), 1.85) * 0.78;
+        const idx = (y * size + x) * 4;
+        data[idx] = 12;
+        data[idx + 1] = 10;
+        data[idx + 2] = 10;
+        data[idx + 3] = Math.round(alpha * 255);
+      }
+    }
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
     tex.needsUpdate = true;
     sharedBlobShadowTexture = tex;
     return tex;
@@ -47,14 +68,19 @@ export function getSharedBlobShadowTexture(): THREE.Texture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-    grad.addColorStop(0, 'rgba(13, 11, 10, 0.72)');
-    grad.addColorStop(0.55, 'rgba(13, 11, 10, 0.34)');
+    grad.addColorStop(0, 'rgba(13, 11, 10, 0.76)');
+    grad.addColorStop(0.52, 'rgba(13, 11, 10, 0.36)');
+    grad.addColorStop(0.85, 'rgba(13, 11, 10, 0.08)');
     grad.addColorStop(1, 'rgba(13, 11, 10, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, size, size);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
   sharedBlobShadowTexture = tex;
   return tex;
 }
@@ -168,21 +194,26 @@ export function createToonMesh(
 }
 
 /**
- * Creates a soft radial contact blob shadow plane flush above y=0.
+ * Creates a soft radial contact shadow decal plane flush above y=0 (y = 0.005)
+ * with polygonOffset anti-Z-fighting so EVERY grounded character & 3D entity stays firmly anchored.
  */
 export function createBlobShadowMesh(radius: number = TOKENS.ground.blobShadowRadius): THREE.Mesh {
-  const geo = new THREE.PlaneGeometry(radius * 2.2, radius * 2.2);
+  const geo = new THREE.PlaneGeometry(radius * 2.35, radius * 2.35);
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({
     map: getSharedBlobShadowTexture(),
     transparent: true,
     opacity: TOKENS.ground.blobShadowOpacity,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.y = TOKENS.ground.blobShadowYOffset;
-  mesh.renderOrder = 1;
+  mesh.position.y = 0.005;
+  mesh.renderOrder = 2;
   mesh.name = 'blob_shadow';
+  mesh.userData = { isContactShadow: true, nonColliding: true, ignoreCameraOcclusion: true };
   return mesh;
 }
 

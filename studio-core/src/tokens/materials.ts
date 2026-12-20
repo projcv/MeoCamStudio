@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { seededRandom } from '../engine/random';
+import { configureStandardTexture } from '../engine/textureFiltering';
 import { STYLE, type DepthLayer, type TimeOfDay } from './style';
 
 export interface SceneFiveColorPalette {
@@ -327,10 +328,7 @@ export function getPainterlyTexture(
   }
 
   const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.needsUpdate = true;
+  configureStandardTexture(tex, { isColorMap: true, repeat: true });
   proceduralTextureCache.set(key, tex);
   return tex;
 }

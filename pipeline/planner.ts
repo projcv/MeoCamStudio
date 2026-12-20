@@ -232,7 +232,7 @@ function buildShotRangePlan(
     const weather = groupLines.find((l) => l.weather)?.weather;
     const lighting = groupLines.find((l) => l.lighting)?.lighting;
     const bgm = groupLines.find((l) => l.bgm)?.bgm ?? script.frontmatter.bgm;
-    const transition = firstLine.transition;
+    const transition = groupLines.find((l) => l.transition)?.transition;
     const voiceOver = firstLine.voice_over;
 
     const shotId = `S${String(i + 1).padStart(3, '0')}`;

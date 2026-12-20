@@ -506,6 +506,10 @@ export interface EvaluatedCameraFrame {
   readonly dialogueAxisNormalXZ: readonly [number, number] | null;
   /** Total orbit sweep in degrees for this shot (0 if not orbit) */
   readonly orbitSweepDeg: number;
+  /** True on frame 0 of an INSTANT_CUT / HARD_CUT where position, target, FOV snapped with velocity = 0 */
+  readonly hardCutSnapped: boolean;
+  /** Combined spring velocity magnitude (m/s) after this frame evaluation */
+  readonly springVelocityMagnitude: number;
 }
 
 type ShotMotionKind =
@@ -1657,6 +1661,9 @@ export class CinematicCameraController {
     void _tmpRight;
     void _worldUp;
 
+    const springVelocityMagnitude =
+      this.springPosVel.length() + this.springTargetVel.length() + Math.abs(this.springFovVel);
+
     return {
       position: [_tmpVecC.x, _tmpVecC.y, _tmpVecC.z],
       target: [this.springTarget.x, this.springTarget.y, this.springTarget.z],
@@ -1667,6 +1674,25 @@ export class CinematicCameraController {
       blockingWalls: plan.wallCutaway,
       dialogueAxisNormalXZ: plan.dialogueAxisNormalXZ,
       orbitSweepDeg: plan.orbitSweepDeg,
+      hardCutSnapped: shouldSnap,
+      springVelocityMagnitude,
+    };
+  }
+
+  public getSpringVelocities(): {
+    positionSpeed: number;
+    targetSpeed: number;
+    fovSpeed: number;
+    total: number;
+  } {
+    const positionSpeed = this.springPosVel.length();
+    const targetSpeed = this.springTargetVel.length();
+    const fovSpeed = Math.abs(this.springFovVel);
+    return {
+      positionSpeed,
+      targetSpeed,
+      fovSpeed,
+      total: positionSpeed + targetSpeed + fovSpeed,
     };
   }
 }

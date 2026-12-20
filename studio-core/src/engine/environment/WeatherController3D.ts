@@ -258,13 +258,37 @@ export class WeatherController3D {
     this.rebuildSeeds();
   }
 
-  public captureBaseSceneAtmosphere(scene: THREE.Scene): void {
+  private activeSceneKey: string | null = null;
+  private baseFogNear = 12;
+  private baseFogFar = 64;
+  private readonly zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+
+  private clearInstancedLayer(mesh: THREE.InstancedMesh): void {
+    const hadActive = mesh.visible || mesh.count > 0;
+    mesh.visible = false;
+    mesh.count = 0;
+    if (hadActive) {
+      const cap = Math.min(this.maxParticles, mesh.instanceMatrix.count);
+      for (let i = 0; i < cap; i++) {
+        mesh.setMatrixAt(i, this.zeroMatrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  public captureBaseSceneAtmosphere(scene: THREE.Scene, sceneKey?: string): void {
+    if (sceneKey && this.activeSceneKey === sceneKey && this.hasCapturedBase) {
+      return;
+    }
+    this.activeSceneKey = sceneKey ?? null;
     if (scene.fog instanceof THREE.FogExp2) {
       this.baseFogColor.copy(scene.fog.color);
       this.baseFogDensity = scene.fog.density;
     } else if (scene.fog instanceof THREE.Fog) {
       this.baseFogColor.copy(scene.fog.color);
       this.baseFogDensity = 0.024;
+      this.baseFogNear = scene.fog.near;
+      this.baseFogFar = scene.fog.far;
     } else {
       this.baseFogColor.set('#222a38');
       this.baseFogDensity = 0.015;
@@ -277,6 +301,10 @@ export class WeatherController3D {
     this.hasCapturedBase = true;
   }
 
+  public invalidateScene(): void {
+    this.activeSceneKey = null;
+  }
+
   public reset(scene?: THREE.Scene): void {
     this.activeDirective = {
       type: 'clear',
@@ -287,15 +315,20 @@ export class WeatherController3D {
       fog: 0,
       cloud: 0,
     };
-    this.rainMesh.visible = false;
-    this.snowMesh.visible = false;
-    this.leafMesh.visible = false;
-    this.glowOrbMesh.visible = false;
+    this.clearInstancedLayer(this.rainMesh);
+    this.clearInstancedLayer(this.snowMesh);
+    this.clearInstancedLayer(this.leafMesh);
+    this.clearInstancedLayer(this.glowOrbMesh);
+    this.group.visible = false;
     this.lightningLight.intensity = 0;
     if (scene && this.hasCapturedBase) {
       if (scene.fog instanceof THREE.FogExp2) {
         scene.fog.color.copy(this.baseFogColor);
         scene.fog.density = this.baseFogDensity;
+      } else if (scene.fog instanceof THREE.Fog) {
+        scene.fog.color.copy(this.baseFogColor);
+        scene.fog.near = this.baseFogNear;
+        scene.fog.far = this.baseFogFar;
       }
       if (this.baseBackgroundColor && scene.background instanceof THREE.Color) {
         scene.background.copy(this.baseBackgroundColor);
@@ -305,6 +338,20 @@ export class WeatherController3D {
 
   public getActiveDirective(): WeatherDirective {
     return { ...this.activeDirective };
+  }
+
+  public getLayerStates(): {
+    rain: { visible: boolean; count: number };
+    snow: { visible: boolean; count: number };
+    leaves: { visible: boolean; count: number };
+    orbs: { visible: boolean; count: number };
+  } {
+    return {
+      rain: { visible: this.rainMesh.visible, count: this.rainMesh.count },
+      snow: { visible: this.snowMesh.visible, count: this.snowMesh.count },
+      leaves: { visible: this.leafMesh.visible, count: this.leafMesh.count },
+      orbs: { visible: this.glowOrbMesh.visible, count: this.glowOrbMesh.count },
+    };
   }
 
   public getActiveParticleCount(): number {
@@ -431,17 +478,37 @@ export class WeatherController3D {
     const az = params.anchorWorld?.[2] ?? 0;
     const t = params.timeSec;
 
-    const showRain = isRainFamily && intensity > 0.01;
-    const showSnow = isSnowFamily && intensity > 0.01;
+    // Strict clear / zero-intensity fast path: zero all counts, clear transforms, hide group, zero buffer churn!
+    if (weatherType === 'clear' || (intensity <= 0.001 && fogBoost <= 0.001 && cloudBoost <= 0.001 && wind <= 0.48)) {
+      this.clearInstancedLayer(this.rainMesh);
+      this.clearInstancedLayer(this.snowMesh);
+      this.clearInstancedLayer(this.leafMesh);
+      this.clearInstancedLayer(this.glowOrbMesh);
+      this.group.visible = false;
+      this.lightningLight.intensity = 0;
+      return;
+    }
+
+    const showRain = isRainFamily && intensity > 0.001;
+    const showSnow = isSnowFamily && intensity > 0.001;
     const showLeaves =
       (isLeafFamily || (wind > 0.48 && !isSnowFamily && !isOrbFamily)) &&
-      (intensity > 0.01 || wind > 0.48);
-    const showOrbs = isOrbFamily && intensity > 0.01;
+      (intensity > 0.001 || wind > 0.48);
+    const showOrbs = isOrbFamily && intensity > 0.001;
 
-    this.rainMesh.visible = showRain;
-    this.snowMesh.visible = showSnow;
-    this.leafMesh.visible = showLeaves;
-    this.glowOrbMesh.visible = showOrbs;
+    this.group.visible = showRain || showSnow || showLeaves || showOrbs || weatherType === 'storm';
+
+    if (!showRain) this.clearInstancedLayer(this.rainMesh);
+    else this.rainMesh.visible = true;
+
+    if (!showSnow) this.clearInstancedLayer(this.snowMesh);
+    else this.snowMesh.visible = true;
+
+    if (!showLeaves) this.clearInstancedLayer(this.leafMesh);
+    else this.leafMesh.visible = true;
+
+    if (!showOrbs) this.clearInstancedLayer(this.glowOrbMesh);
+    else this.glowOrbMesh.visible = true;
 
     if (showRain) {
       const isDrizzle = weatherType === 'drizzle';
@@ -660,8 +727,7 @@ export class WeatherController3D {
         (weatherType === 'rain' ? intensity * 0.018 : 0) +
         (weatherType === 'drizzle' ? intensity * 0.012 : 0);
 
-      if (params.scene.fog instanceof THREE.FogExp2) {
-        params.scene.fog.density = targetDensity;
+      if (params.scene.fog instanceof THREE.FogExp2 || params.scene.fog instanceof THREE.Fog) {
         this.tempColor.copy(this.baseFogColor);
         if (weatherType === 'fog') {
           this.tempColor.lerp(COLOR_FOG_MIST, fogBoost * 0.65);
@@ -683,6 +749,14 @@ export class WeatherController3D {
           );
         }
         params.scene.fog.color.copy(this.tempColor);
+        if (params.scene.fog instanceof THREE.FogExp2) {
+          params.scene.fog.density = targetDensity;
+        } else {
+          // Smoothly pull linear fog closer for V3 scenes without replacing the Fog object
+          const shrink = THREE.MathUtils.clamp(1 - fogBoost * 0.52, 0.36, 1);
+          params.scene.fog.near = this.baseFogNear * shrink;
+          params.scene.fog.far = Math.max(this.baseFogNear * shrink + 6, this.baseFogFar * shrink);
+        }
       } else if (fogBoost > 0.05) {
         params.scene.fog = new THREE.FogExp2('#bac6d4', targetDensity);
       }

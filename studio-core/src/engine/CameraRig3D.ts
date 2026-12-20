@@ -825,37 +825,44 @@ export function solveDynamicBoundingBoxFraming(
       }
     }
 
-    // Clean 9:16 Close-Up Framing (`reaction` / `insert` with nearby `partner`):
-    // Shift camera azimuth by 8°–15° so partner is pushed cleanly out of the 9:16 frame edge
-    // instead of 1/3 face/eye peeking into the frame!
+    // Clean Single Framing (`reaction` / `insert` with nearby `partner`) across BOTH 9:16 AND 16:9:
+    // Push partner's 2D head bounding box completely outside frame edges (`|ndcX| > 1.02`) so
+    // zero half-clipped faces ever peek into solo reaction/insert shots.
     if (
       input.azimuthOverrideRad === undefined &&
-      isPortrait &&
       (input.intent === 'reaction' || input.intent === 'insert') &&
       input.secondarySubjectWorld
     ) {
       const [px, py, pz] = input.secondarySubjectWorld;
       const probeY = Math.max(sy + 0.42, sy + charHeightM * 0.65);
-      const evalPartnerNdcX = (candAz: number): number => {
+      const partnerHeadCenter: readonly [number, number, number] = [px, py + charHeightM * 0.72, pz];
+      const partnerHeadR = headRadiusM * 1.05;
+
+      const evalPartnerClearance = (candAz: number, candFov: number): { outside: boolean; margin: number } => {
         const cPos: [number, number, number] = [
           ax + Math.sin(candAz) * desiredDist,
           probeY,
           az + Math.cos(candAz) * desiredDist,
         ];
-        const pProj = projectTopFraction(cPos, [ax, sy + charHeightM * 0.62, az], fovDeg, aspectRatio, [
-          px,
-          py + charHeightM * 0.68,
-          pz,
-        ]);
-        // Distance from center in NDC units (1.0 = frame edge, > 1.25 = cleanly outside including head radius)
-        return Math.abs(pProj.screenX * 2 - 1);
+        const box = projectSphereScreenBox2D(
+          cPos,
+          [ax, sy + charHeightM * 0.62, az],
+          candFov,
+          aspectRatio,
+          partnerHeadCenter,
+          partnerHeadR
+        );
+        if (!box.inFront) return { outside: true, margin: 99 };
+        if (box.minX >= 1.02) return { outside: true, margin: box.minX - 1.0 };
+        if (box.maxX <= -1.02) return { outside: true, margin: -1.0 - box.maxX };
+        // Inside or clipped at edge: return signed distance toward nearest outside edge
+        const toRight = box.minX - 1.0;
+        const toLeft = -1.0 - box.maxX;
+        return { outside: false, margin: Math.max(toRight, toLeft) };
       };
 
-      const baseNdcDist = evalPartnerNdcX(azimuthRad);
-      if (baseNdcDist < 1.32) {
-        const shiftRad = THREE.MathUtils.degToRad(13); // within 8°–15° budget
-        const candPlus = azimuthRad + shiftRad;
-        const candMinus = azimuthRad - shiftRad;
+      const baseClr = evalPartnerClearance(azimuthRad, fovDeg);
+      if (!baseClr.outside) {
         const axisOk = (candAz: number): boolean => {
           if (!axisNormalXZ || !dialogueOriginXZ) return true;
           const cxT = ax + Math.sin(candAz) * desiredDist;
@@ -863,16 +870,63 @@ export function solveDynamicBoundingBoxFraming(
           return (
             (cxT - dialogueOriginXZ[0]) * axisNormalXZ[0] +
               (czT - dialogueOriginXZ[1]) * axisNormalXZ[1] >
-            0.12
+            0.08
           );
         };
-        const plusScore = axisOk(candPlus) ? evalPartnerNdcX(candPlus) : -1;
-        const minusScore = axisOk(candMinus) ? evalPartnerNdcX(candMinus) : -1;
-        if (plusScore >= minusScore && plusScore > baseNdcDist) {
-          azimuthRad = candPlus;
-        } else if (minusScore > baseNdcDist) {
-          azimuthRad = candMinus;
+
+        let bestAz = azimuthRad;
+        let bestFov = fovDeg;
+        let bestMargin = baseClr.margin;
+        let solved = false;
+
+        // First try clean azimuth shifts (preserving natural frontal angle & 180-deg axis)
+        for (const deg of [12, 18, 25, 32, 40]) {
+          const shift = THREE.MathUtils.degToRad(deg);
+          for (const candAz of [azimuthRad + shift, azimuthRad - shift]) {
+            if (!axisOk(candAz)) continue;
+            const res = evalPartnerClearance(candAz, fovDeg);
+            if (res.margin > bestMargin) {
+              bestMargin = res.margin;
+              bestAz = candAz;
+            }
+            if (res.outside) {
+              bestAz = candAz;
+              solved = true;
+              break;
+            }
+          }
+          if (solved) break;
         }
+
+        // If wide 16:9 still captures partner near frame edge, tighten focal lens slightly (down to 28°)
+        if (!solved) {
+          for (const tightFov of [Math.max(28, fovDeg - 5), Math.max(26, fovDeg - 10), Math.max(24, fovDeg - 14)]) {
+            for (const deg of [0, 14, 24, 34, 42]) {
+              const shift = THREE.MathUtils.degToRad(deg);
+              const cands = deg === 0 ? [bestAz] : [azimuthRad + shift, azimuthRad - shift];
+              for (const candAz of cands) {
+                if (!axisOk(candAz)) continue;
+                const res = evalPartnerClearance(candAz, tightFov);
+                if (res.margin > bestMargin) {
+                  bestMargin = res.margin;
+                  bestAz = candAz;
+                  bestFov = tightFov;
+                }
+                if (res.outside) {
+                  bestAz = candAz;
+                  bestFov = tightFov;
+                  solved = true;
+                  break;
+                }
+              }
+              if (solved) break;
+            }
+            if (solved) break;
+          }
+        }
+
+        azimuthRad = bestAz;
+        fovDeg = bestFov;
       }
     }
   }
@@ -959,9 +1013,77 @@ export function solveDynamicBoundingBoxFraming(
     proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, [sx, headTopY, sz]);
   }
 
-  // Verify OTS foreground actor occupies 15–22% (strictly <= 22% on 9:16) of frame edge & doesn't occlude speaker face
+  // Verify OTS 2D head bounding-box clearance (foreground head bbox NEVER overlaps speaker face bbox)
+  // AND foreground actor occupies <= 22% of frame edge on 9:16
   if (input.intent === 'ots' && input.secondarySubjectWorld) {
     const [fx, fy, fz] = input.secondarySubjectWorld;
+    const fgHeadCenter: readonly [number, number, number] = [fx, fy + charHeightM * 0.72, fz];
+    const spkFaceCenter: readonly [number, number, number] = [sx, sy + charHeightM * 0.72, sz];
+    const fgHeadR = headRadiusM * 1.08;
+    const spkFaceR = headRadiusM * 0.98;
+
+    const checkOtsOverlap = (cPos: [number, number, number], tPos: [number, number, number]): boolean => {
+      const fgBox = projectSphereScreenBox2D(cPos, tPos, fovDeg, aspectRatio, fgHeadCenter, fgHeadR);
+      const spkBox = projectSphereScreenBox2D(cPos, tPos, fovDeg, aspectRatio, spkFaceCenter, spkFaceR);
+      return fgBox.inFront && spkBox.inFront && boxesOverlap2D(fgBox, spkBox, 0.025);
+    };
+
+    // If foreground actor head 2D bbox overlaps speaker face bbox, widen lateral azimuth & gently raise elevation
+    if (checkOtsOverlap(camPos, target)) {
+      const backYaw = Math.atan2(fx - sx, fz - sz);
+      const curAz = Math.atan2(camPos[0] - ax, camPos[2] - az);
+      let rel = curAz - backYaw;
+      while (rel > Math.PI) rel -= Math.PI * 2;
+      while (rel < -Math.PI) rel += Math.PI * 2;
+      const sideSign = rel >= 0 ? 1 : -1;
+      const curDist = Math.max(1.2, Math.hypot(camPos[0] - ax, camPos[2] - az));
+
+      for (let step = 1; step <= 6; step++) {
+        const tryAz = curAz + sideSign * THREE.MathUtils.degToRad(step * 6.5);
+        const tryY = Math.min(
+          input.roomBounds ? input.roomBounds.maxY - 0.12 : camPos[1] + 0.85,
+          camPos[1] + step * 0.11
+        );
+        let candPos: [number, number, number] = [
+          ax + Math.sin(tryAz) * curDist,
+          tryY,
+          az + Math.cos(tryAz) * curDist,
+        ];
+        if (input.roomBounds) {
+          candPos = [
+            THREE.MathUtils.clamp(candPos[0], input.roomBounds.minX, input.roomBounds.maxX),
+            THREE.MathUtils.clamp(candPos[1], input.roomBounds.minY, input.roomBounds.maxY),
+            THREE.MathUtils.clamp(candPos[2], input.roomBounds.minZ, input.roomBounds.maxZ),
+          ];
+        }
+        // Re-lock vertical headroom for the elevated/widened candidate
+        let candTarget: [number, number, number] = [target[0], target[1], target[2]];
+        let pTest = projectTopFraction(candPos, candTarget, fovDeg, aspectRatio, [sx, headTopY, sz]);
+        for (let k = 0; k < 2; k++) {
+          const err = inv.targetTopFraction - pTest.topFraction;
+          if (Math.abs(err) < 0.008) break;
+          const dH = Math.max(0.7, Math.hypot(candPos[0] - sx, candPos[1] - headTopY, candPos[2] - sz));
+          candTarget = [
+            candTarget[0],
+            THREE.MathUtils.clamp(
+              candTarget[1] + err * 2 * dH * Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5)) * 0.9,
+              sy + 0.15,
+              headTopY + 0.65
+            ),
+            candTarget[2],
+          ];
+          pTest = projectTopFraction(candPos, candTarget, fovDeg, aspectRatio, [sx, headTopY, sz]);
+        }
+
+        if (!checkOtsOverlap(candPos, candTarget)) {
+          camPos = candPos;
+          target = candTarget;
+          proj = pTest;
+          break;
+        }
+      }
+    }
+
     const measureOtsEdge = (tPos: [number, number, number]): { edge: number; fgScreenX: number } => {
       _scratchCam.fov = fovDeg;
       _scratchCam.aspect = aspectRatio;
@@ -983,7 +1105,6 @@ export function solveDynamicBoundingBoxFraming(
       const fwdX = target[0] - camPos[0];
       const fwdZ = target[2] - camPos[2];
       const fwdLen = Math.max(0.1, Math.hypot(fwdX, fwdZ));
-      // Camera right vector in XZ plane: (-fwdZ, fwdX) / fwdLen
       const rightX = -fwdZ / fwdLen;
       const rightZ = fwdX / fwdLen;
       const shiftDir = m.fgScreenX < 0.5 ? 1 : -1;
@@ -1005,6 +1126,57 @@ export function solveDynamicBoundingBoxFraming(
     otsForegroundEdgeFraction = m.edge;
   }
 
+  // Post-wall-clamp solo single-framing safety check for `reaction` / `insert`:
+  // If wall clamping pulled partner's face back into the frame edge, pan target slightly away from partner
+  if (
+    input.azimuthOverrideRad === undefined &&
+    (input.intent === 'reaction' || input.intent === 'insert') &&
+    input.secondarySubjectWorld
+  ) {
+    const [px, py, pz] = input.secondarySubjectWorld;
+    const pCenter: readonly [number, number, number] = [px, py + charHeightM * 0.72, pz];
+    const pRadius = headRadiusM * 1.05;
+    let pBox = projectSphereScreenBox2D(camPos, target, fovDeg, aspectRatio, pCenter, pRadius);
+    if (pBox.inFront && pBox.maxX > -1.0 && pBox.minX < 1.0) {
+      // Tighten FOV gently and/or pan target away from partner (keeping speaker comfortably framed)
+      const fwdX = target[0] - camPos[0];
+      const fwdZ = target[2] - camPos[2];
+      const fwdLen = Math.max(0.25, Math.hypot(fwdX, fwdZ));
+      const rightX = -fwdZ / fwdLen;
+      const rightZ = fwdX / fwdLen;
+      const awaySign = pBox.ndcCenterX >= 0 ? -1 : 1;
+      for (let k = 1; k <= 5; k++) {
+        const candFov = Math.max(24, fovDeg - k * 2.5);
+        const shiftM = k * 0.075;
+        const candTarget: [number, number, number] = [
+          target[0] + rightX * awaySign * shiftM,
+          target[1],
+          target[2] + rightZ * awaySign * shiftM,
+        ];
+        const testBox = projectSphereScreenBox2D(camPos, candTarget, candFov, aspectRatio, pCenter, pRadius);
+        const spkBox = projectSphereScreenBox2D(camPos, candTarget, candFov, aspectRatio, [sx, sy + charHeightM * 0.72, sz], headRadiusM * 0.9);
+        const spkSafe = spkBox.inFront && spkBox.minX > -0.82 && spkBox.maxX < 0.82;
+        if (spkSafe && (!testBox.inFront || testBox.minX >= 1.02 || testBox.maxX <= -1.02)) {
+          fovDeg = candFov;
+          target = candTarget;
+          proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, [sx, headTopY, sz]);
+          break;
+        }
+      }
+      // Re-verify vertical headroom after FOV tighten
+      if (proj.topFraction < inv.minTopFraction) {
+        const dH = Math.max(0.7, Math.hypot(camPos[0] - sx, camPos[1] - headTopY, camPos[2] - sz));
+        const viewH = 2 * dH * Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+        target = [
+          target[0],
+          THREE.MathUtils.clamp(target[1] + (inv.targetTopFraction - proj.topFraction) * viewH, sy + 0.15, headTopY + 0.65),
+          target[2],
+        ];
+        proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, [sx, headTopY, sz]);
+      }
+    }
+  }
+
   return {
     position: camPos,
     target,
@@ -1015,4 +1187,202 @@ export function solveDynamicBoundingBoxFraming(
     wallClamp,
   };
 }
+
+export interface ScreenBox2D {
+  readonly minX: number;
+  readonly maxX: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly ndcCenterX: number;
+  readonly ndcCenterY: number;
+  readonly inFront: boolean;
+}
+
+const _boxCenterVec = new THREE.Vector3();
+const _boxSampleVec = new THREE.Vector3();
+const _boxRightVec = new THREE.Vector3();
+const _boxUpVec = new THREE.Vector3();
+const _boxFwdVec = new THREE.Vector3();
+
+/**
+ * Projects a world-space sphere (center + radius) into a tight 2D NDC bounding box `[-1..1]`.
+ * Zero-GC using module-scope scratch vectors.
+ */
+export function projectSphereScreenBox2D(
+  camPos: readonly [number, number, number],
+  target: readonly [number, number, number],
+  fovDeg: number,
+  aspectRatio: number,
+  worldCenter: readonly [number, number, number],
+  radiusM: number
+): ScreenBox2D {
+  _scratchCam.fov = fovDeg;
+  _scratchCam.aspect = aspectRatio;
+  _scratchCam.position.set(camPos[0], camPos[1], camPos[2]);
+  _scratchCam.lookAt(target[0], target[1], target[2]);
+  _scratchCam.updateProjectionMatrix();
+  _scratchCam.updateMatrixWorld(true);
+
+  _boxCenterVec.set(worldCenter[0], worldCenter[1], worldCenter[2]);
+  _boxFwdVec.set(target[0] - camPos[0], target[1] - camPos[1], target[2] - camPos[2]).normalize();
+  const depthAlongFwd =
+    (worldCenter[0] - camPos[0]) * _boxFwdVec.x +
+    (worldCenter[1] - camPos[1]) * _boxFwdVec.y +
+    (worldCenter[2] - camPos[2]) * _boxFwdVec.z;
+
+  if (depthAlongFwd <= 0.12) {
+    return {
+      minX: 99,
+      maxX: 99,
+      minY: 99,
+      maxY: 99,
+      ndcCenterX: 99,
+      ndcCenterY: 99,
+      inFront: false,
+    };
+  }
+
+  _boxRightVec.setFromMatrixColumn(_scratchCam.matrixWorld, 0).normalize();
+  _boxUpVec.setFromMatrixColumn(_scratchCam.matrixWorld, 1).normalize();
+
+  _boxSampleVec.copy(_boxCenterVec).project(_scratchCam);
+  const ndcCenterX = _boxSampleVec.x;
+  const ndcCenterY = _boxSampleVec.y;
+
+  let minX = ndcCenterX;
+  let maxX = ndcCenterX;
+  let minY = ndcCenterY;
+  let maxY = ndcCenterY;
+
+  const r = Math.max(0.02, radiusM);
+  for (const sx of [-1, 1]) {
+    _boxSampleVec.copy(_boxCenterVec).addScaledVector(_boxRightVec, sx * r).project(_scratchCam);
+    if (_boxSampleVec.x < minX) minX = _boxSampleVec.x;
+    if (_boxSampleVec.x > maxX) maxX = _boxSampleVec.x;
+  }
+  for (const sy of [-1, 1]) {
+    _boxSampleVec.copy(_boxCenterVec).addScaledVector(_boxUpVec, sy * r).project(_scratchCam);
+    if (_boxSampleVec.y < minY) minY = _boxSampleVec.y;
+    if (_boxSampleVec.y > maxY) maxY = _boxSampleVec.y;
+  }
+
+  return {
+    minX,
+    maxX,
+    minY,
+    maxY,
+    ndcCenterX,
+    ndcCenterY,
+    inFront: true,
+  };
+}
+
+/**
+ * Returns true if two 2D NDC bounding boxes overlap (with optional safety padding in NDC units).
+ */
+export function boxesOverlap2D(a: ScreenBox2D, b: ScreenBox2D, pad = 0.02): boolean {
+  if (!a.inFront || !b.inFront) return false;
+  return (
+    a.minX - pad < b.maxX &&
+    a.maxX + pad > b.minX &&
+    a.minY - pad < b.maxY &&
+    a.maxY + pad > b.minY
+  );
+}
+
+export interface SubtitleSafeZoneGuardInput {
+  readonly camPos: readonly [number, number, number];
+  readonly camTarget: readonly [number, number, number];
+  readonly fovDeg: number;
+  readonly aspectRatio: number;
+  readonly objectPos: readonly [number, number, number];
+  readonly objectHeightM: number;
+  readonly speakerPos?: readonly [number, number, number] | null;
+  /** Bottom subtitle safe zone height fraction (default 0.18 => bottom 18% of 9:16 screen => NDC y < -0.64) */
+  readonly subtitleBottomFraction?: number;
+}
+
+export interface SubtitleSafeZoneGuardResult {
+  readonly position: readonly [number, number, number];
+  readonly adjusted: boolean;
+  readonly ndcY: number;
+}
+
+/**
+ * Subtitle Safe Zone Guard for free-standing `@object` (`interact=none`) on 9:16 portrait frames:
+ * Keeps grounded objects firmly ON THE FLOOR (`y` unchanged!) and pushes `z` depth cleanly away
+ * from the camera whenever an object would fall into the bottom 18% karaoke subtitle band or
+ * occlude the speaker's lower legs close to the lens.
+ */
+export function applySubtitleSafeZoneGuard(
+  input: SubtitleSafeZoneGuardInput
+): SubtitleSafeZoneGuardResult {
+  const isPortrait = input.aspectRatio < 0.85;
+  const subFrac = input.subtitleBottomFraction ?? 0.18;
+  const minSafeNdcY = -1 + subFrac * 2; // -0.64 for bottom 18%
+
+  let ox = input.objectPos[0];
+  const oy = input.objectPos[1];
+  let oz = input.objectPos[2];
+  const sampleY = oy + Math.max(0.22, input.objectHeightM * 0.5);
+
+  const evalNdc = (x: number, z: number) =>
+    projectSphereScreenBox2D(
+      input.camPos,
+      input.camTarget,
+      input.fovDeg,
+      input.aspectRatio,
+      [x, sampleY, z],
+      0.16
+    );
+
+  let box = evalNdc(ox, oz);
+  if (!isPortrait || !box.inFront) {
+    return { position: [ox, oy, oz], adjusted: false, ndcY: box.ndcCenterY };
+  }
+
+  const fwdX = input.camTarget[0] - input.camPos[0];
+  const fwdZ = input.camTarget[2] - input.camPos[2];
+  const fwdLen = Math.max(0.1, Math.hypot(fwdX, fwdZ));
+  const dirX = fwdX / fwdLen;
+  const dirZ = fwdZ / fwdLen;
+
+  const isLegOccluding = (x: number, z: number, curBox: ScreenBox2D): boolean => {
+    if (!input.speakerPos) return false;
+    const objDist = Math.hypot(x - input.camPos[0], z - input.camPos[2]);
+    const spkDist = Math.hypot(
+      input.speakerPos[0] - input.camPos[0],
+      input.speakerPos[2] - input.camPos[2]
+    );
+    if (objDist >= spkDist * 0.82) return false;
+    const spkBox = projectSphereScreenBox2D(
+      input.camPos,
+      input.camTarget,
+      input.fovDeg,
+      input.aspectRatio,
+      [input.speakerPos[0], input.speakerPos[1] + 0.55, input.speakerPos[2]],
+      0.24
+    );
+    return spkBox.inFront && Math.abs(curBox.ndcCenterX - spkBox.ndcCenterX) < 0.34;
+  };
+
+  let adjusted = false;
+  for (let step = 0; step < 8; step++) {
+    const inSubBand = box.ndcCenterY < minSafeNdcY;
+    const blocksLegs = isLegOccluding(ox, oz, box);
+    if (!inSubBand && !blocksLegs) break;
+    // Push smoothly deeper along camera forward XZ vector (keeps object grounded on floor y!)
+    ox += dirX * 0.24;
+    oz += dirZ * 0.24;
+    adjusted = true;
+    box = evalNdc(ox, oz);
+  }
+
+  return {
+    position: [Number(ox.toFixed(3)), oy, Number(oz.toFixed(3))],
+    adjusted,
+    ndcY: Number(box.ndcCenterY.toFixed(4)),
+  };
+}
+
 

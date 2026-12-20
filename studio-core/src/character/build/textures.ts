@@ -9,6 +9,7 @@
  */
 
 import * as THREE from 'three';
+import { configureStandardTexture } from '../../engine/textureFiltering';
 import type { OutfitPatternStyle } from '../registry/outfits';
 import { mulberry32 } from '../registry/registryHelper';
 
@@ -537,9 +538,7 @@ export function getCachedOutfitTextureV2(
     tex = new THREE.DataTexture(pixels, size, size, THREE.RGBAFormat);
   }
 
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
+  configureStandardTexture(tex, { isColorMap: true, repeat: true, clampY: true });
   tex.userData = { cacheKey, pattern };
   tex.needsUpdate = true;
 

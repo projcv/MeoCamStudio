@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import { configureStandardTexture } from '../../../studio-core/src/engine/textureFiltering';
 import type { TextureKindV3 } from '../SceneSpec';
 
 export const TEXTURE_CYCLE_METERS: Record<TextureKindV3, number> = {
@@ -414,13 +415,7 @@ export function getCrispSceneTexture(
   }
 
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.magFilter = THREE.LinearFilter;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.generateMipmaps = true;
-  tex.needsUpdate = true;
+  configureStandardTexture(tex, { isColorMap: true, repeat: true });
   TEXTURE_CACHE.set(key, tex);
   return tex;
 }

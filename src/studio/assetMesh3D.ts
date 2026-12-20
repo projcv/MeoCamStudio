@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { configureStandardTexture } from '../../studio-core/src/engine/textureFiltering';
+import { getSharedBlobShadowTexture } from '../../studio-core/src/engine/toonMaterials';
 import type {
   AssetAnimationState,
   GraphicStyle,
@@ -128,17 +130,25 @@ export function buildAssetMesh3D(
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
 
-  // Soft contact grounding shadow disc at y = 0.009
+  // Soft radial contact grounding shadow decal at y = 0.005 with polygonOffset (zero Z-fighting)
   const shadowMat = new THREE.MeshBasicMaterial({
-    color: '#09090d',
+    map: getSharedBlobShadowTexture(),
+    color: '#ffffff',
     transparent: true,
-    opacity: 0.28,
+    opacity: 0.48,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
   mats.all.push(shadowMat);
-  const shadowMesh = new THREE.Mesh(new THREE.CircleGeometry(0.42, 20), shadowMat);
-  shadowMesh.rotation.x = -Math.PI / 2;
-  shadowMesh.position.y = 0.009;
+  const shadowGeo = new THREE.PlaneGeometry(0.96, 0.96);
+  shadowGeo.rotateX(-Math.PI / 2);
+  const shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+  shadowMesh.position.y = 0.005;
+  shadowMesh.renderOrder = 2;
+  shadowMesh.name = 'contact_shadow';
+  shadowMesh.userData = { isContactShadow: true, nonColliding: true, ignoreCameraOcclusion: true };
   root.add(shadowMesh);
 
   // Selection ring on ground (only visible when selected in Stage editor, hidden in exports/thumbs)
@@ -212,12 +222,11 @@ export function buildAssetMesh3D(
         if (!c) return null;
         draw(c, width, height);
         const tex = new THREE.CanvasTexture(canvas);
-        tex.colorSpace = THREE.SRGBColorSpace;
-        if (style === 'pixel_art') {
-          tex.magFilter = THREE.NearestFilter;
-          tex.minFilter = THREE.NearestFilter;
-        }
-        tex.needsUpdate = true;
+        configureStandardTexture(tex, {
+          isColorMap: true,
+          repeat: false,
+          pixelArt: style === 'pixel_art',
+        });
         textures.push(tex);
         return tex;
       } catch {
@@ -351,6 +360,11 @@ export function animateAssetMesh3D(
       parts.bodyPivot.scale.set(breath, 1 / Math.sqrt(breath), breath);
     } else if (state === 'bark') {
       parts.bodyPivot.rotation.x = -barkPulse * 0.16;
+    } else if (state === 'idle' || state === 'pant') {
+      // Subtle living secondary breathing cycle so idle pets/animals never look frozen
+      const breath = 1 + Math.sin(t * 2.6) * 0.024;
+      parts.bodyPivot.scale.set(breath, 1 + Math.sin(t * 2.6) * 0.014, breath);
+      parts.bodyPivot.position.y = baseY + Math.sin(t * 2.6) * 0.006;
     }
   } else if (state === 'roll_over') {
     // Fallback for quadrupeds without a dedicated bodyPivot

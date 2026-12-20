@@ -1083,7 +1083,7 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
   //     forked flowing tail fin, and koi barbel whiskers!
   // ---------------------------------------------------------------------------
   if (shape === 'animal_fish') {
-    shadowMesh.visible = false;
+    shadowMesh.scale.set(0.55, 0.34, 1);
     const fish = new THREE.Group();
     fish.position.y = 0.4;
     bodyGroup.add(fish);

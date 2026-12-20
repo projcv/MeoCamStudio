@@ -340,14 +340,43 @@ interface LightSnapshot {
   skyColor: THREE.Color;
   fogColor: THREE.Color;
   fogDensity: number;
+  fogNear: number;
+  fogFar: number;
+}
+
+export function serializeLightingDirective(dir?: LightingDirective | null): string {
+  if (!dir) return 'none';
+  const preset = dir.preset ? (resolveLightingPreset(dir.preset) ?? dir.preset) : '';
+  const dirStr = dir.direction ? dir.direction.map((v) => v.toFixed(2)).join(',') : '';
+  return [
+    dir.enabled === false ? 'off' : 'on',
+    preset,
+    dir.color ?? '',
+    dir.color_temp_k ?? '',
+    dir.intensity ?? '',
+    dir.fill_intensity ?? '',
+    dir.rim_intensity ?? '',
+    dirStr,
+  ].join('|');
 }
 
 /**
- * LightingController3D — Unified lighting preset, Kelvin color temperature, intensity,
- * and smooth transition engine working across BOTH V2 LightingRig3D and V3 BuiltSceneV3 lights.
+ * LightingController3D — Scene-Scoped persistent lighting, Kelvin color temperature, intensity,
+ * and smooth transition engine working across BOTH V2 LightingRig3D (FogExp2) and V3 BuiltSceneV3 (Fog).
+ *
+ * Anti-Flicker Invariant:
+ * - Baseline is captured ONCE per `@scene` (keyed by `sceneKey`).
+ * - A `duration` transition runs ONCE on scene entry or when a genuinely new `@lighting` directive
+ *   appears mid-scene. Advancing dialogue lines within the same `@scene` with unchanged `@lighting`
+ *   NEVER resets `skyColor`, `fog`, or light intensities (`delta === 0`).
  */
 export class LightingController3D {
   private base: LightSnapshot | null = null;
+  private transitionFrom: LightSnapshot | null = null;
+  private activeSceneKey: string | null = null;
+  private activeDirectiveSig: string | null = null;
+  private transitionOriginSec: number | null = null;
+  private lastBlend = 1.0;
   private activePreset: LightingPreset | null = null;
   private activeTempK: number | null = null;
   private activeIntensityMul = 1.0;
@@ -361,27 +390,29 @@ export class LightingController3D {
   private readonly tmpKelvin = new THREE.Color();
   private readonly tmpPos = new THREE.Vector3();
 
-  /**
-   * Captures the scene's default lighting baseline right after a scene is built/swapped.
-   */
-  public captureBaseline(
+  private snapshotSceneLights(
     scene: THREE.Scene,
     explicitRig?: {
       keyLight: THREE.DirectionalLight;
       hemiLight: THREE.HemisphereLight;
       rimLight: THREE.DirectionalLight;
     } | null
-  ): void {
+  ): LightSnapshot {
     let keyLight: THREE.DirectionalLight | null = explicitRig?.keyLight ?? null;
     let hemiLight: THREE.HemisphereLight | null = explicitRig?.hemiLight ?? null;
     let rimLight: THREE.DirectionalLight | null = explicitRig?.rimLight ?? null;
 
-    if (!keyLight || !hemiLight) {
+    if (!keyLight || !hemiLight || !rimLight) {
       const dirLights: THREE.DirectionalLight[] = [];
       scene.traverse((obj) => {
+        if (!obj.visible && obj !== scene) return;
         if (obj.name === 'weather_controller_3d') return;
         if ((obj as THREE.DirectionalLight).isDirectionalLight) {
-          dirLights.push(obj as THREE.DirectionalLight);
+          if (obj.name === 'stage_rim_light') {
+            if (!rimLight) rimLight = obj as THREE.DirectionalLight;
+          } else {
+            dirLights.push(obj as THREE.DirectionalLight);
+          }
         } else if (!hemiLight && (obj as THREE.HemisphereLight).isHemisphereLight) {
           hemiLight = obj as THREE.HemisphereLight;
         }
@@ -390,7 +421,15 @@ export class LightingController3D {
       if (!rimLight && dirLights.length > 1) rimLight = dirLights[1]!;
     }
 
-    this.base = {
+    const fogColor =
+      scene.fog instanceof THREE.FogExp2 || scene.fog instanceof THREE.Fog
+        ? scene.fog.color.clone()
+        : new THREE.Color('#222a38');
+    const fogDensity = scene.fog instanceof THREE.FogExp2 ? scene.fog.density : 0.025;
+    const fogNear = scene.fog instanceof THREE.Fog ? scene.fog.near : 12;
+    const fogFar = scene.fog instanceof THREE.Fog ? scene.fog.far : 64;
+
+    return {
       keyLight,
       hemiLight,
       rimLight,
@@ -403,12 +442,46 @@ export class LightingController3D {
       rimColor: rimLight ? rimLight.color.clone() : new THREE.Color('#d0e4ff'),
       rimIntensity: rimLight ? rimLight.intensity : 0.45,
       skyColor: scene.background instanceof THREE.Color ? scene.background.clone() : new THREE.Color('#222a38'),
-      fogColor: scene.fog instanceof THREE.FogExp2 ? scene.fog.color.clone() : new THREE.Color('#222a38'),
-      fogDensity: scene.fog instanceof THREE.FogExp2 ? scene.fog.density : 0.025,
+      fogColor,
+      fogDensity,
+      fogNear,
+      fogFar,
     };
+  }
+
+  /**
+   * Captures the scene's default lighting baseline ONCE per `@scene`.
+   * When `sceneKey` matches the currently active scene, this call is a strict no-op
+   * so mid-scene dialogue line advances never overwrite or flicker lighting state.
+   */
+  public captureBaseline(
+    scene: THREE.Scene,
+    explicitRig?: {
+      keyLight: THREE.DirectionalLight;
+      hemiLight: THREE.HemisphereLight;
+      rimLight: THREE.DirectionalLight;
+    } | null,
+    sceneKey?: string
+  ): void {
+    if (sceneKey && this.activeSceneKey === sceneKey && this.base) {
+      return;
+    }
+    this.base = this.snapshotSceneLights(scene, explicitRig);
+    this.transitionFrom = null;
+    this.activeSceneKey = sceneKey ?? null;
+    this.activeDirectiveSig = null;
+    this.transitionOriginSec = null;
+    this.lastBlend = 1.0;
     this.activePreset = null;
     this.activeTempK = null;
     this.activeIntensityMul = 1.0;
+  }
+
+  public invalidateScene(): void {
+    this.activeSceneKey = null;
+    this.activeDirectiveSig = null;
+    this.transitionFrom = null;
+    this.transitionOriginSec = null;
   }
 
   public reset(scene: THREE.Scene): void {
@@ -434,7 +507,15 @@ export class LightingController3D {
     if (scene.fog instanceof THREE.FogExp2) {
       scene.fog.color.copy(b.fogColor);
       scene.fog.density = b.fogDensity;
+    } else if (scene.fog instanceof THREE.Fog) {
+      scene.fog.color.copy(b.fogColor);
+      scene.fog.near = b.fogNear;
+      scene.fog.far = b.fogFar;
     }
+    this.activeDirectiveSig = null;
+    this.transitionFrom = null;
+    this.transitionOriginSec = null;
+    this.lastBlend = 1.0;
     this.activePreset = null;
     this.activeTempK = null;
     this.activeIntensityMul = 1.0;
@@ -444,24 +525,45 @@ export class LightingController3D {
     preset: LightingPreset | null;
     tempK: number | null;
     intensityMul: number;
+    sceneKey: string | null;
+    blend: number;
   } {
     return {
       preset: this.activePreset,
       tempK: this.activeTempK,
       intensityMul: this.activeIntensityMul,
+      sceneKey: this.activeSceneKey,
+      blend: this.lastBlend,
     };
   }
 
   /**
-   * Applies a LightingDirective with deterministic smooth transition over `directive.duration`.
+   * Applies a LightingDirective with Scene-Scoped persistence:
+   * - Runs smooth `duration` blend ONLY when entering a new `@scene` or when `@lighting` changes mid-scene.
+   * - Holds `blend = 1.0` deterministically (zero delta) across subsequent lines in the same `@scene`.
+   * - Supports both `THREE.Fog` (V3) and `THREE.FogExp2` (V2).
    */
   public apply(params: {
     scene: THREE.Scene;
     lighting?: LightingDirective | null;
-    shotElapsedSec: number;
+    shotElapsedSec?: number;
+    /** Optional monotonic timeline seconds (for exact scene-scoped transition timing) */
+    timelineSec?: number;
+    /** Optional scene identifier (`@scene` key) enforcing scene-scoped persistence */
+    sceneKey?: string;
+    /** If true (e.g., first frame of a new `@scene`), apply scene-entry lighting cleanly at blend=1 when duration<=0 or elapsed>=duration */
+    instantOnSceneEntry?: boolean;
   }): void {
     if (!this.base) return;
     const b = this.base;
+
+    const sceneChanged = Boolean(params.sceneKey && params.sceneKey !== this.activeSceneKey);
+    if (sceneChanged && params.sceneKey) {
+      this.activeSceneKey = params.sceneKey;
+      this.activeDirectiveSig = null;
+      this.transitionFrom = null;
+      this.transitionOriginSec = null;
+    }
 
     if (!params.lighting) {
       if (this.activePreset !== null || this.activeTempK !== null || this.activeIntensityMul !== 1.0) {
@@ -475,12 +577,69 @@ export class LightingController3D {
       if (b.keyLight) b.keyLight.intensity = 0.08;
       if (b.hemiLight) b.hemiLight.intensity = 0.12;
       if (b.rimLight) b.rimLight.intensity = 0.05;
+      this.activeDirectiveSig = serializeLightingDirective(dir);
       return;
     }
 
+    const sig = serializeLightingDirective(dir);
     const duration = Math.max(0.05, dir.duration_sec ?? 0.6);
-    const rawT = THREE.MathUtils.clamp(params.shotElapsedSec / duration, 0, 1);
-    const blend = rawT * rawT * (3 - 2 * rawT);
+    const shotElapsed = params.shotElapsedSec ?? 0;
+    const hasSceneScope = Boolean(params.sceneKey || this.activeSceneKey);
+    const nowSec = typeof params.timelineSec === 'number' ? params.timelineSec : shotElapsed;
+
+    let blend: number;
+    let fromSnap: LightSnapshot = b;
+
+    if (hasSceneScope) {
+      if (this.activeDirectiveSig === null) {
+        // First lighting directive in this `@scene`
+        this.activeDirectiveSig = sig;
+        this.transitionFrom = null;
+        if (params.instantOnSceneEntry) {
+          this.transitionOriginSec = nowSec - duration;
+          blend = 1.0;
+        } else {
+          this.transitionOriginSec = nowSec;
+          // If caller already starts mid-scene or seeks deterministically via timelineSec
+          const rawT = THREE.MathUtils.clamp(shotElapsed / duration, 0, 1);
+          blend = rawT * rawT * (3 - 2 * rawT);
+        }
+      } else if (this.activeDirectiveSig !== sig) {
+        // Genuine mid-scene `@lighting` directive change -> capture live state as smooth transition origin
+        this.transitionFrom = this.snapshotSceneLights(params.scene, {
+          keyLight: b.keyLight as THREE.DirectionalLight,
+          hemiLight: b.hemiLight as THREE.HemisphereLight,
+          rimLight: b.rimLight as THREE.DirectionalLight,
+        });
+        this.activeDirectiveSig = sig;
+        this.transitionOriginSec = nowSec;
+        fromSnap = this.transitionFrom;
+        blend = 0.0;
+      } else {
+        // SAME `@scene` & SAME `@lighting` directive across dialogue lines:
+        // NEVER restart the transition timer!
+        if (typeof params.timelineSec === 'number' && this.transitionOriginSec !== null) {
+          // Handle reverse scrubbing gracefully by keeping settled state if scrubbed forward or re-evaluating from origin
+          const elapsedSinceDirective = Math.max(0, params.timelineSec - this.transitionOriginSec);
+          const rawT = THREE.MathUtils.clamp(elapsedSinceDirective / duration, 0, 1);
+          blend = rawT * rawT * (3 - 2 * rawT);
+          if (blend >= 1.0) {
+            this.transitionFrom = null;
+          }
+        } else {
+          // Non-timeline caller advancing lines within the same scene: hold steady at settled target (zero flicker!)
+          blend = 1.0;
+          this.transitionFrom = null;
+        }
+        fromSnap = this.transitionFrom ?? b;
+      }
+    } else {
+      // Legacy stateless mode (used when no sceneKey is supplied)
+      const rawT = THREE.MathUtils.clamp(shotElapsed / duration, 0, 1);
+      blend = rawT * rawT * (3 - 2 * rawT);
+    }
+
+    this.lastBlend = blend;
 
     const canonicalPreset = dir.preset ? (resolveLightingPreset(dir.preset) ?? dir.preset) : null;
     const profile = canonicalPreset ? LIGHTING_PRESETS[canonicalPreset] : null;
@@ -509,40 +668,49 @@ export class LightingController3D {
         : (profile ? profile.rimIntensity : b.rimIntensity) * intensityMul;
 
     if (b.keyLight) {
-      b.keyLight.color.copy(b.keyColor).lerp(this.tmpKey, blend);
-      b.keyLight.intensity = THREE.MathUtils.lerp(b.keyIntensity, targetKeyInt, blend);
+      b.keyLight.color.copy(fromSnap.keyColor).lerp(this.tmpKey, blend);
+      b.keyLight.intensity = THREE.MathUtils.lerp(fromSnap.keyIntensity, targetKeyInt, blend);
       if (dir.direction) {
         this.tmpPos.set(dir.direction[0], dir.direction[1], dir.direction[2]);
-        b.keyLight.position.copy(b.keyPos).lerp(this.tmpPos, blend);
+        b.keyLight.position.copy(fromSnap.keyPos).lerp(this.tmpPos, blend);
       } else if (profile) {
         this.tmpPos.set(profile.keyPos[0], profile.keyPos[1], profile.keyPos[2]);
-        b.keyLight.position.copy(b.keyPos).lerp(this.tmpPos, blend);
+        b.keyLight.position.copy(fromSnap.keyPos).lerp(this.tmpPos, blend);
       }
     }
 
     if (b.hemiLight) {
       this.tmpSky.set(profile ? profile.hemiSkyColor : b.hemiSky);
       this.tmpGround.set(profile ? profile.hemiGroundColor : b.hemiGround);
-      b.hemiLight.color.copy(b.hemiSky).lerp(this.tmpSky, blend);
-      b.hemiLight.groundColor.copy(b.hemiGround).lerp(this.tmpGround, blend);
-      b.hemiLight.intensity = THREE.MathUtils.lerp(b.hemiIntensity, targetHemiInt, blend);
+      b.hemiLight.color.copy(fromSnap.hemiSky).lerp(this.tmpSky, blend);
+      b.hemiLight.groundColor.copy(fromSnap.hemiGround).lerp(this.tmpGround, blend);
+      b.hemiLight.intensity = THREE.MathUtils.lerp(fromSnap.hemiIntensity, targetHemiInt, blend);
     }
 
     if (b.rimLight) {
       this.tmpRim.set(profile ? profile.rimColor : b.rimColor);
-      b.rimLight.color.copy(b.rimColor).lerp(this.tmpRim, blend);
-      b.rimLight.intensity = THREE.MathUtils.lerp(b.rimIntensity, targetRimInt, blend);
+      b.rimLight.color.copy(fromSnap.rimColor).lerp(this.tmpRim, blend);
+      b.rimLight.intensity = THREE.MathUtils.lerp(fromSnap.rimIntensity, targetRimInt, blend);
     }
 
     if (profile) {
       if (params.scene.background instanceof THREE.Color) {
         this.tmpBg.set(profile.skyColor);
-        params.scene.background.copy(b.skyColor).lerp(this.tmpBg, blend);
+        params.scene.background.copy(fromSnap.skyColor).lerp(this.tmpBg, blend);
       }
       if (params.scene.fog instanceof THREE.FogExp2) {
         this.tmpFog.set(profile.fogColor);
-        params.scene.fog.color.copy(b.fogColor).lerp(this.tmpFog, blend);
-        params.scene.fog.density = THREE.MathUtils.lerp(b.fogDensity, profile.fogDensity, blend);
+        params.scene.fog.color.copy(fromSnap.fogColor).lerp(this.tmpFog, blend);
+        params.scene.fog.density = THREE.MathUtils.lerp(fromSnap.fogDensity, profile.fogDensity, blend);
+      } else if (params.scene.fog instanceof THREE.Fog) {
+        this.tmpFog.set(profile.fogColor);
+        params.scene.fog.color.copy(fromSnap.fogColor).lerp(this.tmpFog, blend);
+        // Scale linear fog distance gently according to preset fog density relative to daylight baseline (0.018)
+        const densityRatio = THREE.MathUtils.clamp(0.018 / Math.max(0.008, profile.fogDensity), 0.45, 1.35);
+        const targetNear = b.fogNear * densityRatio;
+        const targetFar = b.fogFar * densityRatio;
+        params.scene.fog.near = THREE.MathUtils.lerp(fromSnap.fogNear, targetNear, blend);
+        params.scene.fog.far = THREE.MathUtils.lerp(fromSnap.fogFar, targetFar, blend);
       }
     }
   }

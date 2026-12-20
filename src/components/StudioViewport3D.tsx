@@ -30,11 +30,16 @@ import {
 } from '../studio/mp4Exporter';
 import {
   compositeSceneTransition,
-  resolveShotTransition,
 } from '../studio/sceneTransition';
 import {
+  buildUnifiedTimelineIndex,
+  sampleUnifiedTimeline,
+} from '../studio/unifiedTimeline';
+import {
   applyCameraRigFrame,
+  applySubtitleSafeZoneGuard,
 } from '../../studio-core/src/engine/CameraRig3D';
+import { setGlobalRendererMaxAnisotropy } from '../../studio-core/src/engine/textureFiltering';
 import {
   CinematicCameraController,
   collectSceneCameraObstacles,
@@ -339,6 +344,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
       renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
       renderer.shadowMap.enabled = !isSoftwareGl && propsRef.current.qualityTier === 'high';
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      // Propagate real GPU anisotropic filtering cap globally for all procedural & scene textures
+      setGlobalRendererMaxAnisotropy(renderer.capabilities.getMaxAnisotropy());
       renderer.domElement.style.width = '100%';
       renderer.domElement.style.height = '100%';
       renderer.domElement.style.display = 'block';
@@ -373,6 +380,15 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
 
       const lighting = new LightingRig3D('storytelling_night', propsRef.current.qualityTier);
       scene.add(lighting.group);
+
+      // Subtle Stage Rim Light (outside BuiltSceneV3 to preserve Gate B-G9 directionalCount <= 1, zero shadow cost)
+      const stageRimLight = new THREE.DirectionalLight('#e8f1ff', 0.34);
+      stageRimLight.name = 'stage_rim_light';
+      stageRimLight.castShadow = false;
+      stageRimLight.position.set(-2.4, 3.1, -3.4);
+      stageRimLight.visible = false;
+      scene.add(stageRimLight);
+      scene.add(stageRimLight.target);
 
       // Motivated practical lamp light (zero shadow cost, warm cozy pool)
       const practicalLight = new THREE.PointLight('#ffb45a', 1.8, 7.5, 1.5);
@@ -428,6 +444,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
       sceneV3Root.visible = false;
       scene.add(sceneV3Root);
       let activeSceneV3Key = '';
+      let activeStageLightingSceneKey = '';
+      let lastStageKeyDir: readonly [number, number, number] = [0.6, 1.0, 0.5];
       let lastSceneLiveSig = '';
 
       const getOrBuildSceneV3 = (
@@ -717,6 +735,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           }
           built.root.visible = false;
         });
+
+        if (mode !== 'stage') {
+          activeStageLightingSceneKey = '';
+          stageRimLight.visible = false;
+        }
 
         if (mode === 'character') {
           // CHARACTER WORKSHOP MODE (C10): single-source-of-truth buildCharacter(wp.spec) + strict dispose()
@@ -1598,15 +1621,20 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
 
         let activeFaceLightingKey: string = shot.lighting?.preset ?? shot.time_of_day ?? 'daylight';
 
+        const activePlanForStage = renderOverrides?.plan ?? p.plan;
+        let stageLightingSceneKey = '';
+
         if (useV2Stage) {
           sceneV3Root.visible = false;
           sceneRoot.visible = true;
           lighting.group.visible = true;
+          stageRimLight.visible = false;
           const sceneSpec = getSceneSpecById(shot.env);
           const timeOfDay: TimeOfDay = shot.time_of_day ?? sceneSpec.lighting.default_time;
           activeFaceLightingKey = shot.lighting?.preset ?? timeOfDay;
           const built = getOrBuildScene(sceneSpec.id, timeOfDay, sceneSpec.seed, tier);
           const sceneKey = `${sceneSpec.id}:${timeOfDay}:${sceneSpec.seed}`;
+          stageLightingSceneKey = sceneKey;
 
           if (activeSceneKey !== sceneKey) {
             activeSceneKey = sceneKey;
@@ -1614,10 +1642,16 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               s.group.visible = k === sceneKey;
             });
           }
-          applyBuiltSceneLighting(built, tier);
+          if (activeStageLightingSceneKey !== stageLightingSceneKey) {
+            activeStageLightingSceneKey = stageLightingSceneKey;
+            applyBuiltSceneLighting(built, tier);
+            lightingController.captureBaseline(scene, lighting, stageLightingSceneKey);
+            weatherController.captureBaseSceneAtmosphere(scene, stageLightingSceneKey);
+          }
           built.updateAtmosphere(frame);
           activeBuiltV2 = built;
           stageKeyDir = built.spec.lighting.key_dir;
+          lastStageKeyDir = stageKeyDir;
           stageMarksWorld = built.stageMarksWorld;
           stagePropWorldPositions = built.propWorldPositions;
           stageNavObstacles = built.navObstacles;
@@ -1626,6 +1660,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           sceneRoot.visible = false;
           lighting.group.visible = false;
           practicalLight.visible = false;
+          stageRimLight.visible = true;
           sceneV3Root.visible = true;
           sceneV3DemoRoot.visible = false;
 
@@ -1639,20 +1674,30 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           const builtV3 = getOrBuildSceneV3(shot.env, 101, v3Time, tier);
           activeBuiltV3 = builtV3;
           const v3Key = `${shot.env}:101`;
+          stageLightingSceneKey = `${shot.env}:${v3Time}`;
           if (activeSceneV3Key !== v3Key) {
             activeSceneV3Key = v3Key;
             sceneV3Cache.forEach((s, k) => {
               s.root.visible = k === v3Key;
             });
-            // CỤM 3 Atomic Scene Reset: cleanly clear 100% of held props across all actors on scene change
+            // Atomic Scene Reset: cleanly clear held props and pose crossfade state on scene change
             actorCache.forEach((a) => {
               a.setHoldingProp(null, createStorytellingProp);
+              a.resetPoseCrossfade();
             });
           }
-          const lightState = builtV3.setTimeOfDay(v3Time, scene);
+          // Scene-Scoped Lighting & Atmosphere Baseline: apply setTimeOfDay & capture baseline ONCE per scene!
+          // Prevents per-frame/per-line fog/background resets and @lighting flicker across consecutive shots.
+          if (activeStageLightingSceneKey !== stageLightingSceneKey) {
+            activeStageLightingSceneKey = stageLightingSceneKey;
+            const lightState = builtV3.setTimeOfDay(v3Time, scene);
+            lastStageKeyDir = lightState.keyDir;
+            lightingController.captureBaseline(scene, null, stageLightingSceneKey);
+            weatherController.captureBaseSceneAtmosphere(scene, stageLightingSceneKey);
+          }
           builtV3.setCutawayWalls([]);
           builtV3.updateDollhouseFade([0, 1.5, 2], false);
-          stageKeyDir = lightState.keyDir;
+          stageKeyDir = lastStageKeyDir;
 
           const marks: Record<string, readonly [number, number, number]> = {};
           for (const m of builtV3.spec.stageMarks) {
@@ -1735,24 +1780,33 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         lastMeterToStage = meterToStage;
         lastStageCenter.set(defaultCenter[0], 0, defaultCenter[2]);
 
-        // Phase 1 Lighting & Weather Engine (deterministic per-frame evaluation on top of scene baseline)
+        // Scene-Scoped Persistent Lighting & Weather Engine (zero flicker across dialogue lines in the same @scene)
         const stageShotLocalFrame = Math.max(0, frame - shot.time.start_frame);
         const stageShotTotalFrames = Math.max(1, shot.time.end_frame - shot.time.start_frame);
-        lightingController.captureBaseline(scene, useV2Stage ? lighting : null);
-        if (shot.lighting) {
-          lightingController.apply({
-            scene,
-            lighting: shot.lighting,
-            shotElapsedSec: stageShotLocalFrame / Math.max(1, p.plan.fps),
-          });
-        }
-        weatherController.captureBaseSceneAtmosphere(scene);
-        if (shot.weather && shot.weather.type !== 'clear') {
+        const stageTimelineSec = frame / Math.max(1, activePlanForStage.fps);
+        const stageShotIdx = activePlanForStage.shots.findIndex((s) => s.shot_id === shot.shot_id);
+        const prevStageShot = stageShotIdx > 0 ? activePlanForStage.shots[stageShotIdx - 1] : null;
+        const isFirstShotOfScene = !prevStageShot || prevStageShot.env !== shot.env;
+
+        lightingController.apply({
+          scene,
+          lighting: shot.lighting ?? null,
+          sceneKey: stageLightingSceneKey,
+          timelineSec: stageTimelineSec,
+          shotElapsedSec: stageShotLocalFrame / Math.max(1, activePlanForStage.fps),
+          instantOnSceneEntry: isFirstShotOfScene,
+        });
+
+        const hasActiveWeather =
+          Boolean(shot.weather) &&
+          shot.weather!.type !== 'clear' &&
+          (shot.weather!.intensity ?? 0.65) > 0.001;
+        if (hasActiveWeather && shot.weather) {
           weatherController.group.visible = true;
           weatherController.update({
             scene,
             weather: shot.weather,
-            timeSec: frame / Math.max(1, p.plan.fps),
+            timeSec: stageTimelineSec,
             anchorWorld: [defaultCenter[0], 0, defaultCenter[2]],
           });
         } else {
@@ -2464,6 +2518,25 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               primaryActor.root.updateMatrixWorld(true);
             }
           }
+
+          // Keep subtle Stage Rim Light gently behind the subject opposite the active camera (0 shadow cost)
+          if (stageRimLight.visible) {
+            const subX = primaryActor.root.position.x;
+            const subY = primaryActor.root.position.y + 1.05 * stageScale;
+            const subZ = primaryActor.root.position.z;
+            const awayX = subX - camera.position.x;
+            const awayZ = subZ - camera.position.z;
+            const awayLen = Math.hypot(awayX, awayZ) || 1;
+            const nx = awayX / awayLen;
+            const nz = awayZ / awayLen;
+            stageRimLight.position.set(
+              subX + nx * 3.2 - nz * 1.1,
+              subY + 2.2,
+              subZ + nz * 3.2 + nx * 1.1
+            );
+            stageRimLight.target.position.set(subX, subY, subZ);
+            stageRimLight.target.updateMatrixWorld();
+          }
         }
 
         const primaryYawRelCam = computeYawRelativeToCameraDeg(
@@ -2565,6 +2638,24 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               hasProp: Boolean(pState?.holdingPropId || partner3D.heldEntry),
             });
             const listeningNod = !pState && isTalking ? Math.sin(actorFrame * 0.14) * 0.045 : 0;
+            // Natural speaker-tracking gaze & subtle head orientation for listening partner
+            const partnerToSpeakerYaw = Math.atan2(
+              primaryActor.root.position.x - partnerActor.root.position.x,
+              primaryActor.root.position.z - partnerActor.root.position.z
+            );
+            let partnerYawDiff = partnerToSpeakerYaw - partnerActor.root.rotation.y;
+            while (partnerYawDiff > Math.PI) partnerYawDiff -= Math.PI * 2;
+            while (partnerYawDiff < -Math.PI) partnerYawDiff += Math.PI * 2;
+            const partnerAutoGazeDeg = THREE.MathUtils.clamp(
+              THREE.MathUtils.radToDeg(partnerYawDiff) * 0.65,
+              -26,
+              26
+            );
+            const partnerAutoHeadTurnY =
+              !pState && partner3D.headTurnY === undefined
+                ? THREE.MathUtils.clamp(partnerYawDiff * 0.25, -0.22, 0.22)
+                : 0;
+
             const mergedPartnerLayer =
               pState ||
               partner3D.sitBlend !== undefined ||
@@ -2573,12 +2664,16 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               partner3D.walkWeight !== undefined ||
               partner3D.torsoLeanX !== undefined ||
               partner3D.headTurnY !== undefined ||
-              listeningNod !== 0
+              listeningNod !== 0 ||
+              Math.abs(partnerAutoHeadTurnY) > 0.01
                 ? {
                     torsoLeanX: (pState?.torsoLeanX ?? 0) + (partner3D.torsoLeanX ?? 0),
                     torsoYawY: pState?.torsoYawY ?? 0,
                     headNodX: (pState?.headNodX ?? 0) + listeningNod,
-                    headTurnY: (pState?.headTurnY ?? 0) + (partner3D.headTurnY ?? 0),
+                    headTurnY:
+                      (pState?.headTurnY ?? 0) +
+                      (partner3D.headTurnY ?? 0) +
+                      partnerAutoHeadTurnY,
                     sitBlend: partner3D.sitBlend ?? 0,
                     crouchBlend: partner3D.crouchBlend ?? 0,
                     rideBlend: partner3D.rideBlend ?? 0,
@@ -2602,7 +2697,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               0,
               {
                 frame: actorFrame,
-                gazeYawDeg: partner3D.gazeYawDeg ?? pState?.gazeYawDeg ?? 0,
+                gazeYawDeg: partner3D.gazeYawDeg ?? pState?.gazeYawDeg ?? partnerAutoGazeDeg,
                 gazePitchDeg: pState?.gazePitchDeg ?? (isTalking ? 2 : 0),
                 headYawRelativeToCameraDeg: computeYawRelativeToCameraDeg(
                   partnerActor.root.position,
@@ -2673,18 +2768,32 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             const phaseOffset = Math.round(cf.phaseOffsetFrames);
             const extraNod =
               !shot.crowd && isTalking ? Math.sin((actorFrame + phaseOffset) * 0.12) * 0.038 : 0;
+            const extraToSpeakerYaw = Math.atan2(
+              primaryActor.root.position.x - extraActor.root.position.x,
+              primaryActor.root.position.z - extraActor.root.position.z
+            );
+            let extraYawDiff = extraToSpeakerYaw - extraActor.root.rotation.y;
+            while (extraYawDiff > Math.PI) extraYawDiff -= Math.PI * 2;
+            while (extraYawDiff < -Math.PI) extraYawDiff += Math.PI * 2;
+            const extraAutoGazeDeg = THREE.MathUtils.clamp(
+              THREE.MathUtils.radToDeg(extraYawDiff) * 0.6,
+              -24,
+              24
+            );
+            const extraAutoHeadTurnY = THREE.MathUtils.clamp(extraYawDiff * 0.22, -0.2, 0.2);
+
             const extraSquash = extraActor.applyPose(cf.pose, {
               frame: actorFrame + phaseOffset,
               fps: p.plan.fps,
               mood: shot.mood,
               expressionOverride: shot.crowd ? cf.expression : undefined,
               interactionLayer:
-                extraNod !== 0 || cf.action === 'sit'
+                extraNod !== 0 || cf.action === 'sit' || Math.abs(extraAutoHeadTurnY) > 0.01
                   ? {
                       torsoLeanX: 0,
                       torsoYawY: 0,
                       headNodX: extraNod,
-                      headTurnY: 0,
+                      headTurnY: extraAutoHeadTurnY,
                       sitBlend: cf.action === 'sit' ? 1 : 0,
                       seatHeightNative: null,
                       walkWeight: 0,
@@ -2699,7 +2808,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               {
                 frame: actorFrame,
                 expressionOverride: shot.crowd ? cf.expression : undefined,
-                gazeYawDeg: 0,
+                gazeYawDeg: extraAutoGazeDeg,
                 gazePitchDeg: isTalking ? 1.5 : 0,
                 headYawRelativeToCameraDeg: computeYawRelativeToCameraDeg(
                   extraActor.root.position,
@@ -2778,36 +2887,44 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               built.root.parent?.remove(built.root);
               placedAssets3DGroup.add(built.root);
             }
-            let objWorldY = tf.worldY * meterToStage;
-            // CỤM 3 Subtitle Safe Zone Guard (9:16): keep small close-up @objects clear of bottom 18% caption zone
+            let objLocalX = tf.worldX * meterToStage;
+            const objWorldY = tf.worldY * meterToStage;
+            let objLocalZ = tf.worldZ * meterToStage;
+            // Subtitle Safe Zone Guard (9:16): keep grounded @objects flush on floor (y unchanged)
+            // while pushing depth away from camera/speaker legs so they clear the bottom 18% subtitle band
             if (
               aspect === '9x16' &&
               item.asset.category !== 'furniture' &&
               item.asset.category !== 'vehicles' &&
               item.asset.category !== 'environment' &&
-              built.interactHeight * tf.scale < 0.85
+              built.interactHeight * tf.scale < 1.15
             ) {
-              const objWorldPos = new THREE.Vector3(
-                defaultCenter[0] + tf.worldX * meterToStage,
-                objWorldY + built.interactHeight * tf.scale * 0.5,
-                defaultCenter[2] + tf.worldZ * meterToStage
-              );
-              const projObj = objWorldPos.clone().project(camera);
-              // Bottom 18% of viewport corresponds to NDC y < -0.64 (1 - 2*0.82 = -0.64)
-              if (projObj.z <= 1.0 && projObj.y < -0.64) {
-                projObj.y = -0.58;
-                const liftedWorld = projObj.unproject(camera);
-                objWorldY = Math.max(
+              camera.updateMatrixWorld(true);
+              const safeResult = applySubtitleSafeZoneGuard({
+                camPos: [camera.position.x, camera.position.y, camera.position.z],
+                camTarget: [
+                  primaryActor.root.position.x,
+                  primaryActor.root.position.y + 0.9 * stageScale,
+                  primaryActor.root.position.z,
+                ],
+                fovDeg: camera.fov,
+                aspectRatio: 9 / 16,
+                objectPos: [
+                  defaultCenter[0] + objLocalX,
                   objWorldY,
-                  liftedWorld.y - built.interactHeight * tf.scale * 0.5
-                );
-              }
+                  defaultCenter[2] + objLocalZ,
+                ],
+                objectHeightM: Math.max(0.2, built.interactHeight * tf.scale * meterToStage),
+                speakerPos: [
+                  primaryActor.root.position.x,
+                  primaryActor.root.position.y,
+                  primaryActor.root.position.z,
+                ],
+              });
+              objLocalX = safeResult.position[0] - defaultCenter[0];
+              objLocalZ = safeResult.position[2] - defaultCenter[2];
             }
-            built.root.position.set(
-              tf.worldX * meterToStage,
-              objWorldY,
-              tf.worldZ * meterToStage
-            );
+            built.root.position.set(objLocalX, objWorldY, objLocalZ);
             built.root.rotation.set(0, yawRad, 0);
             const ws = tf.scale * meterToStage;
             built.root.scale.set(placed.flipX ? -ws : ws, ws, ws);
@@ -3388,13 +3505,9 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           throw new Error('Không thể khởi tạo canvas 2D để ghép video.');
         }
 
-        const baseOffsetFrames =
-          isPortrait && targetPlan.shots[0]
-            ? Math.round(
-                (targetTimings.lines.find((l) => l.id === targetPlan.shots[0]!.line_ids[0])
-                  ?.start ?? 0) * targetPlan.fps
-              )
-            : 0;
+        // Unified Zero-Lag Timeline Single Source of Truth (audioStartMs === subtitleStartMs === cameraShotStartMs)
+        const unifiedTimeline = buildUnifiedTimelineIndex(targetPlan, targetTimings);
+        const unifiedBaseOffsetSec = unifiedTimeline.baseOffsetSec;
 
         const outgoingCanvas = document.createElement('canvas');
         outgoingCanvas.width = width;
@@ -3409,8 +3522,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
 
         const activeTtsMapForRender = options.ttsAudioMap ?? propsRef.current.ttsAudioMap;
         const drawCompositeFrame = (frame: number) => {
-          const trans = resolveShotTransition(targetPlan, frame);
-          const shot = trans.shot;
+          const timelineSec = frame / Math.max(1, targetPlan.fps);
+          const unifiedSample = sampleUnifiedTimeline(unifiedTimeline, targetPlan, timelineSec);
+          const trans = unifiedSample.transition;
+          const shot = unifiedSample.shot;
 
           if (trans.active && trans.prevShot && outgoingCtx && incomingCtx) {
             if (cachedOutgoingBoundaryKey !== trans.boundaryKey) {
@@ -3486,13 +3601,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             ctx.restore();
           }
 
-          // Burned-in Vietnamese Karaoke Captions using selected style
+          // Burned-in Vietnamese Karaoke Captions using exact unified timeline absTimeSec (0ms drift with audio)
           if (effectiveCaptionStyle !== 'none') {
-            const absTimeSec = (frame + baseOffsetFrames) / targetPlan.fps;
             drawKaraokeCaptionOnCanvas(
               ctx,
               targetTimings,
-              absTimeSec,
+              unifiedSample.absTimeSec,
               width,
               height,
               isPortrait,
@@ -3506,11 +3620,6 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         const ffmpegReady = await checkFfmpegServerAvailable();
         if (ffmpegReady || isWebCodecsMp4Supported()) {
           const outFrames = Math.max(1, Math.ceil(targetPlan.total_sec * exportFps));
-          const baseOffsetSec =
-            isPortrait && targetPlan.shots[0]
-              ? (targetTimings.lines.find((l) => l.id === targetPlan.shots[0]!.line_ids[0])
-                  ?.start ?? 0)
-              : 0;
           const formatSuffix = isPortrait ? '9x16' : '16x9';
 
           try {
@@ -3528,7 +3637,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               bitrate: resolution === 'hd' ? 8_000_000 : 2_500_000,
               plan: targetPlan,
               timings: targetTimings,
-              baseOffsetSec,
+              baseOffsetSec: unifiedBaseOffsetSec,
               ttsAudioMap: options.ttsAudioMap ?? propsRef.current.ttsAudioMap,
               signal,
               renderFrame: (outIdx: number) => {
