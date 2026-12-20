@@ -1227,18 +1227,42 @@ export class CinematicCameraController {
       endTarget = eTarget;
       endFov = eFov;
     } else if (transition.sameSpeakerContinuity) {
-      // Same-Speaker Continuity: gentle 3%–6% slow dolly push-in (never hard-cut!)
+      // Same-Speaker Continuity: chain monotonically from current springPos (never reset backward to basePos!)
+      // so consecutive lines of the same speaker gently push in instead of pumping backward/forward.
       motionKind = 'same_speaker_dolly';
       const dollyFrac = CINEMATIC_CAMERA_CONFIG.sameSpeakerSlowDollyFrac;
-      const vx = basePos[0] - baseTarget[0];
-      const vy = basePos[1] - baseTarget[1];
-      const vz = basePos[2] - baseTarget[2];
-      const endCand: [number, number, number] = [
-        baseTarget[0] + vx * (1 - dollyFrac),
-        baseTarget[1] + vy * (1 - dollyFrac * 0.5),
-        baseTarget[2] + vz * (1 - dollyFrac),
+      const baseDist = Math.max(0.5, Math.hypot(basePos[0] - baseTarget[0], basePos[2] - baseTarget[2]));
+      const liveStart: [number, number, number] = [
+        this.springPos.x,
+        this.springPos.y,
+        this.springPos.z,
       ];
-      startPos = [...basePos];
+      const canChainFromLive =
+        this.initialized &&
+        insideBounds(liveStart, req.roomBounds, 0.02) &&
+        Math.hypot(liveStart[0] - basePos[0], liveStart[1] - basePos[1], liveStart[2] - basePos[2]) <=
+          Math.max(1.2, baseDist * 0.45) &&
+        (!dialogueAxisNormalXZ ||
+          !dialogueAxisOriginXZ ||
+          (liveStart[0] - dialogueAxisOriginXZ[0]) * dialogueAxisNormalXZ[0] +
+            (liveStart[2] - dialogueAxisOriginXZ[1]) * dialogueAxisNormalXZ[1] >
+            0.08) &&
+        !checkFurnitureLineOfSight(liveStart, speakerHead, furniture).blocked;
+
+      startPos = canChainFromLive ? liveStart : [...basePos];
+      const vx = startPos[0] - baseTarget[0];
+      const vy = startPos[1] - baseTarget[1];
+      const vz = startPos[2] - baseTarget[2];
+      const currDist = Math.max(0.5, Math.hypot(vx, vz));
+      // Keep minimum safe framing distance so long monologues smoothly decelerate instead of crowding or reversing
+      const minSafeDist = Math.max(1.35, baseDist * 0.78);
+      const targetDist = Math.max(minSafeDist, currDist * (1 - dollyFrac));
+      const distScale = targetDist / currDist;
+      const endCand: [number, number, number] = [
+        baseTarget[0] + vx * distScale,
+        baseTarget[1] + vy * (1 - (1 - distScale) * 0.45),
+        baseTarget[2] + vz * distScale,
+      ];
       const resolvedEnd = resolveStaticFurnitureOcclusionOnce({
         candidatePos: endCand,
         lookTarget: baseTarget,
@@ -1252,7 +1276,7 @@ export class CinematicCameraController {
       });
       endPos = isSegmentOcclusionFree(startPos, resolvedEnd, speakerHead, furniture, 8)
         ? resolvedEnd
-        : [...basePos];
+        : [...startPos];
     } else {
       // Static shot: subtle monotonic cinematic micro-drift (~2.4% lateral + gentle 2.5% push)
       motionKind = 'static_micro_drift';
@@ -1268,18 +1292,20 @@ export class CinematicCameraController {
       // Shrink drift scale cleanly if any sample along [start -> end] grazes a foreground plant/furniture
       let chosenStart: [number, number, number] = [...basePos];
       let chosenEnd: [number, number, number] = [...basePos];
+      // On SMOOTH_GLIDE entry in the same scene, start at basePos instead of stepping backward -rx*halfDrift first
+      const startLateralMul = transition.mode === 'SMOOTH_GLIDE' ? 0 : -0.5;
+      const endLateralMul = transition.mode === 'SMOOTH_GLIDE' ? 0.5 : 0.5;
       for (const scale of [1.0, 0.5, 0.25]) {
-        const halfDrift = driftAmp * 0.5 * scale;
-        const pushFrac = 0.025 * scale;
         const sCand: [number, number, number] = [
-          basePos[0] - rx * halfDrift,
+          basePos[0] + rx * driftAmp * startLateralMul * scale,
           basePos[1],
-          basePos[2] - rz * halfDrift,
+          basePos[2] + rz * driftAmp * startLateralMul * scale,
         ];
+        const pushFrac = 0.025 * scale;
         const eCand: [number, number, number] = [
-          baseTarget[0] + vx * (1 - pushFrac) + rx * halfDrift,
+          baseTarget[0] + vx * (1 - pushFrac) + rx * driftAmp * endLateralMul * scale,
           baseTarget[1] + vy * (1 - pushFrac * 0.4),
-          baseTarget[2] + vz * (1 - pushFrac) + rz * halfDrift,
+          baseTarget[2] + vz * (1 - pushFrac) + rz * driftAmp * endLateralMul * scale,
         ];
         const boundsAndAxisOk =
           insideBounds(sCand, req.roomBounds, 0.02) &&
@@ -1335,11 +1361,35 @@ export class CinematicCameraController {
       }
     }
 
-    // Pre-compute blocking walls ONCE for the validated shot trajectory (union of start & end)
+    // Pre-compute blocking walls ONCE for the validated shot trajectory (union of start, end, and glide entry)
     const wallMeshes = req.wallMeshes ?? [];
     const wallSet = new Set<'north' | 'south' | 'east' | 'west'>();
     for (const w of detectBlockingWalls(startPos, startTarget, wallMeshes)) wallSet.add(w);
     for (const w of detectBlockingWalls(endPos, endTarget, wallMeshes)) wallSet.add(w);
+    if (finalTransition.mode === 'SMOOTH_GLIDE' && this.initialized) {
+      const glideFromPos: [number, number, number] = [
+        this.springPos.x,
+        this.springPos.y,
+        this.springPos.z,
+      ];
+      const glideFromTarget: [number, number, number] = [
+        this.springTarget.x,
+        this.springTarget.y,
+        this.springTarget.z,
+      ];
+      const glideMidPos: [number, number, number] = [
+        (glideFromPos[0] + startPos[0]) * 0.5,
+        (glideFromPos[1] + startPos[1]) * 0.5,
+        (glideFromPos[2] + startPos[2]) * 0.5,
+      ];
+      const glideMidTarget: [number, number, number] = [
+        (glideFromTarget[0] + startTarget[0]) * 0.5,
+        (glideFromTarget[1] + startTarget[1]) * 0.5,
+        (glideFromTarget[2] + startTarget[2]) * 0.5,
+      ];
+      for (const w of detectBlockingWalls(glideFromPos, glideFromTarget, wallMeshes)) wallSet.add(w);
+      for (const w of detectBlockingWalls(glideMidPos, glideMidTarget, wallMeshes)) wallSet.add(w);
+    }
 
     let plan: PrevalidatedShotPlan = {
       shotKey: `${req.shotId}:${req.env}:${req.aspect}:${req.intent}`,
@@ -1550,10 +1600,11 @@ export class CinematicCameraController {
     const dt = 1 / fps;
     const shotKey = `${req.shotId}:${req.env}:${req.aspect}:${req.intent}`;
 
+    const frameGap = req.globalFrame - this.lastGlobalFrame;
     const isSequential =
       this.initialized &&
-      req.globalFrame >= this.lastGlobalFrame &&
-      req.globalFrame - this.lastGlobalFrame <= 2;
+      frameGap >= 0 &&
+      frameGap <= 8;
 
     const shotChanged = !this.activePlan || this.activePlan.shotKey !== shotKey;
 
@@ -1589,37 +1640,41 @@ export class CinematicCameraController {
       this.springTargetVel.set(0, 0, 0);
       this.springFovVel = 0;
       this.initialized = true;
-    } else if (req.globalFrame > this.lastGlobalFrame) {
-      // Sequential frame step: advance Critically Damped Spring on position, target, and FOV
-      const stepDt = dt * (req.globalFrame - this.lastGlobalFrame);
+    } else if (frameGap > 0) {
+      // Sequential frame step: sub-step Critically Damped Spring in fixed 1/fps ticks
+      // so 15fps/24fps video export and minor preview frame skips match 30fps smoothness with zero snaps.
       const st = plan.transition.smoothTimeSec;
+      const subSteps = Math.max(1, Math.min(8, Math.round(frameGap)));
+      const subDt = (dt * frameGap) / subSteps;
 
-      smoothDampVec3(
-        this.springPos,
-        _evalDesiredPos,
-        this.springPosVel,
-        st,
-        CINEMATIC_CAMERA_CONFIG.maxPosSpeedMps,
-        stepDt
-      );
-      smoothDampVec3(
-        this.springTarget,
-        _evalDesiredTarget,
-        this.springTargetVel,
-        st,
-        CINEMATIC_CAMERA_CONFIG.maxTargetSpeedMps,
-        stepDt
-      );
-      _velScalarScratch.v = this.springFovVel;
-      this.springFov = smoothDampScalar(
-        this.springFov,
-        desiredFov,
-        _velScalarScratch,
-        st,
-        CINEMATIC_CAMERA_CONFIG.maxFovSpeedDps,
-        stepDt
-      );
-      this.springFovVel = _velScalarScratch.v;
+      for (let s = 0; s < subSteps; s++) {
+        smoothDampVec3(
+          this.springPos,
+          _evalDesiredPos,
+          this.springPosVel,
+          st,
+          CINEMATIC_CAMERA_CONFIG.maxPosSpeedMps,
+          subDt
+        );
+        smoothDampVec3(
+          this.springTarget,
+          _evalDesiredTarget,
+          this.springTargetVel,
+          st,
+          CINEMATIC_CAMERA_CONFIG.maxTargetSpeedMps,
+          subDt
+        );
+        _velScalarScratch.v = this.springFovVel;
+        this.springFov = smoothDampScalar(
+          this.springFov,
+          desiredFov,
+          _velScalarScratch,
+          st,
+          CINEMATIC_CAMERA_CONFIG.maxFovSpeedDps,
+          subDt
+        );
+        this.springFovVel = _velScalarScratch.v;
+      }
     }
 
     this.lastGlobalFrame = req.globalFrame;
@@ -1643,7 +1698,7 @@ export class CinematicCameraController {
     }
 
     camera.position.copy(_tmpVecC);
-    if (Math.abs(camera.fov - this.springFov) > 0.01) {
+    if (Math.abs(camera.fov - this.springFov) > 1e-5) {
       camera.fov = this.springFov;
       camera.updateProjectionMatrix();
     }

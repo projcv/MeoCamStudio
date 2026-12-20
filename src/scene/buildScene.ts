@@ -9,9 +9,9 @@ import type { OpeningAperture } from '../../studio-core/src/world/rasterizer';
 import type { Vec3 } from '../../studio-core/src/world/coords';
 import type { SceneSpecV3, TimeOfDayV3 } from './SceneSpec';
 import { getSceneSpecV3 } from './specs';
-import { buildSceneShell, type BuiltShell } from './build/buildShell';
-import { buildSceneExterior, type BuiltExterior } from './build/buildExterior';
-import { buildSceneLighting, type BuiltSceneLighting, type SceneLightingState } from './build/buildLighting';
+import { buildSceneShell, type BuiltShell } from './builders/buildShell';
+import { buildSceneExterior, type BuiltExterior } from './builders/buildExterior';
+import { buildSceneLighting, type BuiltSceneLighting, type SceneLightingState } from './builders/buildLighting';
 import { buildSceneDressing, type BuiltDressing } from './dress/dress';
 
 export interface BuiltSceneV3 {

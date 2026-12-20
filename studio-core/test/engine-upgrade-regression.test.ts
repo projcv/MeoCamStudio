@@ -17,14 +17,14 @@ import {
   LIGHTING_PRESETS,
   WEATHER_PRESETS,
 } from '../src/registry/enums';
-import { getCachedOutfitTextureV2 } from '../src/character/build/textures';
+import { getCachedOutfitTextureV2 } from '../src/character/builders/textures';
 import { CHARACTER_PRESETS } from '../src/content/characters/presets';
 import type { Shot, ShotPlan, Timings } from '../src/schemas';
 
 import { ALL_SCENE_SPECS_V3 } from '../../src/scene/specs';
 import type { TextureKindV3 } from '../../src/scene/SceneSpec';
 import { buildSceneV3 } from '../../src/scene/buildScene';
-import { getCrispSceneTexture } from '../../src/scene/build/textures';
+import { getCrispSceneTexture } from '../../src/scene/builders/textures';
 import { DEFAULT_TRANSITION_DURATION_SEC } from '../../src/studio/sceneTransition';
 import {
   buildUnifiedTimelineIndex,

@@ -10,7 +10,7 @@
 
 import * as THREE from 'three';
 import { assertCharacterGrounded } from './anim/secondaryAnim';
-import { buildCharacter } from './build/buildCharacter';
+import { buildCharacter } from './builders/buildCharacter';
 import { ACCESSORIES_REGISTRY } from './registry/accessories';
 import { BODY_TYPES_REGISTRY } from './registry/bodyTypes';
 import { EXPRESSIONS_REGISTRY } from './registry/expressions';

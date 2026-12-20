@@ -85,6 +85,7 @@ export class Actor3DRig {
   private readonly rightFingersMesh: THREE.Mesh;
   private faceFillState: FaceFillProfile;
   private headCrownLocalTopY = 0.56;
+  private standingHeadTopHeightAtScale1 = 1.72;
   private headRadiusNative = 0.42;
   private currentHoldingPropId: string | null = null;
   private currentPropObject: THREE.Object3D | null = null;
@@ -677,6 +678,12 @@ export class Actor3DRig {
 
     buildLeg(-1, this.leftHipGroup, this.leftKneeGroup);
     buildLeg(1, this.rightHipGroup, this.rightKneeGroup);
+
+    // Measure deterministic rest/standing head+crown height once at scale=1 before any animation runs
+    this.standingHeadTopHeightAtScale1 = Math.max(
+      1.1,
+      this.getHeadTopWorldPos(new THREE.Vector3()).y
+    );
   }
 
   /**
@@ -1704,6 +1711,14 @@ export class Actor3DRig {
     // Include TRUE measured chibi head + hat/hair crown scaled by root world scale
     target.y += this.headCrownLocalTopY * this.spec.height_ch * this.root.scale.y;
     return target;
+  }
+
+  /**
+   * Returns deterministic rest/standing crown height in meters (scaled by root.scale.y),
+   * unaffected by live talk/walk/nod/sit bounce — prevents vertical camera shifts between shots.
+   */
+  public getStandingHeadTopHeightMeters(): number {
+    return this.standingHeadTopHeightAtScale1 * this.root.scale.y;
   }
 
   public getRightWristWorldPos(target: THREE.Vector3): THREE.Vector3 {

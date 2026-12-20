@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { seededRandom } from '../../../studio-core/src/engine/random';
 import { SCENE_TOKENS } from '../../../studio-core/src/tokens/scene.tokens';
 import type { SceneSpecV3 } from '../SceneSpec';
-import { SceneGeometryBatcher, SceneMaterialPool } from '../build/sceneGeoUtils';
+import { SceneGeometryBatcher, SceneMaterialPool } from '../builders/sceneGeoUtils';
 import {
   auditDressingLayout,
   computePropFootprint,

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { TOKENS, type BodyVariant, type QualityTier } from '../tokens/tokens';
 import { OUTFITS_REGISTRY, type OutfitPatternStyle } from '../character/registry/outfits';
 import type { OutfitId } from '../character/spec/CharacterSpec';
-import { getCachedOutfitTextureV2 } from '../character/build/textures';
+import { getCachedOutfitTextureV2 } from '../character/builders/textures';
 
 let sharedToonGradientMap: THREE.DataTexture | null = null;
 let sharedBlobShadowTexture: THREE.Texture | null = null;

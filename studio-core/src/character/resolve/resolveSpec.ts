@@ -28,7 +28,7 @@ import { HEAD_SHAPES_REGISTRY, type HeadShapeRecord } from '../registry/headShap
 import { HEADWEAR_REGISTRY, type HeadwearRecord } from '../registry/headwear';
 import { OUTFITS_REGISTRY, type OutfitRecord } from '../registry/outfits';
 import { VISEMES_REGISTRY, type VisemeRecord } from '../registry/visemes';
-import { canonicalizeSpec, computeSlotCacheKeys, computeSpecSignature } from '../build/signature';
+import { canonicalizeSpec, computeSlotCacheKeys, computeSpecSignature } from '../builders/signature';
 
 export interface ResolvedCharacterSpec {
   readonly spec: CharacterWorkshopSpec;

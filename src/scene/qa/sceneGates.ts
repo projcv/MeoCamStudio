@@ -16,7 +16,7 @@ import { validateSceneSpecV3, type SceneSpecV3, type TimeOfDayV3 } from '../Scen
 import { buildSceneV3, type BuiltSceneV3 } from '../buildScene';
 import { clampToCamVolume } from '../camVolume';
 import { computeDressingLayout } from '../dress/dress';
-import { getCrispSceneTexture, measureTextureLaplacianVariance } from '../build/textures';
+import { getCrispSceneTexture, measureTextureLaplacianVariance } from '../builders/textures';
 
 export interface SceneGateItem {
   readonly id:

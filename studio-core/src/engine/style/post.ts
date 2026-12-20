@@ -60,13 +60,14 @@ export function evaluateStylizedPostState(
       vignetteOpacity: 0,
     };
   }
-  const bucket = Math.floor(frame / STYLE.post.grainEveryFrames);
-  const rand = seededRandom(`grain_shift:${bucket}`);
+  // Keep paper grain texture anchored (0, 0) instead of jumping randomly every 2 frames,
+  // preventing background surface crawl/flicker across static and gently drifting shots.
+  void frame;
   return {
     grainVisible: tier !== 'low',
     grainOpacity: tier === 'low' ? 0 : STYLE.post.grainOpacity,
-    grainOffsetX: Math.floor(rand() * 128),
-    grainOffsetY: Math.floor(rand() * 128),
+    grainOffsetX: 0,
+    grainOffsetY: 0,
     halationVisible: tier === 'high',
     vignetteOpacity: STYLE.post.vignetteOpacity,
   };

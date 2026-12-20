@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { CHARACTER_ARCHETYPES } from '../src/character/spec/archetypes';
 import { BODY_TYPE_IDS } from '../src/character/spec/CharacterSpec';
 import { sampleBodyProfileRadius, BODY_TYPES_REGISTRY } from '../src/character/registry/bodyTypes';
-import { buildCharacter } from '../src/character/build/buildCharacter';
+import { buildCharacter } from '../src/character/builders/buildCharacter';
 import {
   CHARACTER_PRESETS,
   getCharacterSpecById,

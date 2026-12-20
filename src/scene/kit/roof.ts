@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import { createStyleToonMaterial } from '../../../studio-core/src/engine/style/ToonMaterialFactory';
-import { applyWorldMeterPlaneUVs, getCrispSceneTexture, TEXTURE_CYCLE_METERS } from '../build/textures';
+import { applyWorldMeterPlaneUVs, getCrispSceneTexture, TEXTURE_CYCLE_METERS } from '../builders/textures';
 import { createTimberTruss } from './beams';
 import { createTimberColumn } from './columns';
 

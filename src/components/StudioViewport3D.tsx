@@ -323,6 +323,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           qualityTier?: QualityTier;
         }
       ) => void;
+      resetForExport: () => void;
     } | null>(null);
 
     const requestRenderRef = useRef<() => void>(() => {});
@@ -2402,10 +2403,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               ? fixedCenterMark[2]
               : primaryActor.root.position.z;
         const stableFeetY = 0;
-        const rawHeadTopVec = primaryActor.getHeadTopWorldPos(new THREE.Vector3());
+        // Use deterministic rest/standing crown height (immune to live talk/walk/nod/sit bounce)
+        // so camera Y framing never shifts up/down between consecutive shots!
         const stableHeadTopY = Math.max(
           1.72,
-          rawHeadTopVec.y - primaryActor.root.position.y + 0.18
+          primaryActor.getStandingHeadTopHeightMeters() + 0.18
         );
         // Clean 9:16 & 16:9 native framing: `ots` is now natively framed at 15–22% edge with 180-degree axis lock
         const effectiveCameraIntent = cameraToRun;
@@ -3026,6 +3028,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         camera,
         isSoftwareGl,
         renderDeterministicFrame,
+        resetForExport: () => {
+          cinematicCamController.reset();
+          activeStageLightingSceneKey = '';
+          lastCameraPlanSignature = '';
+        },
       };
 
       const resize = () => {
@@ -3048,6 +3055,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
       let renderBusy = false;
       let renderDirty = false;
       let lastPlayTimestamp = performance.now();
+      let playheadFloat = propsRef.current.currentFrame;
+      let lastRenderedPlayFrame = -1;
+      let lastPushedPlayFrame = -1;
+      let lastSeenPropFrame = propsRef.current.currentFrame;
+      let wasPlayingStage = false;
 
       function afterDraw(cb: () => void) {
         if (disposed) return;
@@ -3104,22 +3116,49 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         if (disposed) return;
         const p = propsRef.current;
         if (p.isPlaying && p.inspectorMode === 'stage') {
+          const totalFrames = Math.max(1, p.plan.total_frames);
           const now = performance.now();
-          const dtSec = Math.min(0.25, (now - lastPlayTimestamp) / 1000);
-          lastPlayTimestamp = now;
-          const deltaFrames = Math.max(1, Math.round(dtSec * p.plan.fps));
-          const nextFrame = (p.currentFrame + deltaFrames) % Math.max(1, p.plan.total_frames);
-          p.onFrameAdvance(nextFrame);
-          renderDeterministicFrame(nextFrame);
-          if (isSoftwareGl) {
-            afterDraw(playbackTick);
+          if (!wasPlayingStage) {
+            // Fresh Play start: seed monotonic playhead from current UI frame once
+            wasPlayingStage = true;
+            playheadFloat = ((p.currentFrame % totalFrames) + totalFrames) % totalFrames;
+            lastRenderedPlayFrame = Math.floor(playheadFloat);
+            lastPushedPlayFrame = lastRenderedPlayFrame;
+            lastSeenPropFrame = p.currentFrame;
+            lastPlayTimestamp = now;
           } else {
-            frameId = requestAnimationFrame(playbackTick);
+            // If user explicitly scrubbed timeline while playing (prop changed to a frame we did not push), honor seek
+            if (p.currentFrame !== lastSeenPropFrame) {
+              lastSeenPropFrame = p.currentFrame;
+              if (p.currentFrame !== lastPushedPlayFrame) {
+                playheadFloat = ((p.currentFrame % totalFrames) + totalFrames) % totalFrames;
+                lastRenderedPlayFrame = -1;
+              }
+            }
+            // Clamp dtSec <= 0.1s so tab switch / GC hiccup never skips > 3 frames at once
+            const dtSec = Math.max(0, Math.min(0.1, (now - lastPlayTimestamp) / 1000));
+            lastPlayTimestamp = now;
+            playheadFloat = (playheadFloat + dtSec * Math.max(1, p.plan.fps)) % totalFrames;
           }
+          const nextFrame = Math.floor(playheadFloat);
+          // Only render & notify React when integer timeline frame actually advances:
+          // eliminates 60Hz/120Hz double-stepping and stale React-state backward camera snaps!
+          if (nextFrame !== lastRenderedPlayFrame) {
+            lastRenderedPlayFrame = nextFrame;
+            lastPushedPlayFrame = nextFrame;
+            renderDeterministicFrame(nextFrame);
+            p.onFrameAdvance(nextFrame);
+            if (isSoftwareGl) {
+              afterDraw(playbackTick);
+              return;
+            }
+          }
+          frameId = requestAnimationFrame(playbackTick);
         } else if (
           p.inspectorMode === 'character' &&
           p.characterPreview.actionMode !== 'idle'
         ) {
+          wasPlayingStage = false;
           workshopAnimFrame = (workshopAnimFrame + 1) % 300;
           renderDeterministicFrame(p.currentFrame);
           if (isSoftwareGl) {
@@ -3131,6 +3170,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           p.inspectorMode === 'scene' &&
           p.scenePreview.actorInteraction !== 'idle'
         ) {
+          wasPlayingStage = false;
           const cycleLen =
             p.scenePreview.actorInteraction === 'walk_sit_drink_stand_walk' ? 270 : 180;
           sceneV3AnimFrame = (sceneV3AnimFrame + 1) % cycleLen;
@@ -3141,6 +3181,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             frameId = window.setTimeout(playbackTick, 33);
           }
         } else {
+          wasPlayingStage = false;
           lastPlayTimestamp = performance.now();
           frameId = window.setTimeout(playbackTick, 120);
         }
@@ -3509,6 +3550,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         const unifiedTimeline = buildUnifiedTimelineIndex(targetPlan, targetTimings);
         const unifiedBaseOffsetSec = unifiedTimeline.baseOffsetSec;
 
+        // Start every export with a clean, deterministic camera & lighting controller state
+        // (never inherit stale preview spring velocities or dialogue axis locks!)
+        eng.resetForExport();
+
         const outgoingCanvas = document.createElement('canvas');
         outgoingCanvas.width = width;
         outgoingCanvas.height = height;
@@ -3518,6 +3563,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         incomingCanvas.width = width;
         incomingCanvas.height = height;
         const incomingCtx = incomingCanvas.getContext('2d');
+
+        const lastRenderedCanvas = document.createElement('canvas');
+        lastRenderedCanvas.width = width;
+        lastRenderedCanvas.height = height;
+        const lastRenderedCtx = lastRenderedCanvas.getContext('2d');
+        let lastRenderedShotId = '';
         let cachedOutgoingBoundaryKey = '';
 
         const activeTtsMapForRender = options.ttsAudioMap ?? propsRef.current.ttsAudioMap;
@@ -3529,20 +3580,28 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
 
           if (trans.active && trans.prevShot && outgoingCtx && incomingCtx) {
             if (cachedOutgoingBoundaryKey !== trans.boundaryKey) {
-              eng.renderDeterministicFrame(
-                trans.prevShotHoldFrame,
-                trans.prevShot,
-                targetAspect,
-                true,
-                {
-                  plan: targetPlan,
-                  timings: targetTimings,
-                  ttsAudioMap: activeTtsMapForRender,
-                  qualityTier: 'high',
-                }
-              );
               outgoingCtx.clearRect(0, 0, width, height);
-              outgoingCtx.drawImage(eng.renderer.domElement, 0, 0, width, height);
+              if (lastRenderedCtx && lastRenderedShotId === trans.prevShot.shot_id) {
+                // Reuse the exact already-rendered outgoing frame buffer so camera/lighting state
+                // NEVER steps backward onto prevShot mid-export!
+                outgoingCtx.drawImage(lastRenderedCanvas, 0, 0, width, height);
+              } else {
+                eng.renderDeterministicFrame(
+                  trans.prevShotHoldFrame,
+                  trans.prevShot,
+                  targetAspect,
+                  true,
+                  {
+                    plan: targetPlan,
+                    timings: targetTimings,
+                    ttsAudioMap: activeTtsMapForRender,
+                    qualityTier: 'high',
+                  }
+                );
+                outgoingCtx.drawImage(eng.renderer.domElement, 0, 0, width, height);
+                // Reset camera/lighting cleanly after fallback hold-frame render so incoming scene starts fresh
+                eng.resetForExport();
+              }
               cachedOutgoingBoundaryKey = trans.boundaryKey;
             }
 
@@ -3554,6 +3613,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             });
             incomingCtx.clearRect(0, 0, width, height);
             incomingCtx.drawImage(eng.renderer.domElement, 0, 0, width, height);
+            if (lastRenderedCtx) {
+              lastRenderedCtx.clearRect(0, 0, width, height);
+              lastRenderedCtx.drawImage(eng.renderer.domElement, 0, 0, width, height);
+              lastRenderedShotId = shot.shot_id;
+            }
 
             // Real @transition fade / wipe frame-blending (0.40s smooth transition)
             compositeSceneTransition(
@@ -3572,6 +3636,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               ttsAudioMap: activeTtsMapForRender,
               qualityTier: 'high',
             });
+
+            if (lastRenderedCtx) {
+              lastRenderedCtx.clearRect(0, 0, width, height);
+              lastRenderedCtx.drawImage(eng.renderer.domElement, 0, 0, width, height);
+              lastRenderedShotId = shot.shot_id;
+            }
 
             // Draw 3D WebGL frame (includes true 3D Shared Assets & character interactions!) onto 2D composite canvas
             ctx.drawImage(eng.renderer.domElement, 0, 0, width, height);
