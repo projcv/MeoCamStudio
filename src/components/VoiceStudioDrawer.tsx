@@ -35,7 +35,7 @@ export interface VieNeuVoice {
   sample_rate: number;
 }
 
-interface TtsStatus {
+export interface TtsStatus {
   pythonAvailable: boolean;
   localPackageAvailable: boolean;
   workerRunning: boolean;
@@ -48,6 +48,16 @@ interface TtsStatus {
 interface VoiceStudioDrawerProps {
   parsedScript: ParsedScript | null;
   ttsAudioMap: TtsAudioMap;
+  voices?: VieNeuVoice[];
+  loadingVoices?: boolean;
+  ttsStatus?: TtsStatus | null;
+  voicesError?: string | null;
+  defaultVoice?: string;
+  onChangeDefaultVoice?: (voiceId: string) => void;
+  speakerVoices?: Record<string, string>;
+  onChangeSpeakerVoice?: (speakerId: string, voiceId: string) => void;
+  onRandomizeSpeakerVoices?: () => void;
+  onResetAutoSpeakerVoices?: () => void;
   onUpdateTtsAudioMap: (next: TtsAudioMap) => void;
   onAppendDialogueLine: (speakerId: string, text: string) => void;
   onOpenVideoExport: () => void;
@@ -59,25 +69,46 @@ const EMOTION_TAGS = ['[cười nhẹ]', '[thở dài]', '[nhấn mạnh]', '[ng
 export function VoiceStudioDrawer({
   parsedScript,
   ttsAudioMap,
+  voices: sharedVoices,
+  loadingVoices: sharedLoadingVoices,
+  ttsStatus: sharedStatus,
+  voicesError: sharedVoicesError,
+  defaultVoice: sharedDefaultVoice,
+  onChangeDefaultVoice,
+  speakerVoices: sharedSpeakerVoices,
+  onChangeSpeakerVoice,
+  onRandomizeSpeakerVoices,
+  onResetAutoSpeakerVoices,
   onUpdateTtsAudioMap,
   onAppendDialogueLine,
   onOpenVideoExport,
   onClose,
 }: VoiceStudioDrawerProps) {
   const [tab, setTab] = useState<'script' | 'single'>('script');
-  const [voices, setVoices] = useState<VieNeuVoice[]>([]);
-  const [status, setStatus] = useState<TtsStatus | null>(null);
-  const [loadingVoices, setLoadingVoices] = useState(true);
+  const [localVoices, setLocalVoices] = useState<VieNeuVoice[]>([]);
+  const [localStatus, setLocalStatus] = useState<TtsStatus | null>(null);
+  const [localLoadingVoices, setLocalLoadingVoices] = useState(!sharedVoices);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [genderFilter, setGenderFilter] = useState<'all' | 'male' | 'female'>('all');
   const [regionFilter, setRegionFilter] = useState<'all' | 'Bắc' | 'Trung' | 'Nam'>('all');
-  const [defaultVoice, setDefaultVoice] = useState<string>('Hải Đăng');
-  const [speakerVoices, setSpeakerVoices] = useState<Record<string, string>>({});
+  const [localDefaultVoice, setLocalDefaultVoice] = useState<string>('Hải Đăng');
+  const [localSpeakerVoices, setLocalSpeakerVoices] = useState<Record<string, string>>({});
+
+  const voices = sharedVoices ?? localVoices;
+  const status = sharedStatus !== undefined ? sharedStatus : localStatus;
+  const loadingVoices = sharedLoadingVoices !== undefined ? sharedLoadingVoices : localLoadingVoices;
+  const defaultVoice = sharedDefaultVoice ?? localDefaultVoice;
+  const speakerVoices = sharedSpeakerVoices ?? localSpeakerVoices;
+
+  const setDefaultVoice = (next: string) => {
+    if (onChangeDefaultVoice) onChangeDefaultVoice(next);
+    else setLocalDefaultVoice(next);
+  };
 
   // Single line creator
   const [singleText, setSingleText] = useState('Xin chào! Hôm nay Méo Cam sẽ kể bạn nghe một câu chuyện thú vị.');
-  const [singleVoice, setSingleVoice] = useState('Hải Đăng');
+  const [singleVoice, setSingleVoice] = useState(sharedDefaultVoice || 'Hải Đăng');
   const [singleSpeaker, setSingleSpeaker] = useState('host_meocam');
   const [temperature, setTemperature] = useState(0.65);
   const [singleResult, setSingleResult] = useState<TtsLineAudioEntry | null>(null);
@@ -90,8 +121,13 @@ export function VoiceStudioDrawer({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
+    if (sharedVoices !== undefined) {
+      return () => {
+        audioRef.current?.pause();
+      };
+    }
     let active = true;
-    setLoadingVoices(true);
+    setLocalLoadingVoices(true);
     fetch('/api/tts/voices')
       .then((r) => r.json())
       .then((data) => {
@@ -99,10 +135,10 @@ export function VoiceStudioDrawer({
         const list = sortVoicesByPriority(
           Array.isArray(data.voices) ? (data.voices as VieNeuVoice[]) : []
         );
-        setVoices(list);
-        if (data.status) setStatus(data.status as TtsStatus);
+        setLocalVoices(list);
+        if (data.status) setLocalStatus(data.status as TtsStatus);
         if (data.default_voice) {
-          setDefaultVoice(String(data.default_voice));
+          setLocalDefaultVoice(String(data.default_voice));
           setSingleVoice(String(data.default_voice));
         }
       })
@@ -111,13 +147,13 @@ export function VoiceStudioDrawer({
         setErrorMsg(`Không tải được danh sách giọng VieNeu-TTS: ${String(err)}`);
       })
       .finally(() => {
-        if (active) setLoadingVoices(false);
+        if (active) setLocalLoadingVoices(false);
       });
     return () => {
       active = false;
       audioRef.current?.pause();
     };
-  }, []);
+  }, [sharedVoices]);
 
   const filteredVoices = useMemo(() => {
     return voices.filter((v) => {
@@ -136,10 +172,11 @@ export function VoiceStudioDrawer({
     return Array.from(set);
   }, [parsedScript]);
 
-  // Auto-assign voices by gender whenever voices or script speakers load
+  // Auto-assign voices by gender whenever voices or script speakers load (standalone fallback only)
   useEffect(() => {
+    if (sharedSpeakerVoices !== undefined) return;
     if (voices.length === 0 || scriptSpeakers.length === 0) return;
-    setSpeakerVoices((prev) => {
+    setLocalSpeakerVoices((prev) => {
       const missing = scriptSpeakers.filter((spk) => !prev[spk]);
       if (missing.length === 0) return prev;
       const assigned = autoAssignVoicesByGender(scriptSpeakers, voices, false);
@@ -149,12 +186,26 @@ export function VoiceStudioDrawer({
       }
       return next;
     });
-  }, [voices, scriptSpeakers]);
+  }, [sharedSpeakerVoices, voices, scriptSpeakers]);
 
   const handleAutoRandomizeVoices = () => {
+    if (onRandomizeSpeakerVoices) {
+      onRandomizeSpeakerVoices();
+      return;
+    }
     if (voices.length === 0 || scriptSpeakers.length === 0) return;
-    setSpeakerVoices(autoAssignVoicesByGender(scriptSpeakers, voices, false));
+    setLocalSpeakerVoices(autoAssignVoicesByGender(scriptSpeakers, voices, true));
   };
+
+  const handleSpeakerVoiceSelect = (spk: string, voiceId: string) => {
+    if (onChangeSpeakerVoice) {
+      onChangeSpeakerVoice(spk, voiceId);
+    } else {
+      setLocalSpeakerVoices((prev) => ({ ...prev, [spk]: voiceId }));
+    }
+  };
+
+  const displayError = errorMsg || sharedVoicesError;
 
   const playUrl = (url: string, key: string) => {
     if (playingLineId === key) {
@@ -327,9 +378,9 @@ export function VoiceStudioDrawer({
           </button>
         </div>
 
-        {errorMsg && (
+        {displayError && (
           <div className="mx-5 mt-3 rounded-lg border border-red-500/40 bg-red-950/50 px-3 py-2 text-xs text-red-200">
-            {errorMsg}
+            {displayError}
           </div>
         )}
 
@@ -542,17 +593,28 @@ export function VoiceStudioDrawer({
 
                 {scriptSpeakers.length > 0 && (
                   <div className="space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-stone-400">
                         Tự gán giọng theo giới tính (ưu tiên ★ trên→dưới, hết ★: Bắc → Nam → Trung)
                       </span>
-                      <button
-                        onClick={handleAutoRandomizeVoices}
-                        className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/25"
-                      >
-                        <Shuffle className="h-3.5 w-3.5" />
-                        Random lại
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        {onResetAutoSpeakerVoices && (
+                          <button
+                            onClick={onResetAutoSpeakerVoices}
+                            className="flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-800 px-2.5 py-1 text-xs font-medium text-stone-200 hover:bg-stone-700"
+                          >
+                            <Wand2 className="h-3.5 w-3.5" />
+                            Tự động
+                          </button>
+                        )}
+                        <button
+                          onClick={handleAutoRandomizeVoices}
+                          className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/25"
+                        >
+                          <Shuffle className="h-3.5 w-3.5" />
+                          Random lại
+                        </button>
+                      </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2.5">
                       {scriptSpeakers.map((spk) => {
@@ -570,9 +632,7 @@ export function VoiceStudioDrawer({
                             </div>
                             <select
                               value={speakerVoices[spk] || defaultVoice}
-                              onChange={(e) =>
-                                setSpeakerVoices((prev) => ({ ...prev, [spk]: e.target.value }))
-                              }
+                              onChange={(e) => handleSpeakerVoiceSelect(spk, e.target.value)}
                               className="max-w-[170px] rounded border border-stone-700 bg-stone-950 px-2 py-1 text-xs text-amber-300"
                             >
                               {voices.map((v) => (

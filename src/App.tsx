@@ -74,14 +74,18 @@ import {
 } from './studio/assetLibrary';
 import { QaContactSheetDrawer } from './components/QaContactSheetDrawer';
 import { ExportPackageDrawer } from './components/ExportPackageDrawer';
-import { VoiceStudioDrawer } from './components/VoiceStudioDrawer';
+import { VoiceStudioDrawer, type TtsStatus } from './components/VoiceStudioDrawer';
 import { applyTtsDurationsToTimings, type TtsAudioMap, type TtsLineAudioEntry } from './studio/lipSync';
 import {
   loadSavedCaptionStyle,
   saveCaptionStyle,
   type CaptionStyleId,
 } from './studio/karaokeCaption';
-import { autoAssignVoicesByGender, type VoiceCatalogItem } from './studio/voiceAssigner';
+import {
+  autoAssignVoicesByGender,
+  sortVoicesByPriority,
+  type VoiceCatalogItem,
+} from './studio/voiceAssigner';
 import {
   CharacterCreatorDrawer,
   type CharacterPreviewState,
@@ -331,6 +335,139 @@ export default function App() {
   const activeScript = parseResult.script ?? lastValidScriptRef.current!;
 
   const [ttsAudioMap, setTtsAudioMap] = useState<TtsAudioMap>({});
+  const [ttsVoices, setTtsVoices] = useState<VoiceCatalogItem[]>([]);
+  const [ttsStatus, setTtsStatus] = useState<TtsStatus | null>(null);
+  const [ttsLoadingVoices, setTtsLoadingVoices] = useState<boolean>(true);
+  const [ttsVoicesError, setTtsVoicesError] = useState<string | null>(null);
+  const [ttsDefaultVoice, setTtsDefaultVoice] = useState<string>('Hải Đăng');
+  const [speakerVoices, setSpeakerVoices] = useState<Record<string, string>>({});
+  const [manualVoiceSpeakers, setManualVoiceSpeakers] = useState<Record<string, boolean>>({});
+
+  const loadTtsVoices = useCallback(async () => {
+    setTtsLoadingVoices(true);
+    setTtsVoicesError(null);
+    try {
+      const resp = await fetch('/api/tts/voices');
+      const data = (await resp.json()) as {
+        voices?: VoiceCatalogItem[];
+        status?: TtsStatus;
+        default_voice?: string;
+      };
+      const list = sortVoicesByPriority(Array.isArray(data.voices) ? data.voices : []);
+      setTtsVoices(list);
+      if (data.status) setTtsStatus(data.status);
+      if (data.default_voice) setTtsDefaultVoice(String(data.default_voice));
+    } catch (err) {
+      setTtsVoicesError(`Không tải được danh sách giọng VieNeu-TTS: ${String(err)}`);
+    } finally {
+      setTtsLoadingVoices(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadTtsVoices();
+  }, [loadTtsVoices]);
+
+  const activeScriptSpeakers = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const line of activeScript.lines) {
+      if (line.speaker && !seen.has(line.speaker)) {
+        seen.add(line.speaker);
+        list.push(line.speaker);
+      }
+    }
+    return list;
+  }, [activeScript.lines]);
+
+  // Auto-assign voices for newly detected script speakers while preserving user overrides
+  useEffect(() => {
+    if (ttsVoices.length === 0 || activeScriptSpeakers.length === 0) return;
+    setSpeakerVoices((prev) => {
+      const missing = activeScriptSpeakers.filter((spk) => !prev[spk]);
+      if (missing.length === 0) return prev;
+      const assigned = autoAssignVoicesByGender(activeScriptSpeakers, ttsVoices, false);
+      const next = { ...prev };
+      for (const spk of missing) {
+        if (assigned[spk]) next[spk] = assigned[spk];
+      }
+      return next;
+    });
+  }, [ttsVoices, activeScriptSpeakers]);
+
+  const invalidateAudioForSpeakers = useCallback(
+    (speakerToVoice: Record<string, string>) => {
+      const lineSpeakerById = new Map(activeScript.lines.map((l) => [l.id, l.speaker]));
+      setTtsAudioMap((prev) => {
+        const entries = Object.entries(prev);
+        if (entries.length === 0) return prev;
+        let changed = false;
+        const next: TtsAudioMap = {};
+        for (const [id, entry] of entries) {
+          const spk = lineSpeakerById.get(id);
+          const expectedVoice = spk ? speakerToVoice[spk] : undefined;
+          if (expectedVoice && entry.voice !== expectedVoice) {
+            changed = true;
+          } else {
+            next[id] = entry;
+          }
+        }
+        return changed ? next : prev;
+      });
+    },
+    [activeScript.lines]
+  );
+
+  const handleChangeSpeakerVoice = useCallback(
+    (speakerId: string, voiceId: string) => {
+      setSpeakerVoices((prev) => ({ ...prev, [speakerId]: voiceId }));
+      setManualVoiceSpeakers((prev) => ({ ...prev, [speakerId]: true }));
+      invalidateAudioForSpeakers({ [speakerId]: voiceId });
+    },
+    [invalidateAudioForSpeakers]
+  );
+
+  const handleRandomizeSpeakerVoices = useCallback(() => {
+    if (ttsVoices.length === 0 || activeScriptSpeakers.length === 0) return;
+    const assigned = autoAssignVoicesByGender(activeScriptSpeakers, ttsVoices, true);
+    setSpeakerVoices((prev) => ({ ...prev, ...assigned }));
+    setManualVoiceSpeakers({});
+    invalidateAudioForSpeakers(assigned);
+  }, [ttsVoices, activeScriptSpeakers, invalidateAudioForSpeakers]);
+
+  const handleResetAutoSpeakerVoices = useCallback(() => {
+    if (ttsVoices.length === 0 || activeScriptSpeakers.length === 0) return;
+    const assigned = autoAssignVoicesByGender(activeScriptSpeakers, ttsVoices, false);
+    setSpeakerVoices((prev) => ({ ...prev, ...assigned }));
+    setManualVoiceSpeakers({});
+    invalidateAudioForSpeakers(assigned);
+  }, [ttsVoices, activeScriptSpeakers, invalidateAudioForSpeakers]);
+
+  const handleSwapScriptCharacter = useCallback(
+    (oldId: string, newId: string) => {
+      if (!oldId || !newId || oldId === newId) return;
+      const escaped = oldId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      setScriptMarkdown((prev) =>
+        prev.replace(/\{#[^}]+\}/g, (metaBlock) => {
+          let updated = metaBlock.replace(
+            new RegExp(`\\b(speaker|partner)=${escaped}(?=[\\s}])`, 'g'),
+            `$1=${newId}`
+          );
+          updated = updated.replace(/\bextras=([^\s}]+)/g, (_m, rawList: string) => {
+            const parts = rawList.split(',').map((p) => (p === oldId ? newId : p));
+            return `extras=${parts.join(',')}`;
+          });
+          return updated;
+        })
+      );
+      setSpeakerVoices((prev) => {
+        if (!prev[oldId] || prev[newId]) return prev;
+        return { ...prev, [newId]: prev[oldId] };
+      });
+    },
+    []
+  );
+
   // Reset cached TTS audio whenever the user switches to a different script slug
   const activeSlug = activeScript.frontmatter.slug;
   useEffect(() => {
@@ -741,21 +878,51 @@ export default function App() {
       });
 
       try {
-        // 1. Synthesize VieNeu-TTS audio for any line that is missing OR whose script/text changed
+        // 1. Resolve final per-speaker voices (respect user selections in speakerVoices first!)
+        let catalogVoices = ttsVoices;
+        let defaultVoice = ttsDefaultVoice || 'Hải Đăng';
+        if (catalogVoices.length === 0) {
+          try {
+            const vr = await fetch('/api/tts/voices', { signal: controller.signal });
+            if (vr.ok) {
+              const vdata = (await vr.json()) as {
+                voices?: VoiceCatalogItem[];
+                default_voice?: string;
+              };
+              if (vdata.default_voice) defaultVoice = vdata.default_voice;
+              if (Array.isArray(vdata.voices) && vdata.voices.length > 0) {
+                catalogVoices = sortVoicesByPriority(vdata.voices);
+              }
+            }
+          } catch {
+            // proceed with default voice
+          }
+        }
+        const allSpeakers = Array.from(new Set(activeScript.lines.map((l) => l.speaker)));
+        const fallbackAssigned =
+          catalogVoices.length > 0
+            ? autoAssignVoicesByGender(allSpeakers, catalogVoices, false)
+            : {};
+        const effectiveVoiceForSpeaker = (spk: string): string =>
+          speakerVoices[spk] || fallbackAssigned[spk] || defaultVoice;
+
+        // 2. Synthesize VieNeu-TTS audio for any line that is missing OR whose script/text/voice changed
         const currentSlug = activeScript.frontmatter.slug;
         const targetLineIds = new Set(targetPlan.shots.flatMap((s) => s.line_ids));
-        const lineTextById = new Map(activeScript.lines.map((l) => [l.id, l.displayText]));
+        const lineById = new Map(activeScript.lines.map((l) => [l.id, l]));
         const isEntryValid = (lineId: string, entry: TtsLineAudioEntry | undefined): boolean => {
           if (!entry) return false;
-          const expectedText = lineTextById.get(lineId);
+          const line = lineById.get(lineId);
+          if (!line) return false;
+          const expectedVoice = effectiveVoiceForSpeaker(line.speaker);
           return (
-            expectedText !== undefined &&
             entry.scriptSlug === currentSlug &&
-            entry.text === expectedText
+            entry.text === line.displayText &&
+            entry.voice === expectedVoice
           );
         };
 
-        // Start from ONLY valid entries matching the current script slug + exact text
+        // Start from ONLY valid entries matching the current script slug + exact text + exact chosen voice
         const mergedTtsMap: TtsAudioMap = {};
         for (const [id, entry] of Object.entries(ttsAudioMap)) {
           if (isEntryValid(id, entry)) {
@@ -768,25 +935,6 @@ export default function App() {
         );
 
         if (missingLines.length > 0) {
-          let assignedVoices: Record<string, string> = {};
-          let defaultVoice = 'Hải Đăng';
-          try {
-            const vr = await fetch('/api/tts/voices', { signal: controller.signal });
-            if (vr.ok) {
-              const vdata = (await vr.json()) as {
-                voices?: VoiceCatalogItem[];
-                default_voice?: string;
-              };
-              if (vdata.default_voice) defaultVoice = vdata.default_voice;
-              if (Array.isArray(vdata.voices) && vdata.voices.length > 0) {
-                const allSpeakers = Array.from(new Set(activeScript.lines.map((l) => l.speaker)));
-                assignedVoices = autoAssignVoicesByGender(allSpeakers, vdata.voices, false);
-              }
-            }
-          } catch {
-            // proceed with default voice
-          }
-
           const synthResp = await fetch('/api/tts/synthesize-batch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -796,7 +944,7 @@ export default function App() {
               lines: missingLines.map((l) => ({
                 id: l.id,
                 text: l.displayText,
-                voice: assignedVoices[l.speaker] || defaultVoice,
+                voice: effectiveVoiceForSpeaker(l.speaker),
               })),
             }),
           });
@@ -818,7 +966,7 @@ export default function App() {
             mergedTtsMap[entry.lineId] = {
               ...entry,
               scriptSlug: currentSlug,
-              text: lineTextById.get(entry.lineId),
+              text: lineById.get(entry.lineId)?.displayText,
             };
           }
           setTtsAudioMap(mergedTtsMap);
@@ -898,7 +1046,10 @@ export default function App() {
       mutedApproved,
       runtimeManifest,
       shortPlans,
+      speakerVoices,
       ttsAudioMap,
+      ttsDefaultVoice,
+      ttsVoices,
     ]
   );
 
@@ -1708,6 +1859,16 @@ export default function App() {
         <VoiceStudioDrawer
           parsedScript={activeScript}
           ttsAudioMap={ttsAudioMap}
+          voices={ttsVoices}
+          loadingVoices={ttsLoadingVoices}
+          ttsStatus={ttsStatus}
+          voicesError={ttsVoicesError}
+          defaultVoice={ttsDefaultVoice}
+          onChangeDefaultVoice={setTtsDefaultVoice}
+          speakerVoices={speakerVoices}
+          onChangeSpeakerVoice={handleChangeSpeakerVoice}
+          onRandomizeSpeakerVoices={handleRandomizeSpeakerVoices}
+          onResetAutoSpeakerVoices={handleResetAutoSpeakerVoices}
           onUpdateTtsAudioMap={setTtsAudioMap}
           onAppendDialogueLine={(speakerId, text) => {
             const nextIdx = (activeScript?.lines.length ?? 0) + 1;
@@ -1737,6 +1898,17 @@ export default function App() {
           agentGuide={agentGuide}
           agentPromptMarkdown={agentPromptMarkdown9x16}
           agentPromptMarkdown16x9={agentPromptMarkdown16x9}
+          voices={ttsVoices}
+          loadingVoices={ttsLoadingVoices}
+          voicesError={ttsVoicesError}
+          defaultVoice={ttsDefaultVoice}
+          speakerVoices={speakerVoices}
+          manualVoiceSpeakers={manualVoiceSpeakers}
+          onChangeSpeakerVoice={handleChangeSpeakerVoice}
+          onRandomizeSpeakerVoices={handleRandomizeSpeakerVoices}
+          onResetAutoSpeakerVoices={handleResetAutoSpeakerVoices}
+          onRefreshVoices={loadTtsVoices}
+          onSwapScriptCharacter={handleSwapScriptCharacter}
           isRenderingVideo={isRenderingVideo}
           videoProgress={videoProgress}
           videoError={videoError}

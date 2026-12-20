@@ -1,7 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  BookOpen,
   Check,
   CheckCircle2,
   ClipboardPaste,
@@ -9,14 +8,19 @@ import {
   Download,
   Film,
   ListChecks,
+  Loader2,
   Lock,
+  Mic,
   Play,
-  Plus,
+  RefreshCw,
   RotateCcw,
-  Search,
+  Shuffle,
   Sparkles,
   Square,
   Unlock,
+  Users,
+  Volume2,
+  Wand2,
   X,
 } from 'lucide-react';
 import type { ScriptValidationIssue } from '../../pipeline/scriptParser';
@@ -25,20 +29,15 @@ import type { PackManifest, ParsedScript, ShotPlan } from '../../studio-core/src
 import type { QualityTier } from '../../studio-core/src/tokens/tokens';
 import type { AgentGuideData } from '../studio/agentScriptGuide';
 import type { CaptionStyleId } from '../studio/karaokeCaption';
+import {
+  inferCharacterGender,
+  isStarredVoice,
+  type VoiceCatalogItem,
+} from '../studio/voiceAssigner';
 import { CaptionStylePicker } from './CaptionStylePicker';
 import type { RenderedEpisodeVideo, VideoRenderProgress } from './StudioViewport3D';
 
-type RightPanelTab = 'guide' | 'video' | 'plan';
-type GuideSectionFilter =
-  | 'all'
-  | 'syntax'
-  | 'characters'
-  | 'scenes'
-  | 'cameras'
-  | 'objects3d'
-  | 'props'
-  | 'verbs'
-  | 'fx_sfx';
+type RightPanelTab = 'video' | 'characters' | 'plan';
 
 export interface ScriptVideoGenerationRequest {
   planKey: string;
@@ -47,6 +46,19 @@ export interface ScriptVideoGenerationRequest {
   includeWatermark?: boolean;
   fps: 24 | 30;
   resolution: 'hd' | 'preview';
+}
+
+interface DetectedScriptCharacter {
+  id: string;
+  displayName: string;
+  summary: string;
+  gender: 'male' | 'female';
+  lineCount: number;
+  firstLineText: string | null;
+  appearsAsPartner: boolean;
+  appearsAsExtra: boolean;
+  isKnownPreset: boolean;
+  orderIndex: number;
 }
 
 interface ScriptPlannerDrawerProps {
@@ -65,6 +77,17 @@ interface ScriptPlannerDrawerProps {
   agentGuide: AgentGuideData;
   agentPromptMarkdown: string;
   agentPromptMarkdown16x9?: string;
+  voices: VoiceCatalogItem[];
+  loadingVoices: boolean;
+  voicesError: string | null;
+  defaultVoice: string;
+  speakerVoices: Record<string, string>;
+  manualVoiceSpeakers: Record<string, boolean>;
+  onChangeSpeakerVoice: (speakerId: string, voiceId: string) => void;
+  onRandomizeSpeakerVoices: () => void;
+  onResetAutoSpeakerVoices: () => void;
+  onRefreshVoices: () => void;
+  onSwapScriptCharacter: (oldId: string, newId: string) => void;
   isRenderingVideo: boolean;
   videoProgress: VideoRenderProgress | null;
   videoError: string | null;
@@ -79,6 +102,20 @@ interface ScriptPlannerDrawerProps {
   onPreviewOnStage: () => void;
   onToggleLockShot: (shotId: string) => void;
   onClose: () => void;
+}
+
+function buildPreviewSampleText(firstLineText: string | null, displayName: string): string {
+  const cleaned = (firstLineText ?? '')
+    .replace(/\[[^\]]+\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) {
+    return `Xin chào, tôi là ${displayName}. Rất vui được đồng hành cùng bạn trong câu chuyện hôm nay.`;
+  }
+  if (cleaned.length <= 130) return cleaned;
+  const slice = cleaned.slice(0, 130);
+  const lastSpace = slice.lastIndexOf(' ');
+  return (lastSpace > 60 ? slice.slice(0, lastSpace) : slice).trim();
 }
 
 export function ScriptPlannerDrawer({
@@ -97,6 +134,17 @@ export function ScriptPlannerDrawer({
   agentGuide,
   agentPromptMarkdown,
   agentPromptMarkdown16x9,
+  voices,
+  loadingVoices,
+  voicesError,
+  defaultVoice,
+  speakerVoices,
+  manualVoiceSpeakers,
+  onChangeSpeakerVoice,
+  onRandomizeSpeakerVoices,
+  onResetAutoSpeakerVoices,
+  onRefreshVoices,
+  onSwapScriptCharacter,
   isRenderingVideo,
   videoProgress,
   videoError,
@@ -113,8 +161,6 @@ export function ScriptPlannerDrawer({
   onClose,
 }: ScriptPlannerDrawerProps) {
   const [rightTab, setRightTab] = useState<RightPanelTab>('video');
-  const [guideFilter, setGuideFilter] = useState<GuideSectionFilter>('all');
-  const [guideQuery, setGuideQuery] = useState('');
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [skillFormat, setSkillFormat] = useState<'9x16' | '16x9'>('9x16');
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
@@ -123,6 +169,20 @@ export function ScriptPlannerDrawer({
   const [includeWatermark, setIncludeWatermark] = useState<boolean>(false);
   const [videoFps, setVideoFps] = useState<24 | 30>(30);
   const [videoResolution, setVideoResolution] = useState<'hd' | 'preview'>('hd');
+
+  // Inline voice preview state
+  const [previewingCharId, setPreviewingCharId] = useState<string | null>(null);
+  const [playingCharId, setPlayingCharId] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const previewCacheRef = useRef<Map<string, string>>(new Map());
+
+  useEffect(() => {
+    return () => {
+      previewAudioRef.current?.pause();
+      previewAudioRef.current = null;
+    };
+  }, []);
 
   const errorCount = issues.filter((i) => i.severity === 'error').length;
   const canGenerateVideo = Boolean(parsedScript) && errorCount === 0;
@@ -136,70 +196,79 @@ export function ScriptPlannerDrawer({
     return found ?? { ...fullPlan, format: 'short_9x16' as const };
   }, [videoPlanKey, fullPlan, shortPlans]);
 
-  const q = guideQuery.trim().toLowerCase();
+  const guideCharById = useMemo(() => {
+    const map = new Map(agentGuide.characters.map((c) => [c.id, c]));
+    return map;
+  }, [agentGuide.characters]);
 
-  const filteredCharacters = useMemo(() => {
-    if (!q) return agentGuide.characters;
-    return agentGuide.characters.filter(
-      (c) =>
-        c.id.toLowerCase().includes(q) ||
-        c.name.toLowerCase().includes(q) ||
-        c.summary.toLowerCase().includes(q)
-    );
-  }, [agentGuide.characters, q]);
+  const voiceById = useMemo(() => {
+    return new Map(voices.map((v) => [v.id, v]));
+  }, [voices]);
 
-  const filteredScenes = useMemo(() => {
-    if (!q) return agentGuide.scenes;
-    return agentGuide.scenes.filter(
-      (s) =>
-        s.id.toLowerCase().includes(q) ||
-        s.label.toLowerCase().includes(q) ||
-        s.stageMarks.some((m) => m.toLowerCase().includes(q))
-    );
-  }, [agentGuide.scenes, q]);
+  const scriptCharacters = useMemo<DetectedScriptCharacter[]>(() => {
+    if (!parsedScript) return [];
+    const map = new Map<string, DetectedScriptCharacter>();
+    let order = 0;
 
-  const filteredCameras = useMemo(() => {
-    if (!q) return agentGuide.cameras;
-    return agentGuide.cameras.filter(
-      (c) =>
-        c.id.toLowerCase().includes(q) ||
-        c.labelVi.toLowerCase().includes(q) ||
-        c.descriptionVi.toLowerCase().includes(q)
-    );
-  }, [agentGuide.cameras, q]);
+    const ensureChar = (id: string): DetectedScriptCharacter => {
+      const existing = map.get(id);
+      if (existing) return existing;
+      const guideInfo = guideCharById.get(id);
+      const item: DetectedScriptCharacter = {
+        id,
+        displayName: guideInfo?.name ?? id,
+        summary: guideInfo?.summary ?? 'Nhân vật trong kịch bản',
+        gender: inferCharacterGender(id),
+        lineCount: 0,
+        firstLineText: null,
+        appearsAsPartner: false,
+        appearsAsExtra: false,
+        isKnownPreset: Boolean(guideInfo),
+        orderIndex: order++,
+      };
+      map.set(id, item);
+      return item;
+    };
 
-  const filteredObjects3D = useMemo(() => {
-    if (!q) return agentGuide.objects3d;
-    return agentGuide.objects3d.filter(
-      (o) =>
-        o.id.toLowerCase().includes(q) ||
-        o.name.toLowerCase().includes(q) ||
-        o.categoryLabel.toLowerCase().includes(q) ||
-        o.subCategory.toLowerCase().includes(q) ||
-        o.defaultInteract.toLowerCase().includes(q)
-    );
-  }, [agentGuide.objects3d, q]);
+    for (const line of parsedScript.lines) {
+      if (line.speaker) {
+        const c = ensureChar(line.speaker);
+        c.lineCount += 1;
+        if (!c.firstLineText && line.displayText) {
+          c.firstLineText = line.displayText;
+        }
+      }
+      if (line.partner) {
+        const p = ensureChar(line.partner);
+        p.appearsAsPartner = true;
+      }
+      if (Array.isArray(line.extras)) {
+        for (const ex of line.extras) {
+          if (ex) {
+            const e = ensureChar(ex);
+            e.appearsAsExtra = true;
+          }
+        }
+      }
+    }
 
-  const filteredProps = useMemo(() => {
-    if (!q) return agentGuide.props;
-    return agentGuide.props.filter(
-      (p) =>
-        p.id.toLowerCase().includes(q) ||
-        p.labelVi.toLowerCase().includes(q) ||
-        p.themeLabel.toLowerCase().includes(q) ||
-        p.verbs.some((v) => v.toLowerCase().includes(q))
-    );
-  }, [agentGuide.props, q]);
+    return Array.from(map.values()).sort((a, b) => {
+      const aSpeaks = a.lineCount > 0 ? 0 : 1;
+      const bSpeaks = b.lineCount > 0 ? 0 : 1;
+      if (aSpeaks !== bSpeaks) return aSpeaks - bSpeaks;
+      return a.orderIndex - b.orderIndex;
+    });
+  }, [parsedScript, guideCharById]);
 
-  const filteredVerbs = useMemo(() => {
-    if (!q) return agentGuide.verbs;
-    return agentGuide.verbs.filter(
-      (v) =>
-        v.verb.toLowerCase().includes(q) ||
-        v.syntax.toLowerCase().includes(q) ||
-        v.descriptionVi.toLowerCase().includes(q)
-    );
-  }, [agentGuide.verbs, q]);
+  const speakingCharacters = useMemo(
+    () => scriptCharacters.filter((c) => c.lineCount > 0),
+    [scriptCharacters]
+  );
+
+  const silentCharacters = useMemo(
+    () => scriptCharacters.filter((c) => c.lineCount === 0),
+    [scriptCharacters]
+  );
 
   const activeSkillPrompt =
     skillFormat === '16x9' && agentPromptMarkdown16x9
@@ -223,17 +292,68 @@ export function ScriptPlannerDrawer({
         setPasteNotice('Clipboard đang trống.');
       } else {
         onChangeScript(text);
-        setPasteNotice('Đã dán kịch bản mới vào trình soạn thảo.');
+        setRightTab('characters');
+        setPasteNotice('Đã dán kịch bản mới — kiểm tra nhân vật & giọng nói ở khung bên phải.');
       }
     } catch {
       setPasteNotice('Trình duyệt chặn đọc clipboard — hãy nhấn Ctrl+V trực tiếp vào khung kịch bản.');
     }
-    window.setTimeout(() => setPasteNotice(null), 3000);
+    window.setTimeout(() => setPasteNotice(null), 3500);
   };
 
-  const appendToScript = (snippet: string) => {
-    const trimmed = scriptMarkdown.trimEnd();
-    onChangeScript(`${trimmed}\n${snippet}\n`);
+  const handlePreviewVoice = async (char: DetectedScriptCharacter) => {
+    setPreviewError(null);
+    if (playingCharId === char.id) {
+      previewAudioRef.current?.pause();
+      setPlayingCharId(null);
+      return;
+    }
+    previewAudioRef.current?.pause();
+    setPlayingCharId(null);
+
+    const voiceId = speakerVoices[char.id] || defaultVoice;
+    const sampleText = buildPreviewSampleText(char.firstLineText, char.displayName);
+    const cacheKey = `${voiceId}::${sampleText}`;
+
+    const playAudioUrl = (url: string) => {
+      if (!previewAudioRef.current) {
+        previewAudioRef.current = new Audio();
+        previewAudioRef.current.onended = () => setPlayingCharId(null);
+        previewAudioRef.current.onerror = () => setPlayingCharId(null);
+      }
+      previewAudioRef.current.src = url;
+      previewAudioRef.current.play().catch(() => setPlayingCharId(null));
+      setPlayingCharId(char.id);
+    };
+
+    const cachedUrl = previewCacheRef.current.get(cacheKey);
+    if (cachedUrl) {
+      playAudioUrl(cachedUrl);
+      return;
+    }
+
+    setPreviewingCharId(char.id);
+    try {
+      const resp = await fetch('/api/tts/synthesize', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          text: sampleText,
+          voice: voiceId,
+          temperature: 0.65,
+        }),
+      });
+      const data = (await resp.json()) as { ok?: boolean; audioUrl?: string; error?: string };
+      if (!resp.ok || !data.ok || !data.audioUrl) {
+        throw new Error(data.error || 'Không tạo được đoạn nghe thử.');
+      }
+      previewCacheRef.current.set(cacheKey, data.audioUrl);
+      playAudioUrl(data.audioUrl);
+    } catch (err) {
+      setPreviewError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPreviewingCharId(null);
+    }
   };
 
   const triggerVideoGeneration = () => {
@@ -255,11 +375,11 @@ export function ScriptPlannerDrawer({
       <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-3.5 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] shrink-0">
         <div className="min-w-0">
           <h2 className="font-display text-lg font-semibold text-[var(--ui-text)] truncate">
-            Skill AI Đạo diễn, Kịch bản & Render Video 3D
+            Kịch bản, Nhân vật &amp; Render Video 3D
           </h2>
           <p className="text-xs text-[var(--ui-text-muted)] mt-0.5 tabular-nums">
             {parsedScript
-              ? `${activePlan.shots.length} shot · ${activePlan.total_sec.toFixed(1)}s · ${agentGuide.characters.length} nhân vật · ${agentGuide.scenes.length} cảnh 3D · ${agentGuide.objects3d.length} vật thể 3D · ${agentGuide.cameras.length} góc quay`
+              ? `${activePlan.shots.length} shot · ${activePlan.total_sec.toFixed(1)}s · ${speakingCharacters.length} nhân vật có thoại · ${voices.length} giọng VieNeu-TTS`
               : 'Kịch bản có lỗi cú pháp cần chỉnh sửa trước khi sinh video'}
           </p>
         </div>
@@ -296,6 +416,19 @@ export function ScriptPlannerDrawer({
           >
             {copiedPrompt ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
             {copiedPrompt ? `Đã chép Skill ${skillFormat}` : `Sao chép Skill ${skillFormat}`}
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onDownloadTextFile(`studio-3d-director-${skillFormat}-SKILL.md`, activeSkillPrompt)
+            }
+            title={`Tải tệp SKILL.md (${skillFormat})`}
+            aria-label={`Tải tệp SKILL.md (${skillFormat})`}
+            className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[var(--ui-text-secondary)] bg-[var(--ui-surface-2)] hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-text)] border border-[var(--ui-border)] rounded-md transition-colors whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            SKILL.md
           </button>
 
           <button
@@ -389,6 +522,12 @@ export function ScriptPlannerDrawer({
           <textarea
             value={scriptMarkdown}
             onChange={(e) => onChangeScript(e.target.value)}
+            onPaste={(e) => {
+              const pasted = e.clipboardData.getData('text');
+              if (pasted && (pasted.includes('{#L') || pasted.includes('@scene'))) {
+                setRightTab('characters');
+              }
+            }}
             spellCheck={false}
             placeholder="Dán nội dung script.md do Agent tạo vào đây..."
             className="flex-1 w-full bg-[var(--ui-code-bg)] text-[var(--ui-text)] font-mono text-xs leading-relaxed p-5 resize-none focus:outline-none"
@@ -424,7 +563,7 @@ export function ScriptPlannerDrawer({
           )}
         </div>
 
-        {/* RIGHT COLUMN (7/12): 3 Studio Tabs (Agent Guide / Video Generator / Shot Plan) */}
+        {/* RIGHT COLUMN (7/12): 3 Studio Tabs (Render Video 3D / Nhân vật / Kế hoạch Shot) */}
         <div className="lg:col-span-7 flex flex-col min-h-0 bg-[var(--ui-bg)]">
           {/* Tab Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-2 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] shrink-0">
@@ -432,7 +571,7 @@ export function ScriptPlannerDrawer({
               {(
                 [
                   ['video', 'Render Video 3D', Film],
-                  ['guide', 'Skill AI & Kho tài nguyên', BookOpen],
+                  ['characters', `Nhân vật (${scriptCharacters.length})`, Users],
                   ['plan', `Kế hoạch Shot (${activePlan.shots.length})`, ListChecks],
                 ] as const
               ).map(([id, label, Icon]) => (
@@ -452,416 +591,287 @@ export function ScriptPlannerDrawer({
               ))}
             </div>
 
-            {rightTab === 'guide' && (
-              <button
-                type="button"
-                onClick={() =>
-                  onDownloadTextFile('studio-3d-director-SKILL.md', agentPromptMarkdown)
-                }
-                className="flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-[var(--ui-text-secondary)] bg-[var(--ui-surface-2)] hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-text)] border border-[var(--ui-border)] rounded transition-colors whitespace-nowrap shrink-0"
-              >
-                <Download className="w-3 h-3" />
-                Tải SKILL.md
-              </button>
+            {rightTab === 'characters' && speakingCharacters.length > 0 && (
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={onResetAutoSpeakerVoices}
+                  disabled={voices.length === 0 || isRenderingVideo}
+                  title="Gán lại giọng mặc định ưu tiên theo giới tính"
+                  className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[var(--ui-text-secondary)] bg-[var(--ui-surface-2)] hover:bg-[var(--ui-surface-hover)] hover:text-[var(--ui-text)] disabled:opacity-45 border border-[var(--ui-border)] rounded transition-colors whitespace-nowrap"
+                >
+                  <Wand2 className="w-3 h-3" />
+                  Tự động theo giới tính
+                </button>
+                <button
+                  type="button"
+                  onClick={onRandomizeSpeakerVoices}
+                  disabled={voices.length === 0 || isRenderingVideo}
+                  title="Đổi ngẫu nhiên giọng nói phù hợp giới tính cho từng nhân vật"
+                  className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-[var(--ui-highlight)] bg-[var(--ui-highlight-bg)] hover:bg-[var(--ui-surface-hover)] disabled:opacity-45 border border-[var(--ui-highlight-border)] rounded transition-colors whitespace-nowrap"
+                >
+                  <Shuffle className="w-3 h-3" />
+                  Random lại
+                </button>
+              </div>
             )}
           </div>
 
-          {/* TAB 1: AGENT SKILL & COMPLETE 3D INVENTORY */}
-          {rightTab === 'guide' && (
+          {/* TAB 1: CHARACTERS & VOICES DETECTED FROM SCRIPT */}
+          {rightTab === 'characters' && (
             <div className="flex-1 min-h-0 flex flex-col">
-              {/* Workflow Strip + Search + Sub-filters */}
-              <div className="px-5 py-3.5 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] space-y-3 shrink-0">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ui-text-secondary)]">
-                  <span>
-                    <strong className="text-[var(--ui-text)]">Quy trình 3 bước:</strong> 1. Chép{' '}
-                    <span className="font-mono font-medium text-[var(--ui-highlight)]">
-                      SKILL.md
-                    </span>{' '}
-                    gửi AI sinh kịch bản · 2. Dán{' '}
-                    <span className="font-mono font-medium text-[var(--ui-highlight)]">
-                      script.md
-                    </span>{' '}
-                    vào khung trái · 3. Bấm{' '}
-                    <strong className="text-[var(--ui-accent)]">Sinh Video 3D</strong>
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--ui-text-muted)] tabular-nums">
-                    Nhấn mục bất kỳ để chèn nhanh
+              {/* Header Info Strip */}
+              <div className="px-5 py-3 border-b border-[var(--ui-border)] bg-[var(--ui-surface)] flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div className="text-xs text-[var(--ui-text-secondary)]">
+                  <strong className="text-[var(--ui-text)]">
+                    Nhân vật &amp; Giọng nói trong kịch bản
+                  </strong>
+                  <span className="text-[var(--ui-text-muted)]"> · </span>
+                  <span className="tabular-nums">
+                    {speakingCharacters.length} có thoại
+                    {silentCharacters.length > 0 ? ` · ${silentCharacters.length} vai phụ` : ''}
                   </span>
                 </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative flex-1 min-w-[200px]">
-                    <Search className="w-3.5 h-3.5 text-[var(--ui-text-muted)] absolute left-2.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={guideQuery}
-                      onChange={(e) => setGuideQuery(e.target.value)}
-                      placeholder="Tìm nhân vật, cảnh, góc quay, vật thể 3D (vd: corgi, motorbike, ots, tea_cup)..."
-                      className="w-full bg-[var(--ui-surface-2)] border border-[var(--ui-border)] rounded-md pl-8 pr-3 py-1.5 text-xs text-[var(--ui-text)] placeholder:text-[var(--ui-text-muted)] focus:outline-none focus:border-[var(--ui-accent)]"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1">
-                    {(
-                      [
-                        ['all', 'Tất cả'],
-                        ['syntax', 'Cú pháp'],
-                        ['characters', `Nhân vật (${agentGuide.characters.length})`],
-                        ['scenes', `Bối cảnh (${agentGuide.scenes.length})`],
-                        ['cameras', `Góc quay (${agentGuide.cameras.length})`],
-                        ['objects3d', `Vật thể 3D (${agentGuide.objects3d.length})`],
-                        ['props', `Đạo cụ IK (${agentGuide.props.length})`],
-                        ['verbs', `Tương tác (${agentGuide.verbs.length})`],
-                        ['fx_sfx', 'FX & SFX'],
-                      ] as const
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setGuideFilter(id)}
-                        className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
-                          guideFilter === id
-                            ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)] font-semibold'
-                            : 'bg-[var(--ui-surface-2)] text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)] border border-[var(--ui-border)]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                <div className="flex items-center gap-2 text-[11px] text-[var(--ui-text-muted)]">
+                  {loadingVoices ? (
+                    <span className="flex items-center gap-1 text-[var(--ui-highlight)]">
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                      Đang tải giọng đọc...
+                    </span>
+                  ) : (
+                    <span>
+                      Giọng đã chọn được dùng trực tiếp khi bấm{' '}
+                      <strong className="text-[var(--ui-accent)]">Sinh Video 3D</strong>
+                    </span>
+                  )}
                 </div>
               </div>
 
-              {/* Scrollable Guide Content */}
-              <div className="flex-1 overflow-y-auto px-5 py-4 space-y-6">
-                {/* Section A: Syntax & Mood-Action Contract */}
-                {(guideFilter === 'all' || guideFilter === 'syntax') && (
-                  <section className="space-y-2.5">
-                    <h3 className="text-xs font-semibold text-[var(--ui-highlight)]">
-                      Quy ước cú pháp script.md (Cảnh, Nhiều nhân vật, Góc quay & Vật thể 3D)
-                    </h3>
-                    <div className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-lg p-3.5 space-y-2.5 text-xs">
-                      <div className="font-mono text-[11px] text-[var(--ui-text)] leading-relaxed bg-[var(--ui-code-bg)] p-2.5 rounded border border-[var(--ui-border)] overflow-x-auto space-y-1">
-                        <div>## @scene old_study time=dusk</div>
-                        <div className="text-[var(--ui-text-secondary)]">
-                          @bgm bgm_storytelling_lantern
-                        </div>
-                        <div className="text-[var(--ui-highlight)]">
-                          @object animal_corgi_dog x=1.2 z=0.4 scale=0.95 anim=walk
-                          interact=follow_character actor=speaker
-                        </div>
-                        <div>
-                          {
-                            '{#L001 mood=neutral speaker=host_meocam partner=ong_giao extras=ba_lao cam=ots visual=oil_lamp+tea_cup action=walk act=walk_to(chair_spot);sit(chair_spot);pick_up(tea_cup);drink(tea_cup) fx=smoke_curl sfx=footsteps_wood} Nội dung lời thoại...'
-                          }
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-[11px] text-[var(--ui-text-secondary)]">
-                        {agentGuide.moodActions.map((row) => (
-                          <div
-                            key={row.mood}
-                            className="bg-[var(--ui-surface-2)] rounded px-2.5 py-1.5 border border-[var(--ui-border)]"
-                          >
-                            <span className="font-mono font-semibold text-[var(--ui-highlight)]">
-                              mood={row.mood}
-                            </span>
-                            <span className="text-[var(--ui-text-muted)]"> → </span>
-                            <span className="font-mono text-[var(--ui-text)]">
-                              {row.actions.join(', ')}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="text-[11px] text-[var(--ui-text-muted)]">
-                        Thẻ biểu cảm hỗ trợ trong lời thoại:{' '}
-                        <span className="font-mono text-[var(--ui-text-secondary)]">
-                          {agentGuide.supportedVoiceTags.map((t) => `[${t}]`).join(' · ')}
-                        </span>
-                      </div>
-                    </div>
-                  </section>
-                )}
+              {(voicesError || previewError) && (
+                <div className="mx-5 mt-3 flex items-center justify-between gap-3 rounded-md border border-[var(--ui-danger-border)] bg-[var(--ui-danger-bg)] px-3.5 py-2 text-xs text-[var(--ui-danger)] shrink-0">
+                  <span>{previewError || voicesError}</span>
+                  {voicesError && (
+                    <button
+                      type="button"
+                      onClick={onRefreshVoices}
+                      className="flex items-center gap-1 px-2 py-1 rounded bg-[var(--ui-surface)] border border-[var(--ui-danger-border)] text-[11px] font-medium hover:bg-[var(--ui-surface-2)] shrink-0"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Tải lại
+                    </button>
+                  )}
+                </div>
+              )}
 
-                {/* Section B: Characters */}
-                {(guideFilter === 'all' || guideFilter === 'characters') && (
-                  <section className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-semibold text-[var(--ui-highlight)]">
-                        Nhân vật trong dự án ({filteredCharacters.length})
-                      </h3>
-                      <span className="text-[11px] text-[var(--ui-text-muted)]">
-                        Dùng cho speaker= hoặc partner=
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                      {filteredCharacters.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => appendToScript(c.insertSnippet)}
-                          className="text-left bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-2)] border border-[var(--ui-border)] hover:border-[var(--ui-border-strong)] rounded-md px-3 py-2 transition-colors group"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-semibold text-[var(--ui-text)] truncate">
-                              {c.id}
-                            </span>
-                            <span className="flex items-center gap-1 text-[10px] font-medium text-[var(--ui-highlight)] shrink-0">
-                              {c.source === 'custom' ? 'Tự tạo' : 'Chuẩn'}
-                              <Plus className="w-3 h-3 opacity-70 group-hover:opacity-100" />
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-[var(--ui-text-secondary)] truncate mt-0.5">
-                            {c.name} · {c.summary}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
+              {/* Character Cards List */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                {!parsedScript || scriptCharacters.length === 0 ? (
+                  <div className="border border-dashed border-[var(--ui-border-strong)] rounded-lg p-8 text-center space-y-2 bg-[var(--ui-surface)]">
+                    <Users className="w-7 h-7 text-[var(--ui-text-muted)] mx-auto" />
+                    <p className="text-sm font-medium text-[var(--ui-text)]">
+                      Chưa nhận diện được nhân vật nào trong kịch bản
+                    </p>
+                    <p className="text-xs text-[var(--ui-text-muted)] max-w-md mx-auto leading-relaxed">
+                      Dán nội dung <span className="font-mono">script.md</span> hợp lệ vào khung bên
+                      trái — danh sách nhân vật và giọng nói tương ứng sẽ tự động hiển thị tại đây
+                      để bạn nghe thử và tùy chỉnh trước khi xuất video.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {/* Speaking Characters Section */}
+                    {speakingCharacters.length > 0 && (
+                      <section className="space-y-2.5">
+                        {speakingCharacters.map((char) => {
+                          const assignedVoiceId = speakerVoices[char.id] || defaultVoice;
+                          const selectedVoiceObj = voiceById.get(assignedVoiceId);
+                          const isManual = Boolean(manualVoiceSpeakers[char.id]);
+                          const isPreviewLoading = previewingCharId === char.id;
+                          const isPlayingThis = playingCharId === char.id;
 
-                {/* Section C: Scenes & Stage Marks */}
-                {(guideFilter === 'all' || guideFilter === 'scenes') && (
-                  <section className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-semibold text-[var(--ui-highlight)]">
-                        Bối cảnh 3D & Điểm đứng Stage Marks ({filteredScenes.length})
-                      </h3>
-                      <span className="text-[11px] text-[var(--ui-text-muted)]">
-                        Dùng cho ## @scene &lt;id&gt; time=day|dusk|night
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                      {filteredScenes.map((s) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => appendToScript(`\n${s.insertSnippet}`)}
-                          className="text-left bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-2)] border border-[var(--ui-border)] hover:border-[var(--ui-border-strong)] rounded-md px-3 py-2 transition-colors group"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-semibold text-[var(--ui-text)] truncate">
-                              {s.id}
-                            </span>
-                            <span className="flex items-center gap-1 text-[10px] text-[var(--ui-text-muted)] shrink-0">
-                              time={s.defaultTime}
-                              <Plus className="w-3 h-3 text-[var(--ui-highlight)] opacity-70 group-hover:opacity-100" />
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-[var(--ui-text-secondary)] truncate mt-0.5">
-                            {s.label}
-                          </div>
-                          <div className="text-[10px] font-mono text-[var(--ui-text-muted)] truncate mt-0.5">
-                            Marks: {s.stageMarks.join(', ')}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {/* Section C2: Camera Angles */}
-                {(guideFilter === 'all' || guideFilter === 'cameras') && (
-                  <section className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-semibold text-[var(--ui-highlight)]">
-                        Góc quay Camera 3D ({filteredCameras.length})
-                      </h3>
-                      <span className="text-[11px] text-[var(--ui-text-muted)]">
-                        Dùng cho cam=&lt;góc_máy&gt; trong dòng thoại
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                      {filteredCameras.map((cam) => (
-                        <button
-                          key={cam.id}
-                          type="button"
-                          onClick={() => appendToScript(cam.insertSnippet)}
-                          className="text-left bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-2)] border border-[var(--ui-border)] hover:border-[var(--ui-border-strong)] rounded-md px-3 py-2 transition-colors group"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-semibold text-[var(--ui-highlight)] truncate">
-                              cam={cam.id}
-                            </span>
-                            <Plus className="w-3 h-3 text-[var(--ui-highlight)] opacity-70 group-hover:opacity-100 shrink-0" />
-                          </div>
-                          <div className="text-[11px] font-medium text-[var(--ui-text)] mt-0.5">
-                            {cam.labelVi}
-                          </div>
-                          <div className="text-[10px] text-[var(--ui-text-muted)] line-clamp-2 mt-0.5">
-                            {cam.descriptionVi}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {/* Section C3: All 82+ Shared 3D Objects */}
-                {(guideFilter === 'all' || guideFilter === 'objects3d') && (
-                  <section className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-semibold text-[var(--ui-highlight)]">
-                        Thư viện Vật thể 3D & Tương tác ({filteredObjects3D.length})
-                      </h3>
-                      <span className="text-[11px] text-[var(--ui-text-muted)]">
-                        Chèn dòng @object vào cảnh (tự render 3D + tương tác)
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                      {filteredObjects3D.map((obj) => (
-                        <button
-                          key={obj.id}
-                          type="button"
-                          onClick={() => appendToScript(obj.insertSnippet)}
-                          className="text-left bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-2)] border border-[var(--ui-border)] hover:border-[var(--ui-border-strong)] rounded-md px-3 py-2 transition-colors group"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-semibold text-[var(--ui-highlight)] truncate">
-                              {obj.id}
-                            </span>
-                            <span className="flex items-center gap-1 text-[10px] text-[var(--ui-text-muted)] shrink-0">
-                              {obj.categoryLabel}
-                              <Plus className="w-3 h-3 text-[var(--ui-highlight)] opacity-70 group-hover:opacity-100" />
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-[var(--ui-text-secondary)] truncate mt-0.5">
-                            {obj.name} ·{' '}
-                            <span className="font-mono text-[var(--ui-text-muted)]">
-                              interact={obj.defaultInteract}
-                            </span>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {/* Section D: All 36 Interactive Props */}
-                {(guideFilter === 'all' || guideFilter === 'props') && (
-                  <section className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-semibold text-[var(--ui-highlight)]">
-                        Đạo cụ & Nội thất tương tác ({filteredProps.length})
-                      </h3>
-                      <span className="text-[11px] text-[var(--ui-text-muted)]">
-                        Dùng cho visual= và act=pick_up/drink/read/hold
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                      {filteredProps.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => appendToScript(p.insertSnippet)}
-                          className="text-left bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-2)] border border-[var(--ui-border)] hover:border-[var(--ui-border-strong)] rounded-md px-3 py-2 transition-colors group"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-mono text-xs font-semibold text-[var(--ui-highlight)] truncate">
-                              {p.id}
-                            </span>
-                            <span className="flex items-center gap-1 text-[10px] text-[var(--ui-text-muted)] shrink-0">
-                              {p.themeLabel}
-                              <Plus className="w-3 h-3 text-[var(--ui-highlight)] opacity-70 group-hover:opacity-100" />
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-[var(--ui-text-secondary)] truncate mt-0.5">
-                            {p.labelVi} ·{' '}
-                            <span className="font-mono text-[var(--ui-text-muted)]">
-                              {p.verbs.join(', ')}
-                            </span>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {/* Section E: 13 Interaction Verbs */}
-                {(guideFilter === 'all' || guideFilter === 'verbs') && (
-                  <section className="space-y-2">
-                    <h3 className="text-xs font-semibold text-[var(--ui-highlight)]">
-                      13 Động từ tương tác cảnh IK ({filteredVerbs.length})
-                    </h3>
-                    <div className="space-y-1.5">
-                      {filteredVerbs.map((v) => (
-                        <button
-                          key={v.verb}
-                          type="button"
-                          onClick={() =>
-                            appendToScript(
-                              `{#L099 mood=neutral speaker=host_meocam visual=tea_cup action=hold act=${v.syntax}} Thực hiện hành động ${v.verb}.`
-                            )
-                          }
-                          className="w-full text-left bg-[var(--ui-surface)] hover:bg-[var(--ui-surface-2)] border border-[var(--ui-border)] hover:border-[var(--ui-border-strong)] rounded-md px-3 py-2 flex items-center justify-between gap-3 transition-colors"
-                        >
-                          <div className="min-w-0">
-                            <span className="font-mono text-xs font-semibold text-[var(--ui-highlight)]">
-                              {v.syntax}
-                            </span>
-                            <span className="text-[var(--ui-text-muted)]"> · </span>
-                            <span className="text-xs text-[var(--ui-text-secondary)]">
-                              {v.descriptionVi}
-                            </span>
-                          </div>
-                          <Plus className="w-3.5 h-3.5 text-[var(--ui-highlight)] shrink-0" />
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {/* Section F: FX2D & SFX */}
-                {(guideFilter === 'all' || guideFilter === 'fx_sfx') && (
-                  <section className="space-y-3">
-                    <h3 className="text-xs font-semibold text-[var(--ui-highlight)]">
-                      Hiệu ứng 2D (fx=) & Âm thanh (sfx=)
-                    </h3>
-                    <div className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-lg p-3.5 space-y-3 text-xs">
-                      <div>
-                        <div className="text-[11px] font-medium text-[var(--ui-text-secondary)] mb-1.5">
-                          fx= ({agentGuide.fxTypes.length} hiệu ứng biểu cảm)
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {agentGuide.fxTypes.map((fx) => (
-                            <button
-                              key={fx.id}
-                              type="button"
-                              title={fx.labelVi}
-                              onClick={() =>
-                                appendToScript(
-                                  `{#L099 mood=witty speaker=host_meocam visual=host action=talk fx=${fx.id}} Minh họa hiệu ứng ${fx.labelVi}.`
-                                )
-                              }
-                              className="px-2 py-1 rounded bg-[var(--ui-surface-2)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border)] font-mono text-[11px] text-[var(--ui-text)] transition-colors"
+                          return (
+                            <div
+                              key={char.id}
+                              className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-lg p-4 space-y-3"
                             >
-                              {fx.id}
-                            </button>
+                              {/* Character Identity Row */}
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="text-sm font-semibold text-[var(--ui-text)]">
+                                      {char.displayName}
+                                    </span>
+                                    <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-[var(--ui-surface-2)] border border-[var(--ui-border)] text-[var(--ui-text-secondary)]">
+                                      {char.id}
+                                    </span>
+                                    <span className="text-[11px] font-medium px-1.5 py-0.5 rounded bg-[var(--ui-surface-2)] text-[var(--ui-text-secondary)]">
+                                      {char.gender === 'female' ? 'Nữ' : 'Nam'}
+                                    </span>
+                                    <span className="text-[11px] font-medium tabular-nums text-[var(--ui-highlight)]">
+                                      {char.lineCount} câu thoại
+                                    </span>
+                                  </div>
+                                  <p className="text-xs text-[var(--ui-text-muted)] truncate">
+                                    {char.summary}
+                                  </p>
+                                </div>
+
+                                {/* Optional 3D Character Swapper */}
+                                <div className="flex items-center gap-1.5 shrink-0">
+                                  <span className="text-[11px] text-[var(--ui-text-muted)]">
+                                    Nhân vật 3D:
+                                  </span>
+                                  <select
+                                    value={char.id}
+                                    disabled={isRenderingVideo}
+                                    onChange={(e) => onSwapScriptCharacter(char.id, e.target.value)}
+                                    title="Đổi nhân vật 3D trong kịch bản"
+                                    className="max-w-[180px] bg-[var(--ui-surface-2)] border border-[var(--ui-border)] rounded px-2 py-1 text-[11px] text-[var(--ui-text)] focus:outline-none focus:border-[var(--ui-accent)]"
+                                  >
+                                    {!char.isKnownPreset && (
+                                      <option value={char.id}>{char.id} (hiện tại)</option>
+                                    )}
+                                    {agentGuide.characters.map((opt) => (
+                                      <option key={opt.id} value={opt.id}>
+                                        {opt.name} ({opt.id})
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+
+                              {/* Sample Dialogue Line */}
+                              {char.firstLineText && (
+                                <div className="text-xs text-[var(--ui-text-secondary)] bg-[var(--ui-code-bg)] border border-[var(--ui-border)] rounded px-3 py-2 line-clamp-2 italic">
+                                  &ldquo;{char.firstLineText}&rdquo;
+                                </div>
+                              )}
+
+                              {/* Voice Selector + Preview Row */}
+                              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+                                <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--ui-text-secondary)] shrink-0">
+                                  <Mic className="w-3.5 h-3.5 text-[var(--ui-highlight)]" />
+                                  <span>Giọng nói:</span>
+                                </div>
+
+                                <select
+                                  value={assignedVoiceId}
+                                  disabled={isRenderingVideo || voices.length === 0}
+                                  onChange={(e) => onChangeSpeakerVoice(char.id, e.target.value)}
+                                  className="flex-1 min-w-[210px] bg-[var(--ui-surface-2)] border border-[var(--ui-border)] rounded-md px-2.5 py-1.5 text-xs font-medium text-[var(--ui-text)] focus:outline-none focus:border-[var(--ui-accent)]"
+                                >
+                                  {voices.length === 0 ? (
+                                    <option value={assignedVoiceId}>{assignedVoiceId}</option>
+                                  ) : (
+                                    voices.map((v) => (
+                                      <option key={v.id} value={v.id}>
+                                        {isStarredVoice(v) ? '★ ' : ''}
+                                        {v.name} (
+                                        {v.gender === 'female'
+                                          ? 'Nữ'
+                                          : v.gender === 'male'
+                                            ? 'Nam'
+                                            : 'Tùy'}{' '}
+                                        · {v.region})
+                                      </option>
+                                    ))
+                                  )}
+                                </select>
+
+                                <button
+                                  type="button"
+                                  disabled={isPreviewLoading || voices.length === 0}
+                                  onClick={() => void handlePreviewVoice(char)}
+                                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                                    isPlayingThis
+                                      ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)] border-transparent'
+                                      : 'bg-[var(--ui-surface-2)] hover:bg-[var(--ui-surface-hover)] text-[var(--ui-text)] border-[var(--ui-border)]'
+                                  } disabled:opacity-45`}
+                                >
+                                  {isPreviewLoading ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : isPlayingThis ? (
+                                    <Square className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Volume2 className="w-3.5 h-3.5" />
+                                  )}
+                                  {isPreviewLoading
+                                    ? 'Đang tạo...'
+                                    : isPlayingThis
+                                      ? 'Dừng'
+                                      : 'Nghe thử'}
+                                </button>
+
+                                <span
+                                  className={`text-[10px] font-medium px-2 py-0.5 rounded border whitespace-nowrap shrink-0 ${
+                                    isManual
+                                      ? 'text-[var(--ui-highlight)] bg-[var(--ui-highlight-bg)] border-[var(--ui-highlight-border)]'
+                                      : 'text-[var(--ui-text-muted)] bg-[var(--ui-surface-2)] border-[var(--ui-border)]'
+                                  }`}
+                                >
+                                  {isManual ? 'Đã chọn tay' : 'Gán tự động'}
+                                </span>
+                              </div>
+
+                              {selectedVoiceObj?.description && (
+                                <div className="text-[11px] text-[var(--ui-text-muted)]">
+                                  {selectedVoiceObj.description}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </section>
+                    )}
+
+                    {/* Silent / Supporting Characters Section */}
+                    {silentCharacters.length > 0 && (
+                      <section className="space-y-2 pt-2 border-t border-[var(--ui-border)]">
+                        <h3 className="text-xs font-semibold text-[var(--ui-text-secondary)]">
+                          Nhân vật phụ xuất hiện trong cảnh ({silentCharacters.length})
+                        </h3>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {silentCharacters.map((char) => (
+                            <div
+                              key={char.id}
+                              className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-lg px-3.5 py-2.5 flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-xs font-semibold text-[var(--ui-text)] truncate">
+                                    {char.displayName}
+                                  </span>
+                                  <span className="font-mono text-[10px] text-[var(--ui-text-muted)] truncate">
+                                    {char.id}
+                                  </span>
+                                </div>
+                                <div className="text-[11px] text-[var(--ui-text-muted)] mt-0.5">
+                                  {char.appearsAsPartner ? 'Bạn diễn (partner)' : 'Quần chúng (extras)'}{' '}
+                                  · Không có lời thoại
+                                </div>
+                              </div>
+                              <select
+                                value={char.id}
+                                disabled={isRenderingVideo}
+                                onChange={(e) => onSwapScriptCharacter(char.id, e.target.value)}
+                                title="Đổi nhân vật 3D trong kịch bản"
+                                className="max-w-[140px] bg-[var(--ui-surface-2)] border border-[var(--ui-border)] rounded px-2 py-1 text-[11px] text-[var(--ui-text)] focus:outline-none focus:border-[var(--ui-accent)] shrink-0"
+                              >
+                                {!char.isKnownPreset && (
+                                  <option value={char.id}>{char.id}</option>
+                                )}
+                                {agentGuide.characters.map((opt) => (
+                                  <option key={opt.id} value={opt.id}>
+                                    {opt.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
                           ))}
                         </div>
-                      </div>
-                      <div className="border-t border-[var(--ui-border)] pt-3">
-                        <div className="text-[11px] font-medium text-[var(--ui-text-secondary)] mb-1.5">
-                          sfx= ({agentGuide.sfxIds.length} hiệu ứng âm thanh)
-                        </div>
-                        <div className="flex flex-wrap gap-1.5">
-                          {agentGuide.sfxIds.map((sfx) => (
-                            <button
-                              key={sfx.id}
-                              type="button"
-                              onClick={() =>
-                                appendToScript(
-                                  `{#L099 mood=dramatic speaker=host_meocam visual=host action=talk sfx=${sfx.id}} Âm thanh ${sfx.id} vang lên.`
-                                )
-                              }
-                              className="px-2 py-1 rounded bg-[var(--ui-surface-2)] hover:bg-[var(--ui-surface-hover)] border border-[var(--ui-border)] font-mono text-[11px] text-[var(--ui-highlight)] transition-colors"
-                            >
-                              {sfx.id}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                  </section>
+                      </section>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -879,7 +889,7 @@ export function ScriptPlannerDrawer({
                     <p className="text-xs text-[var(--ui-text-muted)] mt-0.5 tabular-nums">
                       Kết xuất toàn bộ {selectedVideoPlan.shots.length} shot ·{' '}
                       {selectedVideoPlan.total_sec.toFixed(1)}s · {selectedVideoPlan.total_frames}{' '}
-                      khung hình kèm tương tác nhân vật & phụ đề tiếng Việt
+                      khung hình kèm tương tác nhân vật &amp; phụ đề tiếng Việt
                     </p>
                   </div>
                   <button
@@ -948,6 +958,36 @@ export function ScriptPlannerDrawer({
                     </select>
                   </label>
                 </div>
+
+                {/* Cast Voices Quick Summary */}
+                {speakingCharacters.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--ui-border)] bg-[var(--ui-surface-2)] px-3.5 py-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+                      <span className="font-medium text-[var(--ui-text-secondary)] flex items-center gap-1 shrink-0">
+                        <Mic className="w-3.5 h-3.5 text-[var(--ui-highlight)]" />
+                        Giọng nhân vật:
+                      </span>
+                      {speakingCharacters.map((c) => {
+                        const vId = speakerVoices[c.id] || defaultVoice;
+                        const vName = voiceById.get(vId)?.name ?? vId;
+                        return (
+                          <span key={c.id} className="text-[var(--ui-text)]">
+                            <span className="font-medium">{c.displayName}</span>
+                            <span className="text-[var(--ui-text-muted)]"> → </span>
+                            <span className="text-[var(--ui-highlight)] font-medium">{vName}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setRightTab('characters')}
+                      className="text-[11px] font-semibold text-[var(--ui-highlight)] hover:underline whitespace-nowrap shrink-0"
+                    >
+                      Đổi giọng →
+                    </button>
+                  </div>
+                )}
 
                 <div className="pt-1 border-t border-[var(--ui-border)]">
                   <CaptionStylePicker
@@ -1071,7 +1111,8 @@ export function ScriptPlannerDrawer({
                     Chưa có video được kết xuất cho kịch bản này
                   </p>
                   <p className="text-xs text-[var(--ui-text-muted)] max-w-md mx-auto leading-relaxed">
-                    Gán kịch bản từ Agent vào khung bên trái, kiểm tra đạt 0 lỗi rồi nhấn{' '}
+                    Gán kịch bản từ Agent vào khung bên trái, kiểm tra nhân vật &amp; giọng nói rồi
+                    nhấn{' '}
                     <span className="text-[var(--ui-accent)] font-semibold">
                       Bắt đầu Sinh Video 3D
                     </span>{' '}
