@@ -162,6 +162,12 @@ export const StageMarkSpecSchema = z.object({
   pos: z.tuple([z.number(), z.number()]), // [x, z] in meters
   yaw: z.number(), // degrees, 0 = +Z
   radiusClear: z.number().min(SCENE_TOKENS.dressing.stageMarkClearRadiusM),
+  /** Optional vertical floor/platform elevation in meters (default 0) */
+  posY: z.number().optional(),
+  /** Optional world-space top surface height of the seat in meters (for seat-bound marks) */
+  seatHeightM: z.number().positive().optional(),
+  /** Optional prop ID in spec.props that this seat mark is bound to */
+  seatPropId: z.string().min(1).optional(),
 });
 export type StageMarkSpec = z.infer<typeof StageMarkSpecSchema>;
 

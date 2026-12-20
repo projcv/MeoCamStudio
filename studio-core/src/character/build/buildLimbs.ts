@@ -6,6 +6,7 @@
 
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { sampleBodyProfileRadius } from '../registry/bodyTypes';
 import type { ResolvedCharacterSpec } from '../resolve/resolveSpec';
 import { createCharacterToonMat } from './toonHelpers';
 
@@ -255,13 +256,13 @@ export function buildLimbs(resolved: ResolvedCharacterSpec): BuiltLimbs {
   legsGroup.name = 'legs_group';
 
   const { torsoH, legLen, armLen, soleHeight, limbScale } = resolved.derived;
-  const { hipSpacing, shoulderT } = resolved.body.params;
+  const { hipSpacing, shoulderT, profile } = resolved.body.params;
   const shoulderYLocal = torsoH * shoulderT;
-  // Tuck shoulder pivot slightly into torso outer edge so arm + shoulder cap bridge organically
-  const shoulderX = Math.max(0.22, Math.abs(resolved.anchors.body.shoulderR[0]) - 0.025);
-
   const armR = 0.036 * limbScale;
   const legR = 0.040 * limbScale;
+  // Dynamically compute torso radius at shoulder height so upper arm root ALWAYS embeds inside torso edge
+  const torsoRAtShoulder = sampleBodyProfileRadius(profile, shoulderT) * 0.94;
+  const shoulderX = Math.max(0.18, torsoRAtShoulder - armR * 0.25);
   const lowerStyle = resolved.outfit.params.lower;
   const sleeveStyle = resolved.outfit.params.sleeves;
   const fw = resolved.footwear.params;
@@ -284,10 +285,13 @@ export function buildLimbs(resolved: ResolvedCharacterSpec): BuiltLimbs {
     pivot.position.set(side * shoulderX, shoulderYLocal, 0);
 
     // Relaxed natural anatomical curve split cleanly at elbow midpoint (t = 0.5)
+    // Add slight outward clearance on plump/broad torsos so forearms never clip belly
+    const midTorsoR = sampleBodyProfileRadius(profile, 0.45) * 0.94;
+    const bellyClearance = Math.max(0, midTorsoR - torsoRAtShoulder);
     const curve = new THREE.QuadraticBezierCurve3(
       new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(side * 0.095, -armLen * 0.46, 0.025),
-      new THREE.Vector3(side * 0.115, -armLen, 0.055)
+      new THREE.Vector3(side * (0.12 + bellyClearance * 0.85), -armLen * 0.46, 0.025),
+      new THREE.Vector3(side * (0.145 + bellyClearance * 0.95), -armLen, 0.055)
     );
     const elbowPt = curve.getPoint(0.5);
     const endPt = curve.getPoint(1.0);
@@ -311,9 +315,12 @@ export function buildLimbs(resolved: ResolvedCharacterSpec): BuiltLimbs {
     if (!isFullSleeve) {
       // Short sleeves cover the upper arm down to t=0.44 — only emit upperMesh when sleeveless!
       if (sleeveStyle === 'none') {
+        const bareCapGeo = new THREE.SphereGeometry(armR * 1.48, 12, 8);
+        bareCapGeo.scale(1.12, 1.0, 0.98);
+        bareCapGeo.translate(-side * 0.018, 0.008, 0);
         const upperParts: THREE.BufferGeometry[] = [
           new THREE.TubeGeometry(upperCurve, 7, armR, 10, false),
-          new THREE.SphereGeometry(armR * 1.15, 10, 8),
+          bareCapGeo,
         ];
         const upperMesh = new THREE.Mesh(mergeParts(upperParts), skinMat);
         upperMesh.name = side < 0 ? 'arm_upper_L' : 'arm_upper_R';
@@ -351,9 +358,9 @@ export function buildLimbs(resolved: ResolvedCharacterSpec): BuiltLimbs {
             ? armR * 1.92
             : armR * 1.78;
 
-      const capGeo = new THREE.SphereGeometry(sleeveRad * 1.12, 12, 8);
-      capGeo.scale(1.05, 1.0, 0.96);
-      capGeo.translate(-side * 0.015, 0.01, 0);
+      const capGeo = new THREE.SphereGeometry(sleeveRad * 1.2, 12, 8);
+      capGeo.scale(1.12, 1.02, 0.98);
+      capGeo.translate(-side * 0.024, 0.012, 0);
 
       if (sleeveStyle === 'short') {
         const pMid = curve.getPoint(0.22);

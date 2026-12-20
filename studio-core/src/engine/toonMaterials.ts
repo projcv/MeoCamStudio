@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { TOKENS, type BodyVariant, type QualityTier } from '../tokens/tokens';
-import { seededRandom } from './random';
+import { OUTFITS_REGISTRY, type OutfitPatternStyle } from '../character/registry/outfits';
+import type { OutfitId } from '../character/spec/CharacterSpec';
+import { getCachedOutfitTextureV2 } from '../character/build/textures';
 
 let sharedToonGradientMap: THREE.DataTexture | null = null;
 let sharedBlobShadowTexture: THREE.Texture | null = null;
@@ -185,122 +187,72 @@ export function createBlobShadowMesh(radius: number = TOKENS.ground.blobShadowRa
 }
 
 /**
- * Procedural 512x512 CanvasTexture for character outfits, cached by characterId+outfit+variant.
- * Satisfies Section 3.3 performance budget: created ONCE per outfit key.
+ * Procedural 512x512 CanvasTexture (or headless DataTexture) for character outfits,
+ * unified with OUTFITS_REGISTRY + getCachedOutfitTextureV2 so modern/occupational
+ * outfits NEVER fall back to ancient brown/red stripes.
  */
 export function getCachedOutfitTexture(
   characterId: string,
   outfitId: string,
-  variant: BodyVariant
+  variant: BodyVariant,
+  palette?: { main: string; secondary: string; accent: string }
 ): THREE.Texture {
-  const cacheKey = `${characterId}:${outfitId}:${variant}`;
+  const palKey = palette ? `${palette.main}:${palette.secondary}:${palette.accent}` : 'default';
+  const cacheKey = `${characterId}:${outfitId}:${variant}:${palKey}`;
   const existing = outfitTextureCache.get(cacheKey);
   if (existing) {
     return existing;
   }
 
-  if (typeof document === 'undefined') {
-    const data = new Uint8Array([92, 74, 58, 255]);
-    const tex = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
-    tex.needsUpdate = true;
-    outfitTextureCache.set(cacheKey, tex);
-    return tex;
-  }
+  const legacyPatternMap: Record<string, OutfitPatternStyle> = {
+    jacket_stripes: 'host_stripes',
+    ao_dai_scholar: 'scholar_ink',
+    tunic_merchant: 'brocade_diamond',
+    vest_village: 'plain_buttons',
+    ao_ba_ba: 'plain_buttons',
+  };
 
-  const size = TOKENS.toon.outfitTextureSize;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
+  const regOutfit = OUTFITS_REGISTRY.has(outfitId)
+    ? OUTFITS_REGISTRY.getOrThrow(outfitId)
+    : undefined;
+  const pattern: OutfitPatternStyle =
+    regOutfit?.params.pattern ??
+    legacyPatternMap[outfitId] ??
+    (outfitId === 'host_meocam' ? 'host_stripes' : 'plain_buttons');
 
-  if (ctx) {
-    const rand = seededRandom(cacheKey);
+  let main = palette?.main ?? TOKENS.colors.hostTunic;
+  let secondary = palette?.secondary ?? '#1e293b';
+  let accent = palette?.accent ?? TOKENS.colors.hostScarf;
 
-    // Base fabric palette per character/variant
-    let baseColor: string = TOKENS.colors.hostTunic;
-    let trimColor: string = TOKENS.colors.hostTrim;
-    let accentColor: string = TOKENS.colors.hostScarf;
-
-    if (variant === 'elder') {
-      baseColor = '#5b4636';
-      trimColor = '#c5a67c';
-      accentColor = '#3f2f24';
+  if (!palette) {
+    if (outfitId === 'host_meocam' || outfitId === 'jacket_stripes' || outfitId === 'vest_scarf_host') {
+      main = '#2b3342';
+      secondary = '#1e293b';
+      accent = TOKENS.colors.hostScarf;
+    } else if (variant === 'elder') {
+      main = '#5b4636';
+      secondary = '#3f2f24';
+      accent = '#c5a67c';
     } else if (variant === 'belly_chief') {
-      baseColor = '#6b2737';
-      trimColor = '#e2b857';
-      accentColor = '#2c181d';
+      main = '#6b2737';
+      secondary = '#2c181d';
+      accent = '#e2b857';
     } else if (variant === 'woman_tuthan') {
-      baseColor = '#6f422b';
-      trimColor = '#d49a5a';
-      accentColor = '#a33b2e';
-    } else if (outfitId === 'host_meocam') {
-      baseColor = '#2b3342';
-      trimColor = TOKENS.colors.hostTrim;
-      accentColor = TOKENS.colors.hostScarf;
-    }
-
-    ctx.fillStyle = baseColor;
-    ctx.fillRect(0, 0, size, size);
-
-    // Subtle woven textile grain (deterministic)
-    ctx.strokeStyle = 'rgba(255,255,255,0.045)';
-    ctx.lineWidth = 2;
-    for (let y = 0; y < size; y += 16) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(size, y);
-      ctx.stroke();
-    }
-    for (let x = 0; x < size; x += 24) {
-      ctx.strokeStyle = rand() > 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.03)';
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, size);
-      ctx.stroke();
-    }
-
-    // Collar & waist sash / belt band
-    ctx.fillStyle = accentColor;
-    ctx.fillRect(0, size * 0.56, size, size * 0.11);
-    ctx.fillStyle = trimColor;
-    ctx.fillRect(0, size * 0.55, size, 6);
-    ctx.fillRect(0, size * 0.67, size, 6);
-
-    // Front lapel seam & buttons
-    ctx.strokeStyle = TOKENS.colors.outline;
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(size * 0.5, 0);
-    ctx.lineTo(size * 0.5, size);
-    ctx.stroke();
-
-    ctx.fillStyle = trimColor;
-    for (let i = 0; i < 4; i++) {
-      ctx.beginPath();
-      ctx.arc(size * 0.54, size * (0.2 + i * 0.1), 8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = TOKENS.colors.outline;
-      ctx.lineWidth = 2;
-      ctx.stroke();
-    }
-
-    // Subtle pocket emblem for Host Méo Cam
-    if (outfitId === 'host_meocam') {
-      ctx.fillStyle = TOKENS.colors.hostScarf;
-      ctx.beginPath();
-      ctx.arc(size * 0.36, size * 0.34, 24, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = TOKENS.colors.outline;
-      ctx.lineWidth = 4;
-      ctx.stroke();
+      main = '#6f422b';
+      secondary = '#3b2419';
+      accent = '#d49a5a';
     }
   }
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.ClampToEdgeWrapping;
-  texture.needsUpdate = true;
+  const seedNum = Math.abs(
+    Array.from(cacheKey).reduce((acc, ch) => ((acc * 31 + ch.charCodeAt(0)) | 0), 7)
+  );
+  const texture = getCachedOutfitTextureV2(
+    `stage_${cacheKey}`,
+    pattern,
+    { main, secondary, accent },
+    seedNum
+  );
   outfitTextureCache.set(cacheKey, texture);
   return texture;
 }

@@ -103,7 +103,7 @@ export const TRAIN_STATION_SPEC: SceneSpecV3 = {
     { id: 'partner', label: 'Hành khách chờ tàu', pos: [-1.55, -1.2], yaw: -145, radiusClear: 0.6 },
     { id: 'chair_spot', label: 'Ghế chờ sân ga', pos: [-3.55, 1.45], yaw: 90, radiusClear: 0.6 },
     { id: 'ticket_front', label: 'Trước quầy bán vé', pos: [-3.15, -2.1], yaw: -90, radiusClear: 0.6 },
-    { id: 'platform_south', label: 'Cuối sân ga phía nam', pos: [-2.25, 5.2], yaw: 180, radiusClear: 0.6 },
+    { id: 'platform_south', label: 'Cuối sân ga phía nam', pos: [-2.75, 5.55], yaw: 180, radiusClear: 0.6 },
   ],
   camVolume: [
     { id: 'station_main_vol', min: [-5.2, 0.75, -9.2], max: [4.2, 4.4, 9.2] },

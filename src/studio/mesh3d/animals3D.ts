@@ -150,6 +150,15 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     });
     const tabbyMat = ctx.makeMat('#ffffff', { map: tabbyTex, roughness: 0.62 });
     const greenEyeMat = ctx.makeMat('#22c55e', { roughness: 0.2 });
+    // Dedicated polygon-offset overlay materials to guarantee ZERO Z-fighting on stripes, cheeks & inner ears
+    const stripeAccentMat = mats.secondary.clone();
+    stripeAccentMat.polygonOffset = true;
+    stripeAccentMat.polygonOffsetFactor = -1;
+    stripeAccentMat.polygonOffsetUnits = -1;
+    const earInnerPinkMat = mats.pink.clone();
+    earInnerPinkMat.polygonOffset = true;
+    earInnerPinkMat.polygonOffsetFactor = -1;
+    earInnerPinkMat.polygonOffsetUnits = -1;
 
     // 4 slender feline legs with white mittens
     for (const [lx, lz] of [[-0.1, 0.19], [0.1, 0.19], [-0.1, -0.19], [0.1, -0.19]] as const) {
@@ -161,40 +170,47 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
       parts.legs.push(leg);
     }
 
-    // Lithe striped feline torso + white chest tuft
+    // Lithe striped feline torso + white chest tuft (cleanly clear of torso front capsule)
     addMesh(pivot, new THREE.CapsuleGeometry(0.145, 0.34, 10, 16), tabbyMat, [0, 0.02, 0], [Math.PI / 2, 0, 0], [0.92, 1, 1.04]);
-    addMesh(pivot, new THREE.SphereGeometry(0.12, 10, 8), mats.white, [0, 0.0, 0.21], [0, 0, 0], [0.85, 0.9, 0.72]);
+    addMesh(pivot, new THREE.SphereGeometry(0.112, 10, 8), mats.white, [0, 0.0, 0.225], [0, 0, 0], [0.85, 0.88, 0.68]);
 
     // Teal collar + brass jingle bell
-    addMesh(pivot, new THREE.TorusGeometry(0.115, 0.02, 8, 16), mats.accent, [0, 0.09, 0.2], [1.1, 0, 0]);
-    addMesh(pivot, new THREE.SphereGeometry(0.032, 10, 8), mats.yellow, [0, 0.01, 0.31]);
+    addMesh(pivot, new THREE.TorusGeometry(0.118, 0.02, 8, 16), mats.accent, [0, 0.09, 0.205], [1.1, 0, 0]);
+    addMesh(pivot, new THREE.SphereGeometry(0.032, 10, 8), mats.yellow, [0, 0.01, 0.322]);
 
     // Round feline head with forehead M-stripes, pink triangle nose, whiskers, articulated ears & jaw
     const head = new THREE.Group();
     head.position.set(0, 0.20, 0.28);
     pivot.add(head);
     addMesh(head, new THREE.SphereGeometry(0.16, 16, 14), mats.primary, [0, 0, 0], [0, 0, 0], [1.08, 0.94, 0.96]);
-    // White cheeks
-    addMesh(head, new THREE.SphereGeometry(0.068, 10, 8), mats.white, [-0.052, -0.05, 0.125]);
-    addMesh(head, new THREE.SphereGeometry(0.068, 10, 8), mats.white, [0.052, -0.05, 0.125]);
-    // Forehead tabby stripes
-    for (const sx of [-0.045, 0, 0.045]) {
-      addMesh(head, new THREE.BoxGeometry(0.018, 0.075, 0.025), mats.secondary, [sx, 0.1, 0.125], [-0.45, 0, 0]);
+    // White cheeks cleanly proud of head sphere (zero coplanar overlap)
+    addMesh(head, new THREE.SphereGeometry(0.064, 10, 8), mats.white, [-0.054, -0.05, 0.132]);
+    addMesh(head, new THREE.SphereGeometry(0.064, 10, 8), mats.white, [0.054, -0.05, 0.132]);
+    // Forehead tabby stripes cleanly offset outside head shell + polygonOffset
+    for (const sx of [-0.044, 0, 0.044]) {
+      const isCenter = sx === 0;
+      addMesh(
+        head,
+        new THREE.CapsuleGeometry(0.009, 0.048, 4, 6),
+        stripeAccentMat,
+        [sx, isCenter ? 0.106 : 0.10, isCenter ? 0.118 : 0.112],
+        [-0.62, 0, sx * 1.4]
+      );
     }
     // Cute triangular pink nose
-    addMesh(head, new THREE.ConeGeometry(0.026, 0.028, 3), mats.pink, [0, -0.025, 0.168], [Math.PI, 0, 0]);
+    addMesh(head, new THREE.ConeGeometry(0.026, 0.028, 3), mats.pink, [0, -0.025, 0.172], [Math.PI, 0, 0]);
 
     // Articulated feline jaw + tiny pink tongue + meow rings
     const jaw = new THREE.Group();
-    jaw.position.set(0, -0.072, 0.10);
+    jaw.position.set(0, -0.072, 0.105);
     head.add(jaw);
-    addMesh(jaw, new THREE.SphereGeometry(0.048, 8, 6), mats.white, [0, -0.01, 0.03], [0, 0, 0], [1.0, 0.45, 0.9]);
+    addMesh(jaw, new THREE.SphereGeometry(0.048, 8, 6), mats.white, [0, -0.01, 0.032], [0, 0, 0], [1.0, 0.45, 0.9]);
     parts.jaw = jaw;
 
     const tongue = new THREE.Group();
     tongue.position.set(0, 0.0, 0.055);
     jaw.add(tongue);
-    addMesh(tongue, new THREE.SphereGeometry(0.022, 8, 6), mats.pink, [0, -0.014, 0.015], [0.4, 0, 0], [0.9, 1.2, 0.4]);
+    addMesh(tongue, new THREE.SphereGeometry(0.022, 8, 6), mats.pink, [0, -0.014, 0.018], [0.4, 0, 0], [0.9, 1.2, 0.4]);
     parts.tongue = tongue;
 
     const barkWave = new THREE.Group();
@@ -205,7 +221,7 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     addMesh(barkWave, new THREE.TorusGeometry(0.11, 0.008, 8, 18), mats.emissiveWarm, [0, 0, 0.06]);
     parts.barkWave = barkWave;
 
-    // Articulated sharp triangular cat ears with pink interior
+    // Articulated sharp triangular cat ears with cleanly separated pink interior (zero Z-fighting)
     parts.ears = parts.ears ?? [];
     for (const side of [-1, 1]) {
       const ear = new THREE.Group();
@@ -214,11 +230,11 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
       ear.userData = { side, baseRotX: 0, baseRotZ: -side * 0.22 };
       head.add(ear);
       addMesh(ear, new THREE.ConeGeometry(0.068, 0.15, 6), mats.primary, [0, 0.055, 0], [0, 0, 0], [0.9, 1, 0.65]);
-      addMesh(ear, new THREE.ConeGeometry(0.042, 0.1, 6), mats.pink, [0, 0.045, 0.024], [0, 0, 0], [0.85, 1, 0.4]);
+      addMesh(ear, new THREE.ConeGeometry(0.038, 0.092, 6), earInnerPinkMat, [0, 0.044, 0.032], [0, 0, 0], [0.82, 1, 0.36]);
       parts.ears.push(ear);
     }
-    addExpressiveEyes(head, mats, { x: 0.07, y: 0.022, z: 0.132, radius: 0.036, irisMat: greenEyeMat });
-    addWhiskers(head, mats, { x: 0.08, y: -0.045, z: 0.13, length: 0.15, colorMat: mats.white });
+    addExpressiveEyes(head, mats, { x: 0.07, y: 0.022, z: 0.136, radius: 0.036, irisMat: greenEyeMat });
+    addWhiskers(head, mats, { x: 0.08, y: -0.045, z: 0.134, length: 0.15, colorMat: mats.white });
     parts.head = head;
 
     // Graceful S-curved tall cat tail with white tip

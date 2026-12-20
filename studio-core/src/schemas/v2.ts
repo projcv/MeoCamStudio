@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ACT_VERBS, FX_IDS } from '../registry/enums';
 
 export const Vec3TupleSchema = z.tuple([z.number(), z.number(), z.number()]);
 
@@ -33,6 +34,7 @@ export const CharacterSpecSchema = z.object({
   }),
   hair_or_hat: z.object({
     id: z.enum([
+      // Legacy 10 IDs (preserved verbatim)
       'beanie_orange',
       'khan_dong',
       'conical_hat',
@@ -43,20 +45,113 @@ export const CharacterSpecSchema = z.object({
       'side_part',
       'braids',
       'none',
+      // Canonical 24+ Workshop Headwear & Hair IDs + explicit bald
+      'wool_cap_cat',
+      'beanie',
+      'non_la',
+      'non_cut',
+      'khan_mo_qua',
+      'khan_van',
+      'mu_canh_chuon',
+      'mu_coi',
+      'mu_phot',
+      'mu_noi',
+      'mu_bao_hiem',
+      'prehistoric_bone_hair',
+      'steel_helmet_war',
+      'diving_goggles',
+      'pirate_tricorn',
+      'straw_sunhat',
+      'hair_short',
+      'hair_bun',
+      'hair_ponytail',
+      'hair_tradao',
+      'hair_slick',
+      'hair_bald_wisps',
+      'hair_curly',
+      'bald',
     ]),
     color: z.enum(['primary', 'secondary', 'accent']),
+    fixedColor: z.string().optional(),
+    secondaryColor: z.string().optional(),
   }),
   body: z.object({
-    type: z.enum(['standard', 'belly_chief', 'elder', 'woman_tuthan']),
+    type: z.enum([
+      'standard',
+      'belly_chief',
+      'elder',
+      'woman_tuthan',
+      'child',
+      'slim_tall',
+      'stocky_worker',
+      'soldier_broad',
+      'round_plump',
+      'hunched_porter',
+    ]),
     scale: Vec3TupleSchema.default([1, 1, 1]),
   }),
   outfit: z.object({
-    top: z.enum(['jacket_stripes', 'ao_ba_ba', 'ao_dai_scholar', 'tunic_merchant', 'vest_village']),
+    top: z.enum([
+      // Legacy 5 IDs (preserved verbatim)
+      'jacket_stripes',
+      'ao_ba_ba',
+      'ao_dai_scholar',
+      'tunic_merchant',
+      'vest_village',
+      // Canonical 28 Workshop Outfit IDs
+      'vest_scarf_host',
+      'ao_nau_song',
+      'ao_tu_than',
+      'ao_dai_nu',
+      'ao_the_khan',
+      'ao_gam_thuong_nhan',
+      'ao_bao_quan',
+      'giap_linh',
+      'ao_bong_ra_te',
+      'yem_vay_dup',
+      'so_mi_quan_tay',
+      'ao_thun_jeans',
+      'hoodie',
+      'vest_com_le',
+      'blouse_bac_si',
+      'dong_phuc_hoc_sinh',
+      'tap_de_dau_bep',
+      'ao_mua',
+      'ao_khoac_shipper',
+      'ao_cuoc_ngu_dan',
+      'ao_thay_do_dai_den',
+      'prehistoric_fur',
+      'military_uniform',
+      'island_hawaiian',
+      'diver_wetsuit',
+      'pirate_captain',
+      'mechanic_overalls',
+    ]),
     bottom: z.enum(['pants_dark', 'pants_brown', 'skirt_traditional']),
     shoes: z.enum(['boots_dark', 'sandals_wood', 'cloth_shoes']),
     neck: z.enum(['scarf_orange', 'scarf_check', 'collar_gold', 'none']),
   }),
-  accessories: z.array(z.enum(['satchel_back', 'glasses', 'fan_waist', 'scroll_tube', 'none'])).default([]),
+  accessories: z
+    .array(
+      z.enum([
+        'satchel_back',
+        'glasses',
+        'glasses_round',
+        'glasses_square',
+        'fan_waist',
+        'scroll_tube',
+        'backpack',
+        'delivery_box',
+        'beard_long_white',
+        'beard_goat',
+        'mustache',
+        'scarf_wool',
+        'scarf_red',
+        'shoulder_pole_baskets',
+        'none',
+      ])
+    )
+    .default([]),
   palette: z.object({
     skin: z.string(),
     primary: z.string(),
@@ -168,56 +263,7 @@ export const SceneSpecSchema = z.object({
   camera_slots: z.array(SceneCameraSlotSchema).min(3),
 });
 
-export const InteractionVerbSchema = z.enum([
-  // Legacy 13 verbs (preserved verbatim)
-  'walk_to',
-  'look_at',
-  'pick_up',
-  'put_down',
-  'hold',
-  'carry',
-  'open_door',
-  'sit',
-  'stand_up',
-  'point_at',
-  'hand_over',
-  'read',
-  'drink',
-  // Phase 1 Locomotion & Posture verbs
-  'run_to',
-  'turn_to',
-  'kneel',
-  'lie_down',
-  'bow',
-  'stand',
-  'crouch',
-  'jump',
-  // Phase 1 Social & Expressive verbs
-  'wave',
-  'nod',
-  'clap',
-  'hug',
-  'shake_hand',
-  'high_five',
-  // Phase 1 Object, Animal & Vehicle IK verbs
-  'pet',
-  'feed',
-  'ride_on',
-  'drive',
-  'dismount',
-  'push',
-  'pull',
-  'throw',
-  'catch',
-  'receive',
-  'eat',
-  'play',
-  'write',
-  'sweep',
-  'dig',
-  'cut',
-  'photograph',
-]);
+export const InteractionVerbSchema = z.enum(ACT_VERBS);
 
 export const InteractionStepSchema = z.object({
   verb: InteractionVerbSchema,
@@ -226,25 +272,7 @@ export const InteractionStepSchema = z.object({
   end_frame: z.number().int().positive().optional(),
 });
 
-export const Fx2dTypeSchema = z.enum([
-  'dust_puff',
-  'smoke_curl',
-  'impact_star',
-  'speed_lines',
-  'sweat_drop',
-  'anger_vein',
-  'heart',
-  'question',
-  'exclaim',
-  'sparkle',
-  'zzz',
-  'dizzy_stars',
-  'tear_stream',
-  'lightbulb',
-  'music_note',
-  'broken_heart',
-  'gloom_cloud',
-]);
+export const Fx2dTypeSchema = z.enum(FX_IDS);
 
 export type CharacterSpec = z.infer<typeof CharacterSpecSchema>;
 export type AssetSidecar = z.infer<typeof AssetSidecarSchema>;

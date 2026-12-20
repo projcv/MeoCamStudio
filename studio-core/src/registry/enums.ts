@@ -1,0 +1,282 @@
+/**
+ * STUDIO 3D — CORE PURE ENUM REGISTRIES (LEAF SSOT, ZERO IMPORTS)
+ *
+ * Leaf module imported by Zod schemas, design tokens, 3D Engine controllers,
+ * Script Parser/Linter, and Skill Documentation Exporter.
+ * Never add runtime imports to this file to keep the dependency graph acyclic.
+ */
+
+export const CANONICAL_LIGHTING_PRESETS = [
+  'daylight',
+  'sunset',
+  'sunrise',
+  'night',
+  'moonlight',
+  'warm_indoor',
+  'cold_indoor',
+  'dramatic',
+  'cinematic',
+  'stage',
+  'neon',
+  'storm_dark',
+] as const;
+
+export type CanonicalLightingPreset = (typeof CANONICAL_LIGHTING_PRESETS)[number];
+
+/**
+ * Alias map for `@lighting` presets.
+ * `cool_indoor` is supported and mapped canonically to `cold_indoor`.
+ */
+export const LIGHTING_PRESET_ALIASES = {
+  cool_indoor: 'cold_indoor',
+} as const satisfies Record<string, CanonicalLightingPreset>;
+
+export type LightingPresetAlias = keyof typeof LIGHTING_PRESET_ALIASES;
+
+/**
+ * Full accepted `@lighting` preset token list (10 standard + neon + storm_dark + cool_indoor alias).
+ */
+export const LIGHTING_PRESETS = [
+  'daylight',
+  'sunset',
+  'sunrise',
+  'night',
+  'moonlight',
+  'warm_indoor',
+  'cold_indoor',
+  'cool_indoor',
+  'dramatic',
+  'cinematic',
+  'stage',
+  'neon',
+  'storm_dark',
+] as const;
+
+export type LightingPresetId = (typeof LIGHTING_PRESETS)[number];
+
+export function resolveLightingPreset(raw: string): CanonicalLightingPreset | null {
+  const normalized = raw.trim().toLowerCase();
+  const aliased = (LIGHTING_PRESET_ALIASES as Record<string, CanonicalLightingPreset>)[normalized];
+  if (aliased) return aliased;
+  if ((CANONICAL_LIGHTING_PRESETS as readonly string[]).includes(normalized)) {
+    return normalized as CanonicalLightingPreset;
+  }
+  return null;
+}
+
+export const WEATHER_PRESETS = [
+  'clear',
+  'cloudy',
+  'sunny_rays',
+  'drizzle',
+  'rain',
+  'storm',
+  'fog',
+  'snow',
+  'blizzard',
+  'wind',
+  'autumn_leaves',
+  'cherry_blossom',
+  'fireflies',
+  'sandstorm',
+  'ash_embers',
+] as const;
+
+export type WeatherPresetId = (typeof WEATHER_PRESETS)[number];
+
+export const MOOD_IDS = [
+  'dramatic',
+  'intense',
+  'sad',
+  'witty',
+  'neutral',
+  'happy',
+  'scared',
+  'angry',
+  'warm',
+  'mysterious',
+  'surprised',
+] as const;
+
+export const EXPRESSION_IDS = [
+  'neutral',
+  'happy',
+  'laugh',
+  'sad',
+  'crying',
+  'angry',
+  'surprised',
+  'shocked',
+  'scared',
+  'thinking',
+  'smug',
+  'suspicious',
+  'embarrassed',
+  'confused',
+  'suffering',
+  'confident',
+  'proud',
+  'tired',
+  'sleepy',
+  'dizzy',
+  'love',
+] as const;
+
+export const CAMERA_INTENT_IDS = [
+  'establishing_wide',
+  'readable_action',
+  'reaction',
+  'insert',
+  'reveal_pullback',
+  'orbit',
+  'ots',
+  'low_angle',
+  'high_angle',
+] as const;
+
+export const SHOT_FRAMING_IDS = [
+  'extreme_close_up',
+  'close_up',
+  'medium_close_up',
+  'medium_shot',
+  'full_body',
+  'two_shot',
+  'group_shot',
+  'wide_shot',
+] as const;
+
+export const CROWD_ACTION_IDS = [
+  'idle',
+  'walk',
+  'run',
+  'clap',
+  'cheer',
+  'raise_hand',
+  'look_at',
+  'react',
+  'panic',
+  'flee',
+  'gather',
+  'chat',
+  'march',
+  'sit',
+  'wave',
+  'bow',
+  'dance',
+  'celebrate',
+  'clean_up',
+] as const;
+
+export const SCENE_TRANSITION_IDS = ['cut', 'fade', 'wipe'] as const;
+
+export const ACTION_IDS = [
+  'idle',
+  'talk',
+  'walk',
+  'push_cart',
+  'eat',
+  'shock_jump',
+  'wave',
+  'laugh_bounce',
+  'point',
+  'cry',
+  'dizzy',
+  'neutral',
+  'hold',
+  'carry',
+  'run',
+  'jump',
+  'crouch',
+  'crawl',
+  'walk_back',
+  'kneel',
+  'lie_down',
+  'bow',
+  'stand',
+  'sit',
+  'stand_up',
+  'nod',
+  'clap',
+  'hug',
+  'laugh',
+  'dance',
+  'celebrate',
+  'shrug',
+  'push',
+  'pull',
+  'throw',
+  'catch',
+  'sweep',
+  'dig',
+  'cut',
+  'write',
+  'photograph',
+  'play',
+] as const;
+
+export const ACT_VERBS = [
+  'walk_to',
+  'look_at',
+  'pick_up',
+  'put_down',
+  'hold',
+  'carry',
+  'open_door',
+  'sit',
+  'stand_up',
+  'point_at',
+  'hand_over',
+  'read',
+  'drink',
+  'run_to',
+  'turn_to',
+  'kneel',
+  'lie_down',
+  'bow',
+  'stand',
+  'crouch',
+  'jump',
+  'wave',
+  'nod',
+  'clap',
+  'hug',
+  'shake_hand',
+  'high_five',
+  'pet',
+  'feed',
+  'ride_on',
+  'drive',
+  'dismount',
+  'push',
+  'pull',
+  'throw',
+  'catch',
+  'receive',
+  'eat',
+  'play',
+  'write',
+  'sweep',
+  'dig',
+  'cut',
+  'photograph',
+] as const;
+
+export const FX_IDS = [
+  'dust_puff',
+  'smoke_curl',
+  'impact_star',
+  'speed_lines',
+  'sweat_drop',
+  'anger_vein',
+  'heart',
+  'question',
+  'exclaim',
+  'sparkle',
+  'zzz',
+  'dizzy_stars',
+  'tear_stream',
+  'lightbulb',
+  'music_note',
+  'broken_heart',
+  'gloom_cloud',
+] as const;

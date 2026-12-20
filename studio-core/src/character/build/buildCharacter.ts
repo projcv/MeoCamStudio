@@ -852,18 +852,22 @@ function buildHeadwearGroup(
     }
 
     case 'mu_coi': {
-      const { rimPoints } = addContouredCap(0.035, 0.46, 0.16);
+      const { rimPoints } = addContouredCap(0.042, 0.46, 0.14);
       // Curved pith-helmet brim seated strictly at forehead rim (above brows)
-      const brimGeo = new THREE.CylinderGeometry((rx + clr) * 1.18, (rx + clr) * 1.38, 0.052, 22);
+      const brimGeo = new THREE.CylinderGeometry((rx + clr) * 1.18, (rx + clr) * 1.40, 0.056, 22);
       brimGeo.scale(1, 1, (rz / Math.max(0.1, rx)) * 1.12);
       const frontRimY = rimPoints[0]?.y ?? ry * 0.46;
       brimGeo.rotateX(-0.10);
       brimGeo.translate(0, frontRimY - 0.01, -0.01);
       mainParts.push(brimGeo);
 
-      const knob = new THREE.SphereGeometry(0.055, 8, 6);
-      knob.translate(0, crownTop.y + clr + 0.055, 0);
-      secParts.push(knob);
+      const knob = new THREE.SphereGeometry(0.058, 8, 6);
+      knob.translate(0, crownTop.y + clr + 0.06, 0);
+      // Recognizable front military badge emblem on pith helmet front
+      const starBadge = new THREE.CylinderGeometry(0.065, 0.065, 0.022, 5);
+      starBadge.rotateX(Math.PI * 0.5);
+      starBadge.translate(0, frontRimY + 0.11, rz + clr + 0.055);
+      secParts.push(knob, starBadge);
       break;
     }
 
@@ -886,31 +890,40 @@ function buildHeadwearGroup(
     }
 
     case 'mu_noi': {
-      const beretGeo = new THREE.CylinderGeometry((rx + clr) * 1.28, (rx + clr) * 1.02, 0.15, 20);
-      beretGeo.scale(1, 1, rz / Math.max(0.1, rx));
-      beretGeo.translate(0.05, crownTop.y * 0.84, -0.02);
+      // Fitted beret band hugging skull + wide soft tilted puff + top stem (readable front & 3/4)
+      const band = new THREE.TorusGeometry((rx + clr) * 1.06, 0.038, 8, 22);
+      band.rotateX(Math.PI * 0.5);
+      band.scale(1, 1, rz / Math.max(0.1, rx));
+      band.translate(0, crownTop.y * 0.72, -0.01);
+      mainParts.push(band);
+
+      const beretGeo = new THREE.SphereGeometry((rx + clr) * 1.26, 20, 12);
+      beretGeo.scale(1.06, 0.36, (rz / Math.max(0.1, rx)) * 1.04);
+      beretGeo.rotateZ(-0.12);
+      beretGeo.translate(0.06, crownTop.y * 0.88, -0.02);
       mainParts.push(beretGeo);
 
-      const stem = new THREE.CylinderGeometry(0.020, 0.026, 0.08, 6);
-      stem.translate(0.05, crownTop.y * 0.96, -0.02);
+      const stem = new THREE.CylinderGeometry(0.022, 0.028, 0.09, 6);
+      stem.translate(0.08, crownTop.y * 1.04, -0.02);
       innerGroup.add(new THREE.Mesh(stem, darkMat));
       break;
     }
 
     case 'mu_bao_hiem': {
       // Protective 3/4 motorbike helmet wrapping crown, sides & back strictly above forehead
-      addContouredCap(0.075, 0.45, -0.22);
-      // Side visor hinge buttons
+      const { rimPoints } = addContouredCap(0.075, 0.45, -0.22);
+      // Protective rubber brow & perimeter trim + side visor hinge buttons
+      secParts.push(buildRimCuffTube(rimPoints, 0.028));
       for (const side of [-1, 1]) {
-        const bolt = new THREE.CylinderGeometry(0.042, 0.042, 0.028, 10);
+        const bolt = new THREE.CylinderGeometry(0.044, 0.044, 0.032, 10);
         bolt.rotateZ(Math.PI * 0.5);
-        bolt.translate(side * (rx + clr + 0.085), ry * 0.18, 0.02);
+        bolt.translate(side * (rx + clr + 0.088), ry * 0.18, 0.02);
         secParts.push(bolt);
       }
       // Semi-transparent tinted clear visor so character's eyes remain 100% readable!
       const visorGeo = new THREE.CylinderGeometry(
-        rx + clr + 0.095,
-        rx + clr + 0.095,
+        rx + clr + 0.096,
+        rx + clr + 0.096,
         0.22,
         16,
         1,
@@ -1188,6 +1201,12 @@ function buildHeadwearGroup(
       const topPuff = new THREE.SphereGeometry(0.24, 12, 8);
       topPuff.translate(0, crownTop.y + 0.10, -0.02);
       mainParts.push(topPuff);
+      break;
+    }
+
+    default: {
+      // Mandatory short-hair fallback for any unrecognized/new headwear ID (never accidentally bald!)
+      addContouredCap(0.026, 0.46, -0.32);
       break;
     }
   }

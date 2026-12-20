@@ -20,6 +20,7 @@
     "scene:check": "tsx pipeline/cli.ts scene:check",
     "char:check": "tsx pipeline/cli.ts char:check",
     "style:check": "tsx pipeline/cli.ts style:check",
+    "audit:assets": "tsx scripts/auditAssets.ts",
     "char:audit": "tsx scripts/char-audit.ts",
     "char:test": "vitest run studio-core/src/character/tests/option-effect.test.ts",
     "char:silhouette": "tsx scripts/char-cli.ts silhouette",

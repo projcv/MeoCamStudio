@@ -356,7 +356,7 @@ export default function App() {
     });
   }, [activeSlug, activeScript.lines]);
   const lineMetaForTts = useMemo(() => {
-    const meta: Record<string, { speaker?: string; shotBreakBefore?: boolean }> = {};
+    const meta: Record<string, { speaker?: string; shotBreakBefore?: boolean; pauseSec?: number }> = {};
     let prevScene: string | undefined;
     let prevCam: string | undefined;
     for (let i = 0; i < activeScript.lines.length; i++) {
@@ -365,7 +365,7 @@ export default function App() {
         i > 0 &&
         ((Boolean(l.scene) && l.scene !== prevScene) ||
           (Boolean(l.camera_intent) && l.camera_intent !== prevCam));
-      meta[l.id] = { speaker: l.speaker, shotBreakBefore };
+      meta[l.id] = { speaker: l.speaker, shotBreakBefore, pauseSec: l.pause_sec };
       if (l.scene) prevScene = l.scene;
       if (l.camera_intent) prevCam = l.camera_intent;
     }

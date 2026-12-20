@@ -16,6 +16,12 @@ import { updateOutlineUniforms } from './style/outline';
 import { createStyleToonMesh, type StyleToonBundle } from './style/ToonMaterialFactory';
 import { createBlobShadowMesh, getCachedOutfitTexture } from './toonMaterials';
 import { getInteractivePropMeta } from '../packs/storytelling/propCatalog';
+import { OUTFITS_REGISTRY } from '../character/registry/outfits';
+import type { OutfitId } from '../character/spec/CharacterSpec';
+import {
+  computeFaceFillProfile,
+  type FaceFillProfile,
+} from './environment/LightingController3D';
 
 export type HandPoseId = 'open' | 'relaxed' | 'grip_small' | 'grip_handle' | 'point';
 
@@ -53,21 +59,33 @@ export class Actor3DRig {
   public readonly leftKneeGroup = new THREE.Group();
   public readonly rightHipGroup = new THREE.Group();
   public readonly rightKneeGroup = new THREE.Group();
+  public readonly headgearGroup = new THREE.Group();
+  public readonly outfitDetailGroup = new THREE.Group();
 
   public readonly characterId: string;
   public readonly variant: BodyVariant;
   public readonly isHost: boolean;
   public readonly spec: CharacterSpec;
+  public readonly shoulderX: number;
+  public readonly torsoRAtShoulder: number;
+  public readonly outfitTexturePattern: string;
+  public readonly headMaterial: THREE.MeshToonMaterial;
+  public readonly faceFillLight: THREE.PointLight;
 
   private readonly toonBundles: StyleToonBundle[] = [];
   private readonly blobShadow: THREE.Mesh;
   private readonly faceRig: FaceRig3D;
+  private readonly baseSkinColor: THREE.Color;
+  private readonly armBellySpreadRad: number;
   private readonly scarfTailGroup: THREE.Group | null = null;
   private readonly earGroups: THREE.Group[] = [];
   private readonly leftThumbMesh: THREE.Mesh;
   private readonly leftFingersMesh: THREE.Mesh;
   private readonly rightThumbMesh: THREE.Mesh;
   private readonly rightFingersMesh: THREE.Mesh;
+  private faceFillState: FaceFillProfile;
+  private headCrownLocalTopY = 0.56;
+  private headRadiusNative = 0.42;
   private currentHoldingPropId: string | null = null;
   private currentPropObject: THREE.Object3D | null = null;
   private qualityTier: QualityTier;
@@ -79,9 +97,11 @@ export class Actor3DRig {
     this.isHost = config.isHost ?? this.spec.archetype === 'cat_host';
     this.qualityTier = config.qualityTier ?? 'mid';
     this.root.name = `actor_${config.characterId}`;
+    this.headgearGroup.name = 'headgear_group';
+    this.outfitDetailGroup.name = 'outfit_detail_group';
 
     const pal = this.spec.palette;
-    const bodySpec = TOKENS.body[this.variant];
+    const bodySpec = TOKENS.body[this.variant] ?? TOKENS.body.standard;
     const legLen = TOKENS.limb.legLength * this.spec.body.scale[1];
     const armLen = TOKENS.limb.armLength * this.spec.body.scale[1];
 
@@ -98,58 +118,107 @@ export class Actor3DRig {
     this.squashRoot.add(this.pelvisGroup);
     this.pelvisGroup.add(this.torsoGroup);
 
-    // 3. Stylized LatheGeometry torso with cached 512² outfit texture + palette tint
+    // 3. Stylized elliptical LatheGeometry torso (phiStart = PI so u=0.5 faces FRONT +Z!)
     const halfW = bodySpec.width * 0.5 * this.spec.body.scale[0];
     const h = bodySpec.height * this.spec.body.scale[1];
-    const belly = bodySpec.bellyFactor;
+    const belly = Math.min(1.22, bodySpec.bellyFactor);
+    const shR = bodySpec.shoulderRatio;
+    const hipR = bodySpec.hipRatio;
+    const depthRatio = bodySpec.depthRatio;
+
     const lathePoints = [
       new THREE.Vector2(0.01, 0),
-      new THREE.Vector2(halfW * 0.86, 0.03),
-      new THREE.Vector2(halfW * 0.98 * belly, h * 0.28),
-      new THREE.Vector2(halfW * 0.9 * belly, h * 0.58),
-      new THREE.Vector2(halfW * 0.72, h * 0.86),
-      new THREE.Vector2(halfW * 0.42, h * 0.98),
+      new THREE.Vector2(halfW * 0.86 * hipR, 0.03),
+      new THREE.Vector2(halfW * 0.96 * belly, h * 0.28),
+      new THREE.Vector2(halfW * 0.90 * belly, h * 0.58),
+      new THREE.Vector2(halfW * 0.84 * shR, h * 0.84),
+      new THREE.Vector2(halfW * 0.48 * shR, h * 0.98),
       new THREE.Vector2(0.01, h),
     ];
-    const torsoGeo = new THREE.LatheGeometry(lathePoints, 24);
+    const sampleTorsoRadius = (targetY: number): number => {
+      for (let i = 0; i < lathePoints.length - 1; i++) {
+        const a = lathePoints[i]!;
+        const b = lathePoints[i + 1]!;
+        if (targetY >= a.y && targetY <= b.y) {
+          const span = Math.max(1e-5, b.y - a.y);
+          const u = (targetY - a.y) / span;
+          return a.x + (b.x - a.x) * u;
+        }
+      }
+      return halfW * 0.82 * shR;
+    };
+
+    const torsoGeo = new THREE.LatheGeometry(lathePoints, 24, Math.PI, Math.PI * 2);
+    torsoGeo.scale(1, 1, depthRatio);
     const outfitTex = getCachedOutfitTexture(
       `${this.spec.id}_${pal.primary}`,
       this.spec.outfit.top,
-      this.variant
+      this.variant,
+      { main: pal.primary, secondary: pal.secondary, accent: pal.accent }
     );
+    this.outfitTexturePattern = String(outfitTex.userData?.pattern ?? 'plain_buttons');
+
     const torsoBundle = createStyleToonMesh(torsoGeo, {
-      color: pal.primary,
-      map: this.isHost ? outfitTex : null,
+      color: '#ffffff',
+      map: outfitTex,
       layer: 'char',
       qualityTier: this.qualityTier,
       name: 'torso',
     });
     this.toonBundles.push(torsoBundle);
     this.torsoGroup.add(torsoBundle.group);
+    this.torsoGroup.add(this.outfitDetailGroup);
 
-    // Waist sash / belt band
-    const sashGeo = new THREE.CylinderGeometry(
-      halfW * 0.93 * belly,
-      halfW * 0.96 * belly,
-      h * 0.14,
-      20
-    );
-    const sashBundle = createStyleToonMesh(sashGeo, {
-      color: pal.accent,
-      layer: 'char',
-      outline: false,
-      qualityTier: this.qualityTier,
-      name: 'waist_sash',
-    });
-    sashBundle.group.position.y = h * 0.36;
-    this.toonBundles.push(sashBundle);
-    this.torsoGroup.add(sashBundle.group);
+    const topId = this.spec.outfit.top;
+    const regOutfit = OUTFITS_REGISTRY.has(topId)
+      ? OUTFITS_REGISTRY.getOrThrow(topId)
+      : undefined;
+
+    // Waist sash ONLY on outfits that actually wear a sash/belt (never put cổ trang sash on modern office/medical/shipper!)
+    const legacySashOutfits = new Set(['ao_ba_ba', 'tunic_merchant', 'vest_village', 'jacket_stripes']);
+    const shouldAddSash = regOutfit ? regOutfit.params.hasSash : legacySashOutfits.has(topId);
+    if (shouldAddSash) {
+      const waistR = sampleTorsoRadius(h * 0.36) + 0.012;
+      const sashGeo = new THREE.CylinderGeometry(waistR * 0.99, waistR * 1.02, h * 0.11, 20);
+      sashGeo.scale(1, 1, depthRatio);
+      const sashColor =
+        regOutfit?.params.sashStyle === 'mandarin_jade'
+          ? '#eab308'
+          : regOutfit?.params.sashStyle === 'armor_belt'
+            ? '#241e1b'
+            : pal.accent;
+      const sashBundle = createStyleToonMesh(sashGeo, {
+        color: sashColor,
+        layer: 'char',
+        outline: false,
+        qualityTier: this.qualityTier,
+        name: 'waist_sash',
+      });
+      sashBundle.group.position.y = h * 0.36;
+      this.toonBundles.push(sashBundle);
+      this.outfitDetailGroup.add(sashBundle.group);
+    }
+
+    // Group-specific front & back 3D costume details for unmistakable visual recognition
+    this.buildOutfitDetails(topId, h, legLen, halfW, depthRatio, sampleTorsoRadius);
 
     // Neck accessory (scarf or gold collar)
-    if (this.spec.outfit.neck === 'scarf_orange' || this.spec.outfit.neck === 'scarf_check') {
-      const scarfColor = this.spec.outfit.neck === 'scarf_orange' ? pal.primary : pal.accent;
-      const scarfGeo = new THREE.TorusGeometry(halfW * 0.54, 0.088, 10, 24);
+    if (
+      this.spec.outfit.neck === 'scarf_orange' ||
+      this.spec.outfit.neck === 'scarf_check' ||
+      this.spec.accessories.includes('scarf_wool') ||
+      this.spec.accessories.includes('scarf_red')
+    ) {
+      const isRedScarf = this.spec.accessories.includes('scarf_red') || this.spec.outfit.neck === 'scarf_check';
+      const scarfColor = isRedScarf
+        ? '#dc2626'
+        : this.isHost
+          ? pal.accent
+          : pal.primary;
+      const neckR = sampleTorsoRadius(h * 0.92);
+      const scarfGeo = new THREE.TorusGeometry(neckR * 0.88, 0.072, 10, 24);
       scarfGeo.rotateX(Math.PI / 2);
+      scarfGeo.scale(1, 1, depthRatio);
       const scarfBundle = createStyleToonMesh(scarfGeo, {
         color: scarfColor,
         layer: 'char',
@@ -161,9 +230,9 @@ export class Actor3DRig {
       this.torsoGroup.add(scarfBundle.group);
 
       const tailPivot = new THREE.Group();
-      tailPivot.position.set(0.18, h * 0.9, halfW * 0.58);
-      const scarfTailGeo = new THREE.BoxGeometry(0.17, 0.36, 0.065);
-      scarfTailGeo.translate(0, -0.17, 0);
+      tailPivot.position.set(0.16, h * 0.9, neckR * depthRatio * 0.95 + 0.04);
+      const scarfTailGeo = new THREE.BoxGeometry(0.15, 0.34, 0.058);
+      scarfTailGeo.translate(0, -0.16, 0);
       const tailBundle = createStyleToonMesh(scarfTailGeo, {
         color: scarfColor,
         layer: 'char',
@@ -175,53 +244,117 @@ export class Actor3DRig {
       this.torsoGroup.add(tailPivot);
       this.scarfTailGroup = tailPivot;
     } else if (this.spec.outfit.neck === 'collar_gold') {
-      const collar = createStyleToonMesh(new THREE.TorusGeometry(halfW * 0.48, 0.05, 8, 20), {
+      const neckR = sampleTorsoRadius(h * 0.94);
+      const collar = createStyleToonMesh(new THREE.TorusGeometry(neckR * 0.86, 0.044, 8, 20), {
         color: pal.accent,
         layer: 'char',
         qualityTier: this.qualityTier,
+        name: 'collar_gold',
       });
       collar.group.rotation.x = Math.PI / 2;
+      collar.group.scale.set(1, 1, depthRatio);
       collar.group.position.set(0, h * 0.95, 0);
       this.toonBundles.push(collar);
       this.torsoGroup.add(collar.group);
     }
 
-    // Back / waist accessories for unmistakable silhouette diversity (Gate G14)
-    if (this.spec.accessories.includes('satchel_back')) {
-      const bag = createStyleToonMesh(new THREE.BoxGeometry(0.42, 0.36, 0.18), {
+    // Back / waist / torso accessories for unmistakable silhouette diversity (Gate G14)
+    const backZ52 = -(sampleTorsoRadius(h * 0.52) * depthRatio);
+    if (this.spec.accessories.includes('delivery_box') || topId === 'ao_khoac_shipper') {
+      // Iconic square thermal delivery box backpack for Shipper
+      const boxGroup = new THREE.Group();
+      boxGroup.name = 'delivery_box';
+      const box = createStyleToonMesh(new THREE.BoxGeometry(0.56, 0.56, 0.44), {
+        color: pal.primary,
+        layer: 'char',
+        qualityTier: this.qualityTier,
+        name: 'shipper_delivery_box',
+      });
+      box.group.position.set(0, h * 0.56, backZ52 - 0.25);
+      this.toonBundles.push(box);
+      boxGroup.add(box.group);
+      // Neon reflective stripe on back of delivery box
+      const strip = createStyleToonMesh(new THREE.BoxGeometry(0.57, 0.09, 0.04), {
+        color: '#facc15',
+        layer: 'char',
+        outline: false,
+        qualityTier: this.qualityTier,
+        name: 'shipper_box_reflective',
+      });
+      strip.group.position.set(0, h * 0.58, backZ52 - 0.47);
+      this.toonBundles.push(strip);
+      boxGroup.add(strip.group);
+      this.outfitDetailGroup.add(boxGroup);
+    } else if (this.spec.accessories.includes('backpack')) {
+      const pack = createStyleToonMesh(new THREE.BoxGeometry(0.44, 0.48, 0.22), {
+        color: pal.secondary,
+        layer: 'char',
+        qualityTier: this.qualityTier,
+        name: 'backpack',
+      });
+      pack.group.position.set(0, h * 0.54, backZ52 - 0.13);
+      this.toonBundles.push(pack);
+      this.outfitDetailGroup.add(pack.group);
+    } else if (this.spec.accessories.includes('satchel_back')) {
+      const bag = createStyleToonMesh(new THREE.BoxGeometry(0.40, 0.34, 0.17), {
         color: '#8a5229',
         layer: 'char',
         qualityTier: this.qualityTier,
         name: 'satchel_back',
       });
-      bag.group.position.set(0, h * 0.52, -halfW * 0.92);
+      bag.group.position.set(0, h * 0.52, backZ52 - 0.11);
       this.toonBundles.push(bag);
-      this.torsoGroup.add(bag.group);
+      this.outfitDetailGroup.add(bag.group);
     }
     if (this.spec.accessories.includes('scroll_tube')) {
-      const tube = createStyleToonMesh(new THREE.CylinderGeometry(0.065, 0.065, 0.65, 12), {
+      const tube = createStyleToonMesh(new THREE.CylinderGeometry(0.06, 0.06, 0.62, 12), {
         color: pal.accent,
         layer: 'char',
         qualityTier: this.qualityTier,
+        name: 'scroll_tube',
       });
-      tube.group.position.set(-0.22, h * 0.62, -halfW * 0.85);
+      tube.group.position.set(-0.22, h * 0.62, backZ52 - 0.06);
       tube.group.rotation.z = 0.45;
       this.toonBundles.push(tube);
-      this.torsoGroup.add(tube.group);
+      this.outfitDetailGroup.add(tube.group);
     }
     if (this.spec.accessories.includes('fan_waist')) {
       const fan = createStyleToonMesh(new THREE.ConeGeometry(0.24, 0.28, 8, 1, false, 0, Math.PI), {
         color: pal.accent,
         layer: 'char',
         qualityTier: this.qualityTier,
+        name: 'fan_waist',
       });
-      fan.group.position.set(-halfW * 0.92, h * 0.34, 0.12);
+      fan.group.position.set(-sampleTorsoRadius(h * 0.34) - 0.06, h * 0.34, 0.12);
       fan.group.rotation.z = -0.7;
       this.toonBundles.push(fan);
-      this.torsoGroup.add(fan.group);
+      this.outfitDetailGroup.add(fan.group);
+    }
+    if (this.spec.accessories.includes('shoulder_pole_baskets')) {
+      const pole = createStyleToonMesh(new THREE.CylinderGeometry(0.026, 0.026, 1.85, 8), {
+        color: '#a16207',
+        layer: 'char',
+        qualityTier: this.qualityTier,
+        name: 'shoulder_pole',
+      });
+      pole.group.rotation.z = Math.PI * 0.5;
+      pole.group.position.set(0, h * 0.90, -0.04);
+      this.toonBundles.push(pole);
+      this.outfitDetailGroup.add(pole.group);
+      for (const side of [-1, 1]) {
+        const basket = createStyleToonMesh(new THREE.CylinderGeometry(0.22, 0.16, 0.24, 12), {
+          color: '#ca8a04',
+          layer: 'char',
+          qualityTier: this.qualityTier,
+          name: side < 0 ? 'pole_basket_L' : 'pole_basket_R',
+        });
+        basket.group.position.set(side * 0.85, h * 0.32, -0.04);
+        this.toonBundles.push(basket);
+        this.outfitDetailGroup.add(basket.group);
+      }
     }
 
-    // 4. Stylized Head Proportion (Section 5.5) + 3D FaceRig3D
+    // 4. Stylized Head Proportion (Section 5.5) + 3D FaceRig3D + Global Face Fill Light
     const headMul =
       this.spec.style.proportion === 'toon_child'
         ? 1.16
@@ -251,8 +384,19 @@ export class Actor3DRig {
       qualityTier: this.qualityTier,
       name: 'head',
     });
+    this.headMaterial = headBundle.material;
+    this.baseSkinColor = new THREE.Color(pal.skin);
     this.toonBundles.push(headBundle);
     this.headGroup.add(headBundle.group);
+
+    // Rig-mounted soft frontal Face Fill light (castShadow = false -> zero shadow-caster budget cost!)
+    this.faceFillLight = new THREE.PointLight('#fff6eb', 0.16, 2.2, 1.4);
+    this.faceFillLight.name = 'actor_face_fill_light';
+    this.faceFillLight.castShadow = false;
+    this.faceFillLight.position.set(0, headR * 0.14, headR * 2.15);
+    this.headGroup.add(this.faceFillLight);
+    this.faceFillState = computeFaceFillProfile('daylight');
+    this.setFaceFillForLighting('daylight');
 
     // Mount 3D Spherical Face System!
     this.faceRig = new FaceRig3D({
@@ -268,10 +412,29 @@ export class Actor3DRig {
     });
     this.headGroup.add(this.faceRig.pivot);
 
-    // Headgear & Hair Library (10 silhouettes!)
-    this.buildHeadgear(headR, shapeScale);
+    // Facial accessories (square glasses, beards, mustache)
+    this.buildFaceAccessories(headR, shapeScale);
 
-    // 5. Volumetric Tapered Arms + Articulated Mitten Hands (5 poses)
+    // 100% Headgear & Hair Library + Mandatory Default Short-Hair Fallback
+    this.headGroup.add(this.headgearGroup);
+    this.buildHeadgear(headR, shapeScale);
+    this.headRadiusNative = headR * Math.max(shapeScale[0], shapeScale[1]);
+    // Measure actual local crown top of head + hair/hat so tall hats (conical_hat, mu_canh_chuon, chef_hat, crown)
+    // are accurately included in dynamic bounding-box headroom framing!
+    this.headGroup.updateMatrixWorld(true);
+    const crownBox = new THREE.Box3().setFromObject(this.headGroup);
+    const headWorldOrigin = new THREE.Vector3();
+    this.headGroup.getWorldPosition(headWorldOrigin);
+    const measuredCrownTop = crownBox.isEmpty()
+      ? headR * shapeScale[1] + 0.08
+      : crownBox.max.y - headWorldOrigin.y;
+    this.headCrownLocalTopY = THREE.MathUtils.clamp(
+      measuredCrownTop,
+      headR * shapeScale[1],
+      headR * shapeScale[1] * 2.15
+    );
+
+    // 5. Closed-Joint Volumetric Tapered Arms + Rounded Shoulder Caps + Articulated Mitten Hands
     const armRadiusTop = headR * 2 * 0.056;
     const armRadiusMid = headR * 2 * 0.048;
     const armRadiusWrist = headR * 2 * 0.042;
@@ -279,10 +442,38 @@ export class Actor3DRig {
     upperArmGeo.translate(0, -armLen * 0.25, 0);
     const lowerArmGeo = new THREE.CylinderGeometry(armRadiusMid, armRadiusWrist, armLen * 0.5, 12);
     lowerArmGeo.translate(0, -armLen * 0.25, 0);
-    const jointGeo = new THREE.SphereGeometry(armRadiusMid * 1.04, 10, 8);
+    const jointGeo = new THREE.SphereGeometry(armRadiusMid * 1.06, 10, 8);
+    const shoulderCapGeo = new THREE.SphereGeometry(armRadiusTop * 1.48, 12, 10);
+    shoulderCapGeo.scale(1.12, 1.0, 0.98);
 
+    // Dynamically calculate shoulderX strictly INSIDE torso surface at shoulderY -> ZERO see-through gap!
     const shoulderY = h * TOKENS.limb.shoulderYRatio;
-    const shoulderX = Math.max(halfW * 0.9, TOKENS.limb.shoulderSpacing);
+    this.torsoRAtShoulder = sampleTorsoRadius(shoulderY);
+    this.shoulderX = Math.max(0.18, this.torsoRAtShoulder - armRadiusTop * 0.28);
+
+    const maxBellyR = Math.max(sampleTorsoRadius(h * 0.28), sampleTorsoRadius(h * 0.45));
+    this.armBellySpreadRad = Math.min(
+      0.26,
+      Math.max(0, (maxBellyR - this.torsoRAtShoulder) * 0.75)
+    );
+
+    const sleeveStyle = regOutfit?.params.sleeves ?? 'long';
+    const upperSleeveColor =
+      topId === 'vest_scarf_host' || this.isHost
+        ? pal.accent
+        : topId === 'blouse_bac_si' || topId === 'tap_de_dau_bep' || topId === 'dong_phuc_hoc_sinh'
+          ? '#f8fafc'
+          : sleeveStyle === 'none'
+            ? pal.skin
+            : pal.primary;
+    const lowerSleeveColor =
+      sleeveStyle === 'none' || sleeveStyle === 'short'
+        ? pal.skin
+        : topId === 'blouse_bac_si' || topId === 'tap_de_dau_bep' || topId === 'dong_phuc_hoc_sinh'
+          ? '#f1f5f9'
+          : topId === 'vest_com_le' || topId === 'ao_khoac_shipper' || topId === 'hoodie' || topId === 'ao_dai_nu'
+            ? pal.primary
+            : pal.secondary;
 
     const buildMittenHand = (side: -1 | 1): { group: THREE.Group; thumb: THREE.Mesh; fingers: THREE.Mesh } => {
       const hg = new THREE.Group();
@@ -319,13 +510,24 @@ export class Actor3DRig {
       return { group: hg, thumb: thumb.mainMesh, fingers: fingers.mainMesh };
     };
 
-    // Left arm
-    this.leftShoulderGroup.position.set(-shoulderX, shoulderY, 0);
+    // Left arm + rounded shoulder cap seated cleanly into torso edge
+    this.leftShoulderGroup.position.set(-this.shoulderX, shoulderY, 0);
     this.torsoGroup.add(this.leftShoulderGroup);
-    const lUpper = createStyleToonMesh(upperArmGeo, {
-      color: pal.primary,
+    const lShoulderCap = createStyleToonMesh(shoulderCapGeo, {
+      color: upperSleeveColor,
       layer: 'char',
       qualityTier: this.qualityTier,
+      name: 'shoulder_cap_L',
+    });
+    lShoulderCap.group.position.set(armRadiusTop * 0.22, 0.008, 0);
+    this.toonBundles.push(lShoulderCap);
+    this.leftShoulderGroup.add(lShoulderCap.group);
+
+    const lUpper = createStyleToonMesh(upperArmGeo, {
+      color: upperSleeveColor,
+      layer: 'char',
+      qualityTier: this.qualityTier,
+      name: 'upper_arm_L',
     });
     this.toonBundles.push(lUpper);
     this.leftShoulderGroup.add(lUpper.group);
@@ -333,16 +535,17 @@ export class Actor3DRig {
     this.leftElbowGroup.position.set(0, -armLen * 0.5, 0);
     this.leftShoulderGroup.add(this.leftElbowGroup);
     const lElbowJoint = createStyleToonMesh(jointGeo, {
-      color: pal.primary,
+      color: lowerSleeveColor,
       layer: 'char',
       outline: false,
       qualityTier: this.qualityTier,
     });
     this.leftElbowGroup.add(lElbowJoint.group);
     const lLower = createStyleToonMesh(lowerArmGeo, {
-      color: pal.secondary,
+      color: lowerSleeveColor,
       layer: 'char',
       qualityTier: this.qualityTier,
+      name: 'lower_arm_L',
     });
     this.toonBundles.push(lLower);
     this.leftElbowGroup.add(lLower.group);
@@ -354,13 +557,24 @@ export class Actor3DRig {
     this.leftThumbMesh = lMitten.thumb;
     this.leftFingersMesh = lMitten.fingers;
 
-    // Right arm + handGroup prop mount
-    this.rightShoulderGroup.position.set(shoulderX, shoulderY, 0);
+    // Right arm + rounded shoulder cap + handGroup prop mount
+    this.rightShoulderGroup.position.set(this.shoulderX, shoulderY, 0);
     this.torsoGroup.add(this.rightShoulderGroup);
-    const rUpper = createStyleToonMesh(upperArmGeo, {
-      color: pal.primary,
+    const rShoulderCap = createStyleToonMesh(shoulderCapGeo, {
+      color: upperSleeveColor,
       layer: 'char',
       qualityTier: this.qualityTier,
+      name: 'shoulder_cap_R',
+    });
+    rShoulderCap.group.position.set(-armRadiusTop * 0.22, 0.008, 0);
+    this.toonBundles.push(rShoulderCap);
+    this.rightShoulderGroup.add(rShoulderCap.group);
+
+    const rUpper = createStyleToonMesh(upperArmGeo, {
+      color: upperSleeveColor,
+      layer: 'char',
+      qualityTier: this.qualityTier,
+      name: 'upper_arm_R',
     });
     this.toonBundles.push(rUpper);
     this.rightShoulderGroup.add(rUpper.group);
@@ -368,16 +582,17 @@ export class Actor3DRig {
     this.rightElbowGroup.position.set(0, -armLen * 0.5, 0);
     this.rightShoulderGroup.add(this.rightElbowGroup);
     const rElbowJoint = createStyleToonMesh(jointGeo, {
-      color: pal.primary,
+      color: lowerSleeveColor,
       layer: 'char',
       outline: false,
       qualityTier: this.qualityTier,
     });
     this.rightElbowGroup.add(rElbowJoint.group);
     const rLower = createStyleToonMesh(lowerArmGeo, {
-      color: pal.secondary,
+      color: lowerSleeveColor,
       layer: 'char',
       qualityTier: this.qualityTier,
+      name: 'lower_arm_R',
     });
     this.toonBundles.push(rLower);
     this.rightElbowGroup.add(rLower.group);
@@ -406,7 +621,7 @@ export class Actor3DRig {
           : '#231d19';
 
     const buildLeg = (side: -1 | 1, hipGroup: THREE.Group, kneeGroup: THREE.Group) => {
-      hipGroup.position.set(side * Math.max(TOKENS.limb.hipSpacing, halfW * 0.44), 0, 0);
+      hipGroup.position.set(side * Math.max(TOKENS.limb.hipSpacing * 0.85, halfW * 0.42), 0, 0);
       this.pelvisGroup.add(hipGroup);
 
       const thigh = createStyleToonMesh(thighGeo, {
@@ -457,117 +672,914 @@ export class Actor3DRig {
     buildLeg(1, this.rightHipGroup, this.rightKneeGroup);
   }
 
-  private buildHeadgear(headR: number, shapeScale: readonly [number, number, number]): void {
-    const hatId = this.spec.hair_or_hat.id;
-    const colorKey = this.spec.hair_or_hat.color;
-    const hatColor = this.spec.palette[colorKey];
-
-    if (hatId === 'beanie_orange') {
-      const capGeo = new THREE.SphereGeometry(headR * 1.04, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.47);
-      capGeo.scale(shapeScale[0], shapeScale[1], shapeScale[2]);
-      const cap = createStyleToonMesh(capGeo, {
-        color: hatColor,
+  /**
+   * Builds group-specific front & back 3D costume details (office suit/tie, doctor coat/stethoscope,
+   * shipper reflective stripes, chef apron, traditional Ao Dai/Ao Tu Than/Ao Bao Quan/Giap Linh, hoodie/uniform).
+   */
+  private buildOutfitDetails(
+    topId: string,
+    h: number,
+    legLen: number,
+    _halfW: number,
+    depthRatio: number,
+    sampleTorsoRadius: (y: number) => number
+  ): void {
+    const pal = this.spec.palette;
+    const frontZ = (yFrac: number) => sampleTorsoRadius(h * yFrac) * depthRatio;
+    const addDetail = (
+      geo: THREE.BufferGeometry,
+      color: string,
+      name: string,
+      pos: [number, number, number],
+      rot?: [number, number, number],
+      outline = false
+    ) => {
+      const b = createStyleToonMesh(geo, {
+        color,
         layer: 'char',
+        outline,
         qualityTier: this.qualityTier,
-        name: 'host_beanie',
+        name,
       });
-      cap.group.position.set(0, 0.04, -0.02);
-      cap.group.rotation.x = -0.14;
-      this.toonBundles.push(cap);
-      this.headGroup.add(cap.group);
+      b.group.position.set(pos[0], pos[1], pos[2]);
+      if (rot) b.group.rotation.set(rot[0], rot[1], rot[2]);
+      this.toonBundles.push(b);
+      this.outfitDetailGroup.add(b.group);
+    };
 
-      const earGeo = new THREE.ConeGeometry(0.14, 0.27, 12);
-      earGeo.translate(0, 0.12, 0);
+    if (topId === 'vest_com_le' || topId === 'so_mi_quan_tay') {
+      // Office group: white shirt V, dark suit lapels, knotted tie, and back vent seam
+      const chestZ = frontZ(0.80) + 0.014;
+      addDetail(
+        new THREE.ConeGeometry(0.11, 0.24, 4),
+        '#f8fafc',
+        'outfit_detail_office_shirt',
+        [0, h * 0.82, chestZ],
+        [0, 0, Math.PI]
+      );
+      if (topId === 'vest_com_le') {
+        for (const side of [-1, 1]) {
+          addDetail(
+            new THREE.BoxGeometry(0.085, 0.28, 0.03),
+            pal.secondary,
+            side < 0 ? 'outfit_detail_office_lapel_L' : 'outfit_detail_office_lapel_R',
+            [side * 0.095, h * 0.80, chestZ + 0.008],
+            [-0.1, 0, -side * 0.28]
+          );
+        }
+      }
+      // Necktie knot + blade
+      addDetail(
+        new THREE.BoxGeometry(0.062, 0.062, 0.032),
+        pal.accent,
+        'outfit_detail_office_tie_knot',
+        [0, h * 0.85, chestZ + 0.016],
+        [0, 0, Math.PI * 0.25]
+      );
+      addDetail(
+        new THREE.ConeGeometry(0.044, 0.34, 4),
+        pal.accent,
+        'outfit_detail_office_tie',
+        [0, h * 0.64, frontZ(0.64) + 0.022],
+        [0, 0, Math.PI]
+      );
+      // Back center jacket seam
+      addDetail(
+        new THREE.BoxGeometry(0.022, h * 0.62, 0.018),
+        pal.secondary,
+        'outfit_detail_office_back_seam',
+        [0, h * 0.42, -(frontZ(0.45) + 0.01)]
+      );
+    } else if (topId === 'blouse_bac_si') {
+      // Medical group: white blouse lapels, dark stethoscope + silver chestpiece, pocket cross badge, knee coat hem
+      const chestZ = frontZ(0.76) + 0.016;
       for (const side of [-1, 1]) {
-        const earPivot = new THREE.Group();
-        earPivot.position.set(side * 0.32, headR * 0.72, -0.02);
-        earPivot.rotation.z = -side * 0.34;
-        const ear = createStyleToonMesh(earGeo, {
-          color: hatColor,
+        addDetail(
+          new THREE.BoxGeometry(0.075, 0.25, 0.028),
+          '#e2e8f0',
+          side < 0 ? 'outfit_detail_medical_lapel_L' : 'outfit_detail_medical_lapel_R',
+          [side * 0.09, h * 0.82, chestZ],
+          [-0.08, 0, -side * 0.25]
+        );
+      }
+      // Stethoscope U-tube draped around neck + silver diaphragm
+      const stethR = sampleTorsoRadius(h * 0.84) * 0.72;
+      const stethTube = new THREE.TorusGeometry(stethR, 0.022, 8, 20, Math.PI * 1.15);
+      addDetail(
+        stethTube,
+        '#1e293b',
+        'outfit_detail_medical_stethoscope',
+        [0, h * 0.84, chestZ - 0.02],
+        [Math.PI * 0.28, 0, Math.PI * 0.92]
+      );
+      addDetail(
+        new THREE.CylinderGeometry(0.045, 0.045, 0.022, 12),
+        '#cbd5e1',
+        'outfit_detail_medical_chestpiece',
+        [0.11, h * 0.56, frontZ(0.56) + 0.024],
+        [Math.PI * 0.5, 0, 0]
+      );
+      // Blue/cyan pocket badge
+      addDetail(
+        new THREE.BoxGeometry(0.095, 0.11, 0.02),
+        pal.secondary,
+        'outfit_detail_medical_pocket',
+        [-0.12, h * 0.66, frontZ(0.66) + 0.018]
+      );
+      // White doctor coat lower hem skirt
+      const coatR = sampleTorsoRadius(0.06) + 0.014;
+      const coatGeo = new THREE.CylinderGeometry(coatR, coatR * 1.1, legLen * 0.48, 20);
+      coatGeo.scale(1, 1, depthRatio);
+      addDetail(coatGeo, '#f8fafc', 'outfit_detail_medical_coat_hem', [0, -legLen * 0.22, 0], undefined, true);
+    } else if (topId === 'ao_khoac_shipper') {
+      // Shipper group: high-vis neon chest & back reflective stripes + jacket collar
+      const rMid = sampleTorsoRadius(h * 0.56) + 0.014;
+      const stripeGeo = new THREE.CylinderGeometry(rMid * 0.99, rMid * 1.01, 0.085, 20);
+      stripeGeo.scale(1, 1, depthRatio);
+      addDetail(stripeGeo, '#facc15', 'outfit_detail_shipper_reflective', [0, h * 0.56, 0]);
+      const collarR = sampleTorsoRadius(h * 0.95) * 0.86;
+      const collarGeo = new THREE.CylinderGeometry(collarR, collarR * 1.06, 0.09, 16);
+      collarGeo.scale(1, 1, depthRatio);
+      addDetail(collarGeo, pal.secondary, 'outfit_detail_shipper_collar', [0, h * 0.96, 0]);
+    } else if (topId === 'tap_de_dau_bep') {
+      // Chef group: crisp apron bib + waist ties + double-breasted buttons
+      const apronR = sampleTorsoRadius(h * 0.45) + 0.018;
+      const apronGeo = new THREE.CylinderGeometry(apronR * 0.96, apronR * 1.04, h * 0.72, 16, 1, false, -0.78, 1.56);
+      apronGeo.scale(1, 1, depthRatio);
+      addDetail(apronGeo, '#ffffff', 'outfit_detail_chef_apron', [0, h * 0.36, 0.01]);
+      for (const side of [-1, 1]) {
+        for (const yf of [0.76, 0.64, 0.52]) {
+          addDetail(
+            new THREE.SphereGeometry(0.022, 8, 6),
+            '#1e293b',
+            `outfit_detail_chef_btn_${side}_${yf}`,
+            [side * 0.09, h * yf, frontZ(yf) + 0.024]
+          );
+        }
+      }
+    } else if (topId === 'dong_phuc_hoc_sinh') {
+      // Student group: red pioneer scarf triangle on chest + white collar
+      addDetail(
+        new THREE.ConeGeometry(0.14, 0.24, 4),
+        '#dc2626',
+        'outfit_detail_student_scarf',
+        [0, h * 0.78, frontZ(0.78) + 0.024],
+        [0, 0, Math.PI]
+      );
+    } else if (topId === 'hoodie') {
+      // Hoodie group: resting back hood + front kangaroo pocket
+      const hoodR = sampleTorsoRadius(h * 0.92) * 1.05;
+      const hoodGeo = new THREE.SphereGeometry(hoodR, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.6);
+      addDetail(
+        hoodGeo,
+        pal.primary,
+        'outfit_detail_hoodie_hood',
+        [0, h * 0.90, -(frontZ(0.90) + 0.07)],
+        [-0.75, 0, 0],
+        true
+      );
+      addDetail(
+        new THREE.BoxGeometry(0.28, 0.16, 0.036),
+        pal.secondary,
+        'outfit_detail_hoodie_pocket',
+        [0, h * 0.28, frontZ(0.28) + 0.02]
+      );
+    } else if (
+      topId === 'ao_dai_nu' ||
+      topId === 'ao_dai_scholar' ||
+      topId === 'ao_the_khan' ||
+      topId === 'ao_thay_do_dai_den'
+    ) {
+      // Traditional Ao Dai: mandarin collar + graceful split front & back long flaps
+      const neckR = sampleTorsoRadius(h * 0.96) * 0.82;
+      const collarGeo = new THREE.CylinderGeometry(neckR * 0.92, neckR, 0.095, 16);
+      collarGeo.scale(1, 1, depthRatio);
+      addDetail(collarGeo, pal.primary, 'outfit_detail_aodai_collar', [0, h * 0.97, 0]);
+      const flapR = sampleTorsoRadius(0.05) + 0.015;
+      const flapH = legLen * 0.78;
+      const frontFlap = new THREE.CylinderGeometry(flapR, flapR * 1.14, flapH, 12, 1, true, -0.82, 1.64);
+      frontFlap.scale(1, 1, depthRatio);
+      addDetail(frontFlap, pal.primary, 'outfit_detail_aodai_flap_front', [0, -flapH * 0.46, 0.012]);
+      const backFlap = new THREE.CylinderGeometry(flapR, flapR * 1.14, flapH, 12, 1, true, Math.PI - 0.82, 1.64);
+      backFlap.scale(1, 1, depthRatio);
+      addDetail(backFlap, pal.primary, 'outfit_detail_aodai_flap_back', [0, -flapH * 0.46, -0.012]);
+    } else if (topId === 'ao_tu_than' || topId === 'yem_vay_dup') {
+      // Traditional Ao Tu Than / Yem Vay Dup: contoured yếm chest bib + flared traditional skirt
+      const yemR = sampleTorsoRadius(h * 0.64) + 0.014;
+      const yemGeo = new THREE.CylinderGeometry(yemR * 0.96, yemR * 1.02, h * 0.46, 12, 1, true, -0.48, 0.96);
+      yemGeo.scale(1, 1, depthRatio);
+      addDetail(yemGeo, pal.accent, 'outfit_detail_tuthan_yem', [0, h * 0.64, 0.01]);
+      const skirtR = sampleTorsoRadius(0.05) + 0.016;
+      const skirtH = legLen * 0.80;
+      const skirtGeo = new THREE.CylinderGeometry(skirtR, skirtR * 1.24, skirtH, 20);
+      skirtGeo.scale(1, 1, depthRatio);
+      addDetail(skirtGeo, pal.secondary, 'outfit_detail_tuthan_skirt', [0, -skirtH * 0.46, 0], undefined, true);
+    } else if (topId === 'ao_bao_quan') {
+      // Mandarin court robe: gold rank badge square on chest + floor-length ceremonial robe
+      addDetail(
+        new THREE.BoxGeometry(0.24, 0.24, 0.026),
+        pal.accent,
+        'outfit_detail_mandarin_badge',
+        [0, h * 0.62, frontZ(0.62) + 0.022]
+      );
+      const robeR = sampleTorsoRadius(0.05) + 0.018;
+      const robeH = legLen * 0.82;
+      const robeGeo = new THREE.CylinderGeometry(robeR, robeR * 1.22, robeH, 20);
+      robeGeo.scale(1, 1, depthRatio);
+      addDetail(robeGeo, pal.primary, 'outfit_detail_mandarin_robe', [0, -robeH * 0.46, 0], undefined, true);
+    } else if (topId === 'giap_linh') {
+      // Soldier armor: shoulder pauldrons + segmented front chest plate
+      const plateR = sampleTorsoRadius(h * 0.64) + 0.022;
+      const plateGeo = new THREE.CylinderGeometry(plateR * 0.98, plateR * 1.02, h * 0.36, 14, 1, false, -0.6, 1.2);
+      plateGeo.scale(1, 1, depthRatio);
+      addDetail(plateGeo, pal.accent, 'outfit_detail_armor_chest', [0, h * 0.64, 0.01]);
+      const shDist = sampleTorsoRadius(h * 0.84) + 0.03;
+      for (const side of [-1, 1]) {
+        const paulGeo = new THREE.SphereGeometry(0.145, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.6);
+        paulGeo.scale(1.16, 0.78, 1.1);
+        addDetail(
+          paulGeo,
+          pal.accent,
+          side < 0 ? 'outfit_detail_armor_pauldron_L' : 'outfit_detail_armor_pauldron_R',
+          [side * shDist, h * 0.85, 0],
+          [0, 0, -side * 0.24]
+        );
+      }
+    }
+  }
+
+  /**
+   * Builds 3D facial accessories (square glasses, long white beard, goat beard, mustache) on headGroup.
+   */
+  private buildFaceAccessories(headR: number, shapeScale: readonly [number, number, number]): void {
+    const rx = headR * shapeScale[0];
+    const ry = headR * shapeScale[1];
+    const rz = headR * shapeScale[2];
+
+    if (this.spec.accessories.includes('glasses_square')) {
+      const frameColor = '#1e1b18';
+      for (const side of [-1, 1]) {
+        const frame = createStyleToonMesh(new THREE.BoxGeometry(rx * 0.44, ry * 0.26, 0.028), {
+          color: frameColor,
           layer: 'char',
+          outline: false,
+          qualityTier: this.qualityTier,
+          name: side < 0 ? 'glasses_square_L' : 'glasses_square_R',
+        });
+        frame.group.position.set(side * rx * 0.32, ry * 0.11, rz * 0.99);
+        this.toonBundles.push(frame);
+        this.headGroup.add(frame.group);
+        const lens = createStyleToonMesh(new THREE.BoxGeometry(rx * 0.36, ry * 0.19, 0.032), {
+          color: '#e0f2fe',
+          layer: 'char',
+          outline: false,
           qualityTier: this.qualityTier,
         });
-        earPivot.add(ear.group);
-        this.toonBundles.push(ear);
-        this.headGroup.add(earPivot);
-        this.earGroups.push(earPivot);
+        lens.material.transparent = true;
+        lens.material.opacity = 0.28;
+        lens.group.position.set(side * rx * 0.32, ry * 0.11, rz * 0.992);
+        this.toonBundles.push(lens);
+        this.headGroup.add(lens.group);
       }
-    } else if (hatId === 'khan_dong') {
-      const bandGeo = new THREE.TorusGeometry(headR * 0.94, 0.088, 10, 24);
-      bandGeo.rotateX(Math.PI / 2);
-      bandGeo.scale(shapeScale[0], 1, shapeScale[2]);
-      const band = createStyleToonMesh(bandGeo, {
-        color: hatColor,
+      const bridge = createStyleToonMesh(new THREE.BoxGeometry(rx * 0.20, 0.024, 0.028), {
+        color: frameColor,
         layer: 'char',
+        outline: false,
         qualityTier: this.qualityTier,
       });
-      band.group.position.set(0, headR * 0.42, -0.01);
-      this.toonBundles.push(band);
-      this.headGroup.add(band.group);
-    } else if (hatId === 'conical_hat') {
-      const cone = createStyleToonMesh(new THREE.ConeGeometry(headR * 1.65, headR * 0.95, 22), {
-        color: hatColor,
-        layer: 'char',
-        qualityTier: this.qualityTier,
-      });
-      cone.group.position.set(0, headR * 0.92, -0.04);
-      cone.group.rotation.x = -0.1;
-      this.toonBundles.push(cone);
-      this.headGroup.add(cone.group);
-    } else if (hatId === 'scholar_cap' || hatId === 'merchant_hat') {
-      const brim = createStyleToonMesh(new THREE.CylinderGeometry(headR * 1.25, headR * 1.25, 0.05, 20), {
-        color: hatColor,
-        layer: 'char',
-        qualityTier: this.qualityTier,
-      });
-      brim.group.position.set(0, headR * 0.65, -0.02);
-      this.toonBundles.push(brim);
-      this.headGroup.add(brim.group);
+      bridge.group.position.set(0, ry * 0.12, rz * 0.995);
+      this.toonBundles.push(bridge);
+      this.headGroup.add(bridge.group);
+    }
 
-      const crown = createStyleToonMesh(
-        new THREE.CylinderGeometry(
-          hatId === 'merchant_hat' ? headR * 0.85 : headR * 0.72,
-          headR * 0.88,
+    if (this.spec.accessories.includes('beard_long_white')) {
+      const beard = createStyleToonMesh(new THREE.ConeGeometry(rx * 0.28, ry * 0.95, 10), {
+        color: '#ebe6dc',
+        layer: 'char',
+        qualityTier: this.qualityTier,
+        name: 'beard_long_white',
+      });
+      beard.group.rotation.z = Math.PI;
+      beard.group.position.set(0, -ry * 0.95, rz * 0.72);
+      this.toonBundles.push(beard);
+      this.headGroup.add(beard.group);
+    } else if (this.spec.accessories.includes('beard_goat')) {
+      const beard = createStyleToonMesh(new THREE.ConeGeometry(rx * 0.18, ry * 0.56, 8), {
+        color: '#231e1b',
+        layer: 'char',
+        qualityTier: this.qualityTier,
+        name: 'beard_goat',
+      });
+      beard.group.rotation.z = Math.PI;
+      beard.group.position.set(0, -ry * 0.88, rz * 0.76);
+      this.toonBundles.push(beard);
+      this.headGroup.add(beard.group);
+    }
+
+    if (this.spec.accessories.includes('mustache')) {
+      for (const side of [-1, 1]) {
+        const stache = createStyleToonMesh(new THREE.CapsuleGeometry(0.036, 0.11, 5, 8), {
+          color: '#231e1b',
+          layer: 'char',
+          outline: false,
+          qualityTier: this.qualityTier,
+          name: side < 0 ? 'mustache_L' : 'mustache_R',
+        });
+        stache.group.rotation.z = Math.PI * 0.5 - side * 0.26;
+        stache.group.position.set(side * rx * 0.22, -ry * 0.18, rz * 0.98);
+        this.toonBundles.push(stache);
+        this.headGroup.add(stache.group);
+      }
+    }
+  }
+
+  /**
+   * 100% Audited Headgear & Hair Builder across all 24+ characters & legacy presets.
+   * Standardized to headR * 1.08–1.14 clearance so hats never sink into skull or float.
+   * ONLY explicit `bald` leaves head bare; ANY unknown/unhandled ID falls back to default short hair!
+   */
+  private buildHeadgear(headR: number, shapeScale: readonly [number, number, number]): void {
+    const hatId = this.spec.hair_or_hat.id;
+    if (hatId === 'bald') {
+      return;
+    }
+
+    const colorKey = this.spec.hair_or_hat.color;
+    const hatColor = this.spec.hair_or_hat.fixedColor ?? this.spec.palette[colorKey];
+    const secColor = this.spec.hair_or_hat.secondaryColor ?? this.spec.palette.accent;
+    const [sx, sy, sz] = shapeScale;
+    const rx = headR * sx;
+    const ry = headR * sy;
+    const rz = headR * sz;
+
+    const addPart = (
+      geo: THREE.BufferGeometry,
+      color: string,
+      name: string,
+      pos?: [number, number, number],
+      rot?: [number, number, number],
+      outline = true
+    ): THREE.Group => {
+      const b = createStyleToonMesh(geo, {
+        color,
+        layer: 'char',
+        outline,
+        qualityTier: this.qualityTier,
+        name,
+      });
+      if (pos) b.group.position.set(pos[0], pos[1], pos[2]);
+      if (rot) b.group.rotation.set(rot[0], rot[1], rot[2]);
+      this.toonBundles.push(b);
+      this.headgearGroup.add(b.group);
+      return b.group;
+    };
+
+    const addShortHairBase = (hairColor: string, tag: string) => {
+      const capGeo = new THREE.SphereGeometry(headR * 1.08, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.52);
+      capGeo.scale(sx, sy, sz);
+      addPart(capGeo, hairColor, `${tag}_cap`, [0, headR * 0.06, -headR * 0.05], [-0.16, 0, 0]);
+      // Three neat side-swept forehead locks strictly above brow line
+      for (let i = -1; i <= 1; i++) {
+        const lockGeo = new THREE.ConeGeometry(headR * 0.18, headR * 0.30, 7);
+        lockGeo.scale(1.1, 1.0, 0.55);
+        addPart(
+          lockGeo,
+          hairColor,
+          `${tag}_bang_${i + 1}`,
+          [i * rx * 0.28 + rx * 0.05, ry * 0.62, rz * 0.78],
+          [0.24, 0, Math.PI + i * 0.22 - 0.12],
+          false
+        );
+      }
+    };
+
+    switch (hatId) {
+      case 'beanie_orange':
+      case 'wool_cap_cat': {
+        const capGeo = new THREE.SphereGeometry(headR * 1.09, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.48);
+        capGeo.scale(sx, sy, sz);
+        addPart(capGeo, hatColor, 'host_beanie', [0, 0.04, -0.02], [-0.14, 0, 0]);
+        const cuffGeo = new THREE.TorusGeometry(headR * 1.06, headR * 0.10, 8, 22);
+        cuffGeo.rotateX(Math.PI * 0.5);
+        cuffGeo.scale(sx, 1, sz);
+        addPart(cuffGeo, hatColor, 'host_beanie_cuff', [0, ry * 0.28, -0.02], [-0.14, 0, 0], false);
+
+        const earGeo = new THREE.ConeGeometry(headR * 0.27, headR * 0.52, 12);
+        earGeo.translate(0, headR * 0.24, 0);
+        for (const side of [-1, 1]) {
+          const earPivot = new THREE.Group();
+          earPivot.position.set(side * rx * 0.58, ry * 0.72, -0.02);
+          earPivot.rotation.z = -side * 0.34;
+          const ear = createStyleToonMesh(earGeo, {
+            color: hatColor,
+            layer: 'char',
+            qualityTier: this.qualityTier,
+            name: side < 0 ? 'cat_ear_L' : 'cat_ear_R',
+          });
+          earPivot.add(ear.group);
+          this.toonBundles.push(ear);
+          this.headgearGroup.add(earPivot);
+          this.earGroups.push(earPivot);
+        }
+        break;
+      }
+
+      case 'beanie': {
+        const capGeo = new THREE.SphereGeometry(headR * 1.10, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.48);
+        capGeo.scale(sx, sy, sz);
+        addPart(capGeo, hatColor, 'knit_beanie', [0, 0.04, -0.03], [-0.16, 0, 0]);
+        const cuffGeo = new THREE.TorusGeometry(headR * 1.07, headR * 0.11, 8, 22);
+        cuffGeo.rotateX(Math.PI * 0.5);
+        cuffGeo.scale(sx, 1, sz);
+        addPart(cuffGeo, hatColor, 'knit_beanie_cuff', [0, ry * 0.28, -0.03], [-0.16, 0, 0], false);
+        const pomGeo = new THREE.SphereGeometry(headR * 0.24, 12, 10);
+        addPart(pomGeo, this.spec.palette.primary, 'knit_beanie_pom', [0, ry * 1.12, -headR * 0.18]);
+        break;
+      }
+
+      case 'non_la':
+      case 'conical_hat': {
+        const coneColor = this.spec.hair_or_hat.fixedColor ?? '#e2c48d';
+        const coneGeo = new THREE.ConeGeometry(headR * 1.68, headR * 0.96, 24);
+        addPart(coneGeo, coneColor, 'non_la_cone', [0, ry * 0.92, -0.04], [-0.08, 0, 0]);
+        const rimGeo = new THREE.TorusGeometry(headR * 1.66, headR * 0.04, 6, 24);
+        rimGeo.rotateX(Math.PI * 0.5);
+        addPart(rimGeo, secColor, 'non_la_rim', [0, ry * 0.46, -0.04], [-0.08, 0, 0], false);
+        break;
+      }
+
+      case 'non_cut': {
+        const coneColor = this.spec.hair_or_hat.fixedColor ?? '#d7b57c';
+        const coneGeo = new THREE.ConeGeometry(headR * 1.84, headR * 0.68, 24);
+        addPart(coneGeo, coneColor, 'non_cut_cone', [0, ry * 0.84, -0.04], [-0.08, 0, 0.19]);
+        break;
+      }
+
+      case 'khan_dong': {
+        for (let r = 0; r < 3; r++) {
+          const bandGeo = new THREE.TorusGeometry(headR * (1.06 + r * 0.025), headR * 0.12, 10, 24);
+          bandGeo.rotateX(Math.PI * 0.5);
+          bandGeo.scale(sx, 1, sz);
+          addPart(bandGeo, r === 1 ? secColor : hatColor, `khan_dong_band_${r}`, [0, ry * (0.44 + r * 0.17), -0.01]);
+        }
+        // Iconic front "Chữ Nhân" V-fold
+        for (const side of [-1, 1]) {
+          addPart(
+            new THREE.BoxGeometry(headR * 0.34, headR * 0.11, headR * 0.10),
+            hatColor,
+            `khan_dong_fold_${side}`,
+            [side * headR * 0.13, ry * 0.62, rz * 0.98],
+            [0, 0, side * 0.42],
+            false
+          );
+        }
+        break;
+      }
+
+      case 'khan_mo_qua': {
+        const wrapColor = this.spec.hair_or_hat.fixedColor ?? '#1f1b19';
+        const wrapGeo = new THREE.SphereGeometry(headR * 1.09, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56);
+        wrapGeo.scale(sx, sy, sz);
+        addPart(wrapGeo, wrapColor, 'khan_mo_qua_wrap', [0, 0.04, -0.02], [-0.12, 0, 0]);
+        // Triangular crow-beak forehead peak
+        const beakGeo = new THREE.ConeGeometry(headR * 0.32, headR * 0.46, 3);
+        addPart(beakGeo, wrapColor, 'khan_mo_qua_beak', [0, ry * 0.56, rz * 0.96], [Math.PI * 0.54, 0, 0]);
+        for (const side of [-1, 1]) {
+          addPart(
+            new THREE.BoxGeometry(headR * 0.14, ry * 0.92, rz * 0.72),
+            wrapColor,
+            `khan_mo_qua_flap_${side}`,
+            [side * (rx * 1.04), -ry * 0.06, -0.02],
+            [0, 0, side * 0.14]
+          );
+        }
+        break;
+      }
+
+      case 'khan_van': {
+        const ringColor = this.spec.hair_or_hat.fixedColor ?? '#2c2420';
+        const ringGeo = new THREE.TorusGeometry(headR * 1.12, headR * 0.19, 10, 24);
+        ringGeo.rotateX(Math.PI * 0.5);
+        ringGeo.scale(sx, 1, sz);
+        addPart(ringGeo, ringColor, 'khan_van_ring', [0, ry * 0.56, -0.02], [-0.08, 0, 0]);
+        break;
+      }
+
+      case 'mu_canh_chuon': {
+        const capColor = this.spec.hair_or_hat.fixedColor ?? '#1e1b18';
+        const goldColor = this.spec.hair_or_hat.secondaryColor ?? '#eab308';
+        const crownGeo = new THREE.CylinderGeometry(headR * 0.96, headR * 1.10, headR * 0.62, 20);
+        crownGeo.scale(sx, 1, sz);
+        addPart(crownGeo, capColor, 'mu_canh_chuon_crown', [0, ry * 0.80, -0.02]);
+        // Stepped rear court crest
+        addPart(
+          new THREE.BoxGeometry(rx * 1.18, headR * 0.50, headR * 0.34),
+          capColor,
+          'mu_canh_chuon_crest',
+          [0, ry * 1.18, -rz * 0.36]
+        );
+        // Gold forehead band
+        const goldBand = new THREE.TorusGeometry(headR * 1.10, headR * 0.048, 8, 22);
+        goldBand.rotateX(Math.PI * 0.5);
+        goldBand.scale(sx, 1, sz);
+        addPart(goldBand, goldColor, 'mu_canh_chuon_band', [0, ry * 0.52, -0.02], undefined, false);
+        // Iconic twin horizontal dragonfly wings (unmistakable from front & 3/4!)
+        for (const side of [-1, 1]) {
+          addPart(
+            new THREE.BoxGeometry(headR * 0.96, headR * 0.17, headR * 0.065),
+            capColor,
+            `mu_canh_chuon_wing_${side}`,
+            [side * (rx * 1.10 + headR * 0.42), ry * 0.86, -0.06],
+            [0, 0, side * 0.08]
+          );
+          addPart(
+            new THREE.SphereGeometry(headR * 0.10, 8, 6),
+            goldColor,
+            `mu_canh_chuon_tip_${side}`,
+            [side * (rx * 1.10 + headR * 0.88), ry * 0.90, -0.06],
+            undefined,
+            false
+          );
+        }
+        break;
+      }
+
+      case 'mu_coi': {
+        const olive = this.spec.hair_or_hat.fixedColor ?? '#5c6b42';
+        const domeGeo = new THREE.SphereGeometry(headR * 1.12, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.48);
+        domeGeo.scale(sx, sy, sz);
+        addPart(domeGeo, olive, 'mu_coi_dome', [0, ry * 0.16, -0.01], [-0.08, 0, 0]);
+        const brimGeo = new THREE.CylinderGeometry(headR * 1.14, headR * 1.42, headR * 0.11, 22);
+        brimGeo.scale(sx, 1, sz * 1.10);
+        addPart(brimGeo, olive, 'mu_coi_brim', [0, ry * 0.48, -0.01], [-0.08, 0, 0]);
+        addPart(new THREE.SphereGeometry(headR * 0.11, 10, 8), secColor, 'mu_coi_knob', [0, ry * 1.24, -0.02], undefined, false);
+        // Gold star emblem on front
+        addPart(
+          new THREE.CylinderGeometry(headR * 0.13, headR * 0.13, headR * 0.04, 5),
+          '#eab308',
+          'mu_coi_badge',
+          [0, ry * 0.72, rz * 1.08],
+          [Math.PI * 0.5, 0, 0],
+          false
+        );
+        break;
+      }
+
+      case 'mu_phot': {
+        const brimGeo = new THREE.CylinderGeometry(headR * 1.44, headR * 1.48, headR * 0.075, 24);
+        brimGeo.scale(sx, 1, sz * 1.06);
+        addPart(brimGeo, hatColor, 'mu_phot_brim', [0, ry * 0.54, -0.02], [-0.08, 0, 0]);
+        const crownGeo = new THREE.CylinderGeometry(headR * 0.90, headR * 1.08, headR * 0.64, 20);
+        crownGeo.scale(sx, 1, sz);
+        addPart(crownGeo, hatColor, 'mu_phot_crown', [0, ry * 0.86, -0.02], [-0.08, 0, 0]);
+        const ribbon = new THREE.TorusGeometry(headR * 1.08, headR * 0.055, 8, 22);
+        ribbon.rotateX(Math.PI * 0.5);
+        ribbon.scale(sx, 1, sz);
+        addPart(ribbon, secColor, 'mu_phot_ribbon', [0, ry * 0.62, -0.02], [-0.08, 0, 0], false);
+        break;
+      }
+
+      case 'mu_noi': {
+        const bandGeo = new THREE.TorusGeometry(headR * 1.09, headR * 0.07, 8, 22);
+        bandGeo.rotateX(Math.PI * 0.5);
+        bandGeo.scale(sx, 1, sz);
+        addPart(bandGeo, hatColor, 'mu_noi_band', [0, ry * 0.58, -0.02], [-0.06, 0, 0.18], false);
+        const puffGeo = new THREE.SphereGeometry(headR * 1.28, 22, 12);
+        puffGeo.scale(sx * 1.05, 0.38, sz * 1.05);
+        addPart(puffGeo, hatColor, 'mu_noi_puff', [headR * 0.12, ry * 0.88, -0.02], [-0.06, 0, 0.24]);
+        addPart(
+          new THREE.CylinderGeometry(headR * 0.04, headR * 0.05, headR * 0.18, 6),
+          '#1f1a18',
+          'mu_noi_stem',
+          [headR * 0.16, ry * 1.18, -0.02],
+          [0, 0, 0.22],
+          false
+        );
+        break;
+      }
+
+      case 'mu_bao_hiem': {
+        // Protective 3/4 motorbike safety helmet (headR * 1.14) + rubber brow trim + clear visor + crown stripe
+        const shellGeo = new THREE.SphereGeometry(headR * 1.14, 24, 16, 0, Math.PI * 2, 0, Math.PI * 0.58);
+        shellGeo.scale(sx, sy, sz);
+        addPart(shellGeo, hatColor, 'mu_bao_hiem_shell', [0, ry * 0.06, -0.02], [-0.14, 0, 0]);
+        // Rubber protective brow trim
+        const trimGeo = new THREE.TorusGeometry(headR * 1.13, headR * 0.05, 8, 24);
+        trimGeo.rotateX(Math.PI * 0.5);
+        trimGeo.scale(sx, 1, sz);
+        addPart(trimGeo, '#1e293b', 'mu_bao_hiem_trim', [0, ry * 0.30, -0.02], [-0.14, 0, 0], false);
+        // Center reflective crown stripe
+        addPart(
+          new THREE.BoxGeometry(headR * 0.16, headR * 0.08, rz * 1.65),
+          this.spec.palette.primary,
+          'mu_bao_hiem_stripe',
+          [0, ry * 1.14, -0.06],
+          [-0.14, 0, 0],
+          false
+        );
+        // Side visor bolts
+        for (const side of [-1, 1]) {
+          addPart(
+            new THREE.CylinderGeometry(headR * 0.09, headR * 0.09, headR * 0.06, 10),
+            '#1e293b',
+            `mu_bao_hiem_bolt_${side}`,
+            [side * (rx * 1.15), ry * 0.24, 0.02],
+            [0, 0, Math.PI * 0.5],
+            false
+          );
+        }
+        // Semi-transparent curved tinted windshield visor
+        const visorGeo = new THREE.CylinderGeometry(
+          headR * 1.18,
+          headR * 1.18,
+          ry * 0.44,
+          18,
+          1,
+          true,
+          -0.86,
+          1.72
+        );
+        visorGeo.scale(sx, 1, sz);
+        const visorBundle = createStyleToonMesh(visorGeo, {
+          color: '#38bdf8',
+          layer: 'char',
+          outline: false,
+          qualityTier: this.qualityTier,
+          name: 'mu_bao_hiem_visor',
+        });
+        visorBundle.material.transparent = true;
+        visorBundle.material.opacity = 0.34;
+        visorBundle.material.side = THREE.DoubleSide;
+        visorBundle.group.position.set(0, ry * 0.24, 0.02);
+        this.toonBundles.push(visorBundle);
+        this.headgearGroup.add(visorBundle.group);
+        break;
+      }
+
+      case 'steel_helmet_war': {
+        const steel = this.spec.hair_or_hat.fixedColor ?? '#48543a';
+        const domeGeo = new THREE.SphereGeometry(headR * 1.14, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.52);
+        domeGeo.scale(sx, sy, sz);
+        addPart(domeGeo, steel, 'steel_helmet_dome', [0, ry * 0.12, -0.02], [-0.08, 0, 0]);
+        const rimGeo = new THREE.TorusGeometry(headR * 1.15, headR * 0.075, 8, 22);
+        rimGeo.rotateX(Math.PI * 0.5);
+        rimGeo.scale(sx, 1, sz);
+        addPart(rimGeo, secColor, 'steel_helmet_rim', [0, ry * 0.36, -0.02], [-0.08, 0, 0], false);
+        break;
+      }
+
+      case 'prehistoric_bone_hair': {
+        addShortHairBase(this.spec.hair_or_hat.fixedColor ?? '#3b2416', 'caveman_hair');
+        const boneColor = this.spec.hair_or_hat.secondaryColor ?? '#f5efe2';
+        addPart(
+          new THREE.CylinderGeometry(headR * 0.08, headR * 0.08, headR * 1.12, 8),
+          boneColor,
+          'caveman_bone',
+          [0, ry * 1.18, -0.04],
+          [0, 0, Math.PI * 0.46]
+        );
+        break;
+      }
+
+      case 'diving_goggles': {
+        addShortHairBase('#231e1b', 'diver_hair');
+        const maskColor = this.spec.hair_or_hat.fixedColor ?? '#0284c7';
+        addPart(
+          new THREE.BoxGeometry(rx * 1.16, headR * 0.34, headR * 0.18),
+          maskColor,
+          'diving_mask',
+          [0, ry * 0.62, rz * 0.96]
+        );
+        addPart(
+          new THREE.CylinderGeometry(headR * 0.06, headR * 0.06, ry * 1.15, 8),
+          secColor,
+          'diving_snorkel',
+          [rx * 1.14, ry * 0.55, 0]
+        );
+        break;
+      }
+
+      case 'pirate_tricorn': {
+        const black = this.spec.hair_or_hat.fixedColor ?? '#1e1b18';
+        const crownGeo = new THREE.CylinderGeometry(headR * 0.94, headR * 1.12, headR * 0.62, 16);
+        crownGeo.scale(sx, 1, sz);
+        addPart(crownGeo, black, 'pirate_crown', [0, ry * 0.80, -0.02]);
+        for (const ang of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
+          addPart(
+            new THREE.BoxGeometry(rx * 1.50, headR * 0.44, headR * 0.11),
+            black,
+            `pirate_flap_${ang.toFixed(1)}`,
+            [Math.sin(ang) * rx * 0.82, ry * 0.72, Math.cos(ang) * rz * 0.82],
+            [0.25, ang, 0]
+          );
+        }
+        addPart(
+          new THREE.ConeGeometry(headR * 0.14, headR * 0.80, 7),
+          '#dc2626',
+          'pirate_plume',
+          [rx * 0.96, ry * 1.14, -0.06],
+          [0, 0, -0.52]
+        );
+        break;
+      }
+
+      case 'straw_sunhat': {
+        const straw = this.spec.hair_or_hat.fixedColor ?? '#f1c76e';
+        const brimGeo = new THREE.CylinderGeometry(headR * 1.72, headR * 1.78, headR * 0.07, 24);
+        brimGeo.scale(sx, 1, sz);
+        addPart(brimGeo, straw, 'straw_sunhat_brim', [0, ry * 0.56, -0.02], [-0.08, 0, 0]);
+        const crownGeo = new THREE.CylinderGeometry(headR * 0.92, headR * 1.08, headR * 0.52, 20);
+        crownGeo.scale(sx, 1, sz);
+        addPart(crownGeo, straw, 'straw_sunhat_crown', [0, ry * 0.84, -0.02], [-0.08, 0, 0]);
+        const ribbon = new THREE.TorusGeometry(headR * 1.08, headR * 0.06, 8, 22);
+        ribbon.rotateX(Math.PI * 0.5);
+        ribbon.scale(sx, 1, sz);
+        addPart(ribbon, secColor, 'straw_sunhat_ribbon', [0, ry * 0.64, -0.02], [-0.08, 0, 0], false);
+        break;
+      }
+
+      case 'scholar_cap':
+      case 'merchant_hat': {
+        const brimGeo = new THREE.CylinderGeometry(headR * 1.32, headR * 1.32, headR * 0.09, 20);
+        brimGeo.scale(sx, 1, sz);
+        addPart(brimGeo, hatColor, `${hatId}_brim`, [0, ry * 0.64, -0.02]);
+        const crownGeo = new THREE.CylinderGeometry(
+          hatId === 'merchant_hat' ? headR * 0.92 : headR * 0.82,
+          headR * 1.06,
           headR * 0.56,
           18
-        ),
-        {
-          color: hatColor,
-          layer: 'char',
-          qualityTier: this.qualityTier,
-        }
-      );
-      crown.group.position.set(0, headR * 0.94, -0.02);
-      this.toonBundles.push(crown);
-      this.headGroup.add(crown.group);
-    } else if (hatId === 'bun_elder') {
-      const hairCap = createStyleToonMesh(
-        new THREE.SphereGeometry(headR * 1.03, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.45),
-        { color: hatColor, layer: 'char', qualityTier: this.qualityTier }
-      );
-      hairCap.group.position.y = 0.04;
-      this.toonBundles.push(hairCap);
-      this.headGroup.add(hairCap.group);
+        );
+        crownGeo.scale(sx, 1, sz);
+        addPart(crownGeo, hatColor, `${hatId}_crown`, [0, ry * 0.94, -0.02]);
+        break;
+      }
 
-      const bun = createStyleToonMesh(new THREE.SphereGeometry(headR * 0.36, 14, 12), {
-        color: hatColor,
-        layer: 'char',
-        qualityTier: this.qualityTier,
-      });
-      bun.group.position.set(0, headR * 0.5, -headR * 0.96);
-      this.toonBundles.push(bun);
-      this.headGroup.add(bun.group);
-    } else if (hatId === 'bowl_cut' || hatId === 'side_part') {
-      const hair = createStyleToonMesh(
-        new THREE.SphereGeometry(headR * 1.05, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.52),
-        { color: hatColor, layer: 'char', qualityTier: this.qualityTier }
-      );
-      hair.group.scale.set(shapeScale[0], shapeScale[1], shapeScale[2]);
-      hair.group.position.set(0, 0.05, -0.03);
-      hair.group.rotation.x = -0.15;
-      this.toonBundles.push(hair);
-      this.headGroup.add(hair.group);
+      case 'hair_bun':
+      case 'bun_elder': {
+        const hairCol = this.spec.hair_or_hat.fixedColor ?? hatColor;
+        const capGeo = new THREE.SphereGeometry(headR * 1.08, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.50);
+        capGeo.scale(sx, sy, sz);
+        addPart(capGeo, hairCol, 'hair_bun_cap', [0, 0.04, -0.03], [-0.15, 0, 0]);
+        const isHighBun = hatId === 'hair_bun';
+        addPart(
+          new THREE.SphereGeometry(headR * 0.38, 14, 12),
+          hairCol,
+          'hair_bun_knot',
+          [0, isHighBun ? ry * 1.08 : ry * 0.48, isHighBun ? -rz * 0.36 : -rz * 0.96]
+        );
+        if (isHighBun) {
+          addPart(
+            new THREE.CylinderGeometry(headR * 0.032, headR * 0.032, headR * 1.04, 8),
+            secColor,
+            'hair_bun_pin',
+            [0, ry * 1.08, -rz * 0.36],
+            [0, 0, Math.PI * 0.42],
+            false
+          );
+        }
+        break;
+      }
+
+      case 'hair_ponytail':
+      case 'braids': {
+        const hairCol = this.spec.hair_or_hat.fixedColor ?? '#26201c';
+        addShortHairBase(hairCol, 'hair_ponytail');
+        const band = new THREE.TorusGeometry(headR * 0.16, headR * 0.05, 6, 12);
+        addPart(band, secColor, 'hair_ponytail_band', [0, ry * 0.34, -rz * 1.04], undefined, false);
+        addPart(
+          new THREE.CapsuleGeometry(headR * 0.20, headR * 0.44, 6, 10),
+          hairCol,
+          'hair_ponytail_upper',
+          [0, ry * 0.12, -rz * 1.18],
+          [0.24, 0, 0]
+        );
+        addPart(
+          new THREE.CapsuleGeometry(headR * 0.15, headR * 0.42, 6, 10),
+          hairCol,
+          'hair_ponytail_lower',
+          [0, -ry * 0.34, -rz * 1.24],
+          [0.10, 0, 0]
+        );
+        break;
+      }
+
+      case 'hair_tradao': {
+        const hairCol = this.spec.hair_or_hat.fixedColor ?? '#1f1a18';
+        addShortHairBase(hairCol, 'hair_tradao');
+        for (const side of [-1, 1]) {
+          addPart(
+            new THREE.SphereGeometry(headR * 0.40, 12, 10),
+            hairCol,
+            `hair_tradao_bun_${side}`,
+            [side * rx * 0.88, ry * 0.78, -0.04]
+          );
+          const ribbon = new THREE.TorusGeometry(headR * 0.22, headR * 0.055, 6, 12);
+          addPart(
+            ribbon,
+            secColor,
+            `hair_tradao_ribbon_${side}`,
+            [side * rx * 0.72, ry * 0.66, -0.04],
+            [0, Math.PI * 0.5, -side * 0.45],
+            false
+          );
+        }
+        break;
+      }
+
+      case 'hair_slick': {
+        const hairCol = this.spec.hair_or_hat.fixedColor ?? '#1b1715';
+        const capGeo = new THREE.SphereGeometry(headR * 1.08, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.50);
+        capGeo.scale(sx, sy, sz);
+        addPart(capGeo, hairCol, 'hair_slick_cap', [0, 0.04, -0.03], [-0.15, 0, 0]);
+        const pompGeo = new THREE.SphereGeometry(headR * 0.42, 14, 10);
+        pompGeo.scale(1.42, 0.68, 1.28);
+        addPart(pompGeo, hairCol, 'hair_slick_pomp', [rx * 0.14, ry * 0.90, rz * 0.48], [0, 0, -0.14]);
+        break;
+      }
+
+      case 'hair_bald_wisps': {
+        const silver = this.spec.hair_or_hat.fixedColor ?? '#d9d4cc';
+        for (const side of [-1, 1]) {
+          const tuftGeo = new THREE.SphereGeometry(headR * 0.26, 10, 8);
+          tuftGeo.scale(0.68, 0.88, 1.38);
+          addPart(tuftGeo, silver, `hair_wisps_side_${side}`, [side * rx * 0.98, ry * 0.08, -rz * 0.18]);
+        }
+        for (let w = -1; w <= 1; w++) {
+          addPart(
+            new THREE.CylinderGeometry(headR * 0.024, headR * 0.024, headR * 0.30, 5),
+            silver,
+            `hair_wisp_top_${w + 1}`,
+            [w * headR * 0.12, ry * 1.06, 0.02],
+            [0, 0, w * 0.35],
+            false
+          );
+        }
+        break;
+      }
+
+      case 'hair_curly': {
+        const curlCol = this.spec.hair_or_hat.fixedColor ?? '#29211c';
+        const puffs = 12;
+        for (let i = 0; i < puffs; i++) {
+          const phi = (i / puffs) * Math.PI * 2;
+          const frontness = Math.cos(phi);
+          const minEl = frontness > 0 ? 0.56 + frontness * 0.12 : 0.20;
+          const el = i % 2 === 0 ? minEl : minEl + 0.24;
+          addPart(
+            new THREE.SphereGeometry(headR * 0.34, 10, 8),
+            curlCol,
+            `hair_curly_puff_${i}`,
+            [
+              Math.cos(el) * Math.sin(phi) * rx * 1.06,
+              Math.sin(el) * ry + headR * 0.08,
+              Math.cos(el) * Math.cos(phi) * rz * 1.06,
+            ],
+            undefined,
+            i % 2 === 0
+          );
+        }
+        addPart(new THREE.SphereGeometry(headR * 0.44, 12, 8), curlCol, 'hair_curly_top', [0, ry * 1.12, -0.02]);
+        break;
+      }
+
+      case 'hair_short':
+      case 'bowl_cut':
+      case 'side_part': {
+        const hairCol = this.spec.hair_or_hat.fixedColor ?? (hatId === 'hair_short' ? '#231e1b' : hatColor);
+        addShortHairBase(hairCol, hatId);
+        break;
+      }
+
+      default: {
+        // Mandatory fallback: sculpted short-hair cap hugging the crown so NO character ever renders accidentally bald!
+        addShortHairBase('#231e1b', 'default_short_hair');
+        break;
+      }
     }
+  }
+
+  /**
+   * Global Face Fill Lighting Protection:
+   * Automatically protects face brightness & warm skin fidelity in dark/cool presets
+   * (`night`, `dusk`, `cinematic`, `moonlight`, `dramatic`, `cold_indoor`, `cool_indoor`, `storm_dark`, `neon`, `stage`).
+   */
+  public setFaceFillForLighting(presetOrTime?: string | null): FaceFillProfile {
+    const profile = computeFaceFillProfile(presetOrTime);
+    this.faceFillState = profile;
+    this.faceFillLight.color.set(profile.fillLightColor);
+    this.faceFillLight.intensity = profile.fillLightIntensity;
+    this.faceFillLight.distance = profile.fillLightDistance;
+    this.faceFillLight.castShadow = false;
+
+    this.headMaterial.emissive
+      .copy(this.baseSkinColor)
+      .lerp(new THREE.Color(profile.emissiveTintHex), 0.30);
+    this.headMaterial.emissiveIntensity = profile.emissiveIntensity;
+    return profile;
+  }
+
+  public getFaceFillState(): FaceFillProfile {
+    return this.faceFillState;
   }
 
   public setQualityTier(tier: QualityTier): void {
@@ -641,10 +1653,14 @@ export class Actor3DRig {
       const obj = createPropFn(propId, this.qualityTier);
       if (obj) {
         if (meta) {
-          obj.position.set(meta.handOffset[0], meta.handOffset[1], meta.handOffset[2]);
+          const offset = meta.gripOffset ?? meta.handOffset;
+          obj.position.set(offset[0], offset[1], offset[2]);
+          const rot = meta.gripRotation ?? [0, 0, 0];
+          obj.rotation.set(rot[0], rot[1], rot[2]);
         } else {
           // Fallback: hold prop visibly forward & clear of chest/chin
           obj.position.set(0.05, -0.02, 0.12);
+          obj.rotation.set(0, 0, 0);
         }
         this.rightHandGroup.add(obj);
         this.currentPropObject = obj;
@@ -661,11 +1677,15 @@ export class Actor3DRig {
     return this.currentHoldingPropId;
   }
 
+  public getHeadRadiusMeters(): number {
+    return this.headRadiusNative * this.spec.height_ch * this.root.scale.y;
+  }
+
   public getHeadTopWorldPos(target: THREE.Vector3): THREE.Vector3 {
     this.root.updateMatrixWorld(true);
     this.headGroup.getWorldPosition(target);
-    // Scale the head-top offset by root world scale so V3 real-meter scenes don't float FX up to the ceiling
-    target.y += 0.56 * this.spec.height_ch * this.root.scale.y;
+    // Include TRUE measured chibi head + hat/hair crown scaled by root world scale
+    target.y += this.headCrownLocalTopY * this.spec.height_ch * this.root.scale.y;
     return target;
   }
 
@@ -821,26 +1841,28 @@ export class Actor3DRig {
     const lieBlend = THREE.MathUtils.clamp(inter?.lieBlend ?? 0, 0, 1);
     const crouchBlend = THREE.MathUtils.clamp(inter?.crouchBlend ?? 0, 0, 1);
     const rideBlend = THREE.MathUtils.clamp(inter?.rideBlend ?? 0, 0, 1);
-    const walkWeight = THREE.MathUtils.clamp(inter?.walkWeight ?? 0, 0, 1);
+    const postureLock = Math.max(sitBlend, kneelBlend, lieBlend, rideBlend);
+    // Completely zero out walk/idle oscillation whenever seated, kneeling, or lying down!
+    const walkWeight = THREE.MathUtils.clamp(inter?.walkWeight ?? 0, 0, 1) * (1 - postureLock);
     const walkPhase = inter?.walkPhaseRad ?? 0;
 
-    // Seated pelvis alignment: if a real chair seat height is provided, rest pelvis cleanly ON TOP
-    // of the seat surface (+0.048 native hip thickness) so the actor NEVER sinks through the seat slab!
+    // Seated pelvis alignment: snap pelvis accurately onto seatHeightNative (+0.036 native hip cushion thickness)
+    // so actor NEVER floats in mid-air or sinks through the chair/sofa slab!
     const legLen = TOKENS.limb.legLength * this.spec.body.scale[1];
     const defaultSeatedPelvisY = Math.max(
-      TOKENS.limb.footHeight + legLen * 0.54,
-      pose.pelvisY - legLen * 0.40
+      TOKENS.limb.footHeight + legLen * 0.42,
+      pose.pelvisY - legLen * 0.42
     );
     const targetSeatedPelvisY =
       typeof inter?.seatHeightNative === 'number' && Number.isFinite(inter.seatHeightNative)
         ? Math.max(
-            TOKENS.limb.footHeight + legLen * 0.52,
-            inter.seatHeightNative / Math.max(0.25, this.spec.height_ch) + 0.048
+            TOKENS.limb.footHeight + legLen * 0.25,
+            inter.seatHeightNative / Math.max(0.25, this.spec.height_ch) + 0.044
           )
         : defaultSeatedPelvisY;
     const walkBounce = walkWeight * (Math.abs(Math.cos(walkPhase)) * 0.032 - 0.01);
     let effectivePelvisY =
-      THREE.MathUtils.lerp(pose.pelvisY, targetSeatedPelvisY, sitBlend) + walkBounce * (1 - sitBlend);
+      THREE.MathUtils.lerp(pose.pelvisY, targetSeatedPelvisY, sitBlend) + walkBounce;
 
     // Apply additional Phase 1 posture height offsets cleanly
     if (kneelBlend > 0) {
@@ -861,8 +1883,8 @@ export class Actor3DRig {
     }
 
     // Shift hips gently back over seat center when sitting so knees clear front chair edge cleanly
-    const seatedBackZ = (pose.pelvisOffsetZ ?? 0) - sitBlend * 0.065;
-    const effectivePelvisPitchX = (pose.pelvisPitchX ?? 0) + (inter?.pelvisPitchX ?? 0) - lieBlend * Math.PI * 0.48;
+    const seatedBackZ = (pose.pelvisOffsetZ ?? 0) * (1 - sitBlend) - sitBlend * 0.055;
+    const effectivePelvisPitchX = (pose.pelvisPitchX ?? 0) * (1 - sitBlend) + (inter?.pelvisPitchX ?? 0) - lieBlend * Math.PI * 0.48;
 
     this.squashRoot.scale.set(
       this.spec.height_ch * squashScale.x,
@@ -870,9 +1892,8 @@ export class Actor3DRig {
       this.spec.height_ch * squashScale.z
     );
 
-    const postureLock = Math.max(sitBlend, kneelBlend, lieBlend, rideBlend);
     this.pelvisGroup.position.set(
-      holdOffsetX * (1 - postureLock * 0.75),
+      holdOffsetX * (1 - postureLock),
       effectivePelvisY,
       seatedBackZ
     );
@@ -880,10 +1901,11 @@ export class Actor3DRig {
 
     const torsoLeanExtra = (inter?.torsoLeanX ?? 0) + crouchBlend * 0.30 + kneelBlend * 0.10;
     const torsoYawExtra = inter?.torsoYawY ?? 0;
+    const idleBodyDamp = 1 - postureLock * 0.85;
     this.torsoGroup.rotation.set(
-      pose.bodyTiltX + bodySpec.lean + pitchExtra * 0.45 + torsoLeanExtra + walkWeight * 0.06,
-      pose.bodyYaw + torsoYawExtra + walkWeight * Math.sin(walkPhase) * 0.07,
-      pose.bodyTiltZ
+      pose.bodyTiltX * idleBodyDamp + bodySpec.lean + pitchExtra * 0.45 + torsoLeanExtra + walkWeight * 0.06,
+      pose.bodyYaw * idleBodyDamp + torsoYawExtra + walkWeight * Math.sin(walkPhase) * 0.07,
+      pose.bodyTiltZ * idleBodyDamp
     );
 
     const headNodExtra = (inter?.headNodX ?? 0) - crouchBlend * 0.18 + lieBlend * 0.10;
@@ -895,6 +1917,12 @@ export class Actor3DRig {
       pose.headTiltZ + headTiltExtra
     );
 
+    // Seated resting arm targets: hands rest naturally on thighs / armrests when NOT holding props
+    const sitRestShoulderX = -0.44;
+    const sitRestElbowBend = 0.78;
+    const sitRestShoulderZL = 0.10 - this.armBellySpreadRad;
+    const sitRestShoulderZR = -0.10 + this.armBellySpreadRad;
+
     if (actingOpts?.leftArmOverride) {
       const l = actingOpts.leftArmOverride;
       this.leftShoulderGroup.rotation.set(l.shoulderX, l.shoulderY ?? 0, l.shoulderZ);
@@ -903,15 +1931,18 @@ export class Actor3DRig {
       this.setLeftHandPose(l.handPose ?? 'relaxed');
     } else {
       this.leftHandGroup.rotation.set(0, 0, 0);
-      this.setLeftHandPose(pose.leftHandPose ?? 'relaxed');
+      this.setLeftHandPose(sitBlend > 0.5 ? 'relaxed' : (pose.leftHandPose ?? 'relaxed'));
       const walkArmL = walkWeight * -Math.sin(walkPhase) * 0.46;
+      const baseLeftX = THREE.MathUtils.lerp(pose.leftShoulderRotX, walkArmL, walkWeight);
+      const baseLeftZ = pose.leftShoulderRotZ + shoulderDrop - this.armBellySpreadRad;
+      const baseLeftElbow = THREE.MathUtils.lerp(pose.leftElbowBend, 0.32, walkWeight);
       this.leftShoulderGroup.rotation.set(
-        THREE.MathUtils.lerp(pose.leftShoulderRotX, walkArmL, walkWeight),
+        THREE.MathUtils.lerp(baseLeftX, sitRestShoulderX, sitBlend),
         0,
-        pose.leftShoulderRotZ + shoulderDrop
+        THREE.MathUtils.lerp(baseLeftZ, sitRestShoulderZL, sitBlend)
       );
       this.leftElbowGroup.rotation.set(
-        -THREE.MathUtils.lerp(pose.leftElbowBend, 0.32, walkWeight),
+        -THREE.MathUtils.lerp(baseLeftElbow, sitRestElbowBend, sitBlend),
         0,
         0
       );
@@ -926,21 +1957,38 @@ export class Actor3DRig {
     } else {
       this.rightHandGroup.rotation.set(0, 0, 0);
       if (!this.currentHoldingPropId) {
-        this.setHandPose(pose.rightHandPose ?? 'relaxed');
+        this.setHandPose(sitBlend > 0.5 ? 'relaxed' : (pose.rightHandPose ?? 'relaxed'));
       }
       const holdAdjustX = this.currentHoldingPropId ? -0.22 : 0;
       const holdAdjustZ = this.currentHoldingPropId ? -0.18 : 0;
       const walkArmR = this.currentHoldingPropId ? -0.78 : Math.sin(walkPhase) * 0.46;
-      this.rightShoulderGroup.rotation.set(
-        THREE.MathUtils.lerp(pose.rightShoulderRotX + holdAdjustX, walkArmR, walkWeight),
-        0,
-        pose.rightShoulderRotZ + holdAdjustZ - shoulderDrop
-      );
-      this.rightElbowGroup.rotation.set(
-        -THREE.MathUtils.lerp(pose.rightElbowBend, this.currentHoldingPropId ? 0.92 : 0.32, walkWeight),
-        0,
-        0
-      );
+      const baseRightX = THREE.MathUtils.lerp(pose.rightShoulderRotX + holdAdjustX, walkArmR, walkWeight);
+      const baseRightZ = pose.rightShoulderRotZ + holdAdjustZ - shoulderDrop + this.armBellySpreadRad;
+      const baseRightElbow = THREE.MathUtils.lerp(pose.rightElbowBend, this.currentHoldingPropId ? 0.92 : 0.32, walkWeight);
+      if (this.currentHoldingPropId) {
+        // Seated while holding a prop: hold steadily in front of torso without walk/idle sway
+        this.rightShoulderGroup.rotation.set(
+          THREE.MathUtils.lerp(baseRightX, -0.58, sitBlend),
+          0,
+          THREE.MathUtils.lerp(baseRightZ, -0.14 + this.armBellySpreadRad, sitBlend)
+        );
+        this.rightElbowGroup.rotation.set(
+          -THREE.MathUtils.lerp(baseRightElbow, 0.96, sitBlend),
+          0,
+          0
+        );
+      } else {
+        this.rightShoulderGroup.rotation.set(
+          THREE.MathUtils.lerp(baseRightX, sitRestShoulderX, sitBlend),
+          0,
+          THREE.MathUtils.lerp(baseRightZ, sitRestShoulderZR, sitBlend)
+        );
+        this.rightElbowGroup.rotation.set(
+          -THREE.MathUtils.lerp(baseRightElbow, sitRestElbowBend, sitBlend),
+          0,
+          0
+        );
+      }
     }
 
     // Update dynamic liquid height inside any drinkable prop during sipping (water glass, tea cup, coffee mug, iced drink, canteen)
@@ -961,18 +2009,19 @@ export class Actor3DRig {
     const liftL = Math.max(0, Math.cos(walkPhase));
     const liftR = Math.max(0, -Math.cos(walkPhase));
 
-    let hipL = THREE.MathUtils.lerp(pose.leftHipRotX, stride * 0.46, walkWeight);
-    let hipR = THREE.MathUtils.lerp(pose.rightHipRotX, -stride * 0.46, walkWeight);
-    let kneeL = THREE.MathUtils.lerp(pose.leftKneeBend, 0.08 + liftL * 0.42, walkWeight);
-    let kneeR = THREE.MathUtils.lerp(pose.rightKneeBend, 0.08 + liftR * 0.42, walkWeight);
-    let hipSpreadL = pose.leftHipRotZ ?? 0;
-    let hipSpreadR = pose.rightHipRotZ ?? 0;
+    // Damp standing/idle leg angles cleanly to 0 before blending into seated 90° angles
+    let hipL = THREE.MathUtils.lerp(pose.leftHipRotX * (1 - sitBlend), stride * 0.46, walkWeight);
+    let hipR = THREE.MathUtils.lerp(pose.rightHipRotX * (1 - sitBlend), -stride * 0.46, walkWeight);
+    let kneeL = THREE.MathUtils.lerp(pose.leftKneeBend * (1 - sitBlend), 0.08 + liftL * 0.42, walkWeight);
+    let kneeR = THREE.MathUtils.lerp(pose.rightKneeBend * (1 - sitBlend), 0.08 + liftR * 0.42, walkWeight);
+    let hipSpreadL = (pose.leftHipRotZ ?? 0) * (1 - sitBlend);
+    let hipSpreadR = (pose.rightHipRotZ ?? 0) * (1 - sitBlend);
 
-    // Seated angles: thighs rest flat horizontally (-1.48 rad), knees bend vertically (+1.48 rad)
-    hipL = THREE.MathUtils.lerp(hipL, -1.48, sitBlend);
-    kneeL = THREE.MathUtils.lerp(kneeL, 1.48, sitBlend);
-    hipR = THREE.MathUtils.lerp(hipR, -1.48, sitBlend);
-    kneeR = THREE.MathUtils.lerp(kneeR, 1.48, sitBlend);
+    // Exact seated biomechanics: thighs bend 90° forward (-π/2), knees bend 90° downward (+π/2)
+    hipL = THREE.MathUtils.lerp(hipL, -Math.PI * 0.5, sitBlend);
+    kneeL = THREE.MathUtils.lerp(kneeL, Math.PI * 0.5, sitBlend);
+    hipR = THREE.MathUtils.lerp(hipR, -Math.PI * 0.5, sitBlend);
+    kneeR = THREE.MathUtils.lerp(kneeR, Math.PI * 0.5, sitBlend);
 
     // Kneel blend
     if (kneelBlend > 0) {

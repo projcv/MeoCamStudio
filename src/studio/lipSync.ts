@@ -173,14 +173,15 @@ export interface ApplyTtsTimingsOptions {
   speakerSwitchGapSec?: number;
   /** Extra pause at the end of a shot/scene change (default 0.65s) */
   shotBreakGapSec?: number;
-  /** Optional script metadata per line id to insert natural pauses */
-  lineMeta?: Record<string, { speaker?: string; shotBreakBefore?: boolean }>;
+  /** Optional script metadata per line id to insert natural & explicit pauses */
+  lineMeta?: Record<string, { speaker?: string; shotBreakBefore?: boolean; pauseSec?: number }>;
 }
 
 /**
  * Rebuilds timings.json with real durations returned by VieNeu-TTS batch synthesis,
- * trimming leading/trailing silence via RMS envelope (like RenderVidTool) and adding
- * natural pauses between speakers/shots instead of running lines together continuously.
+ * trimming leading/trailing silence via RMS envelope (like RenderVidTool), honoring
+ * explicit `pause=<sec>` directives as real silent gaps in both video & audio timelines,
+ * and adding natural pauses between speakers/shots.
  */
 export function applyTtsDurationsToTimings(
   baseTimings: Timings,
@@ -195,11 +196,15 @@ export function applyTtsDurationsToTimings(
 
   let cursor = introLeadSec;
   let prevSpeaker: string | undefined;
+  let prevExplicitPauseSec = 0;
 
   const nextLines = baseTimings.lines.map((line, idx) => {
     const meta = lineMeta?.[line.id];
     if (idx > 0) {
-      if (meta?.shotBreakBefore) {
+      if (prevExplicitPauseSec > 0) {
+        // Previous line already advanced cursor by its exact explicit `pause=<sec>`
+        cursor += meta?.shotBreakBefore ? Math.min(0.25, shotBreakGapSec * 0.35) : 0;
+      } else if (meta?.shotBreakBefore) {
         cursor += shotBreakGapSec;
       } else if (meta?.speaker && prevSpeaker && meta.speaker !== prevSpeaker) {
         cursor += speakerSwitchGapSec;
@@ -247,7 +252,13 @@ export function applyTtsDurationsToTimings(
       return { w: w.w, s: ws, e: Math.max(ws + 0.06, we) };
     });
 
-    cursor = end;
+    const explicitPause =
+      typeof meta?.pauseSec === 'number' && Number.isFinite(meta.pauseSec) && meta.pauseSec > 0
+        ? Math.min(10, meta.pauseSec)
+        : 0;
+    prevExplicitPauseSec = explicitPause;
+    cursor = Number((end + explicitPause).toFixed(3));
+
     return {
       ...line,
       wav: entry ? entry.audioUrl : line.wav,
@@ -261,7 +272,7 @@ export function applyTtsDurationsToTimings(
   return {
     version: 1,
     audio_sr: 48000,
-    total_sec: Number((cursor + 0.5).toFixed(3)),
+    total_sec: Number((cursor + (prevExplicitPauseSec > 0 ? 0.15 : 0.5)).toFixed(3)),
     lines: nextLines,
   };
 }

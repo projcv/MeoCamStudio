@@ -34,6 +34,13 @@ import {
 import { parseActChain } from '../studio-core/src/engine/interaction/verbs';
 import { EngineStateManager } from '../studio-core/src/engine/core/StateManager';
 import { INTERACTIVE_PROP_CATALOG } from '../studio-core/src/packs/storytelling/propCatalog';
+import {
+  BGM_ID_SET,
+  LIGHTING_PRESETS,
+  SFX_ID_SET,
+  WEATHER_PRESETS,
+  resolveLightingPreset,
+} from '../studio-core/src/registry/ssot';
 import { TOKENS, type ActionType, type CameraIntent, type MoodType } from '../studio-core/src/tokens/tokens';
 import type { ExpressionId } from '../studio-core/src/tokens/face';
 import type { TimeOfDay } from '../studio-core/src/tokens/style';
@@ -82,6 +89,10 @@ const INTERIOR_SCENE_IDS = new Set<string>([
   'podcast_studio',
   'classroom_vn',
   'modern_office',
+  'kitchen_home',
+  'living_room_modern',
+  'workshop_garage',
+  'hospital_clinic',
 ]);
 
 const HISTORICAL_RURAL_SCENES = new Set<string>([
@@ -90,6 +101,7 @@ const HISTORICAL_RURAL_SCENES = new Set<string>([
   'corridor_night',
   'village_yard',
   'temple_courtyard',
+  'rice_field_farm',
 ]);
 
 const MODERN_SCENES = new Set<string>([
@@ -98,7 +110,24 @@ const MODERN_SCENES = new Set<string>([
   'classroom_vn',
   'modern_office',
   'night_street_neon',
+  'kitchen_home',
+  'living_room_modern',
+  'workshop_garage',
+  'hospital_clinic',
+  'train_station',
+  'city_street_day',
+  'park_garden',
 ]);
+
+const LIGHTING_DIRECTION_PRESETS: Readonly<Record<string, [number, number, number]>> = {
+  left: [-7.5, 6.5, 4.0],
+  right: [7.5, 6.5, 4.0],
+  front: [0.5, 6.2, 8.0],
+  back: [0.5, 6.8, -7.5],
+  top: [0.5, 11.0, 1.5],
+};
+
+const LOW_POSTURE_STATES = new Set<string>(['sit', 'kneel', 'lie_down', 'crouch']);
 
 const MODERN_TECH_IDS = new Set<string>([
   'smartphone',
@@ -490,7 +519,13 @@ export function parseAndValidateScript(
       ? { knownObjectIds: knownObjectIdsOrOptions }
       : ((knownObjectIdsOrOptions as ScriptValidationOptions | undefined) ?? {});
 
-  const { knownObjectIds, knownObjectAnims, knownCharIds, knownSfxIds, knownBgmIds } = options;
+  const {
+    knownObjectIds,
+    knownObjectAnims,
+    knownCharIds,
+    knownSfxIds = SFX_ID_SET,
+    knownBgmIds = BGM_ID_SET,
+  } = options;
 
   const issues: ScriptValidationIssue[] = [];
   const rawLines = markdown.replace(/\r\n/g, '\n').split('\n');
@@ -552,7 +587,7 @@ export function parseAndValidateScript(
   // Stateful per-scene continuity tracking (resets on every ## @scene)
   const stateManager = new EngineStateManager();
   stateManager.resetForScene(currentScene);
-  const seatedActors = new Set<string>();
+  const lowPostureActors = new Set<string>();
   const heldPropsByActor = new Map<string, Set<string>>();
   let recentSceneCams: Array<CameraIntent | undefined> = [];
 
@@ -577,7 +612,7 @@ export function parseAndValidateScript(
       currentWeather = undefined;
       currentLighting = undefined;
       currentSceneObjects = [];
-      seatedActors.clear();
+      lowPostureActors.clear();
       heldPropsByActor.clear();
       recentSceneCams = [];
       stateManager.resetForScene(currentScene);
@@ -603,7 +638,7 @@ export function parseAndValidateScript(
           severity: 'error',
           code: 'INVALID_WEATHER',
           lineNumber: lineNo,
-          message: `Thời tiết @weather "${rawType}" không hợp lệ (chỉ nhận ${WeatherTypeSchema.options.join('|')}).`,
+          message: `Thời tiết @weather "${rawType}" không hợp lệ (chỉ nhận ${WEATHER_PRESETS.join('|')}).`,
         });
         continue;
       }
@@ -662,11 +697,13 @@ export function parseAndValidateScript(
           severity: 'error',
           code: 'INVALID_LIGHTING',
           lineNumber: lineNo,
-          message: `Preset ánh sáng @lighting "${rawPreset}" không hợp lệ (chỉ nhận ${LightingPresetSchema.options.join('|')}).`,
+          message: `Preset ánh sáng @lighting "${rawPreset}" không hợp lệ (chỉ nhận ${LIGHTING_PRESETS.join('|')}).`,
         });
         continue;
       }
-      const lDraft: Record<string, unknown> = { preset: presetCheck.data };
+      // Map alias presets (e.g. cool_indoor -> cold_indoor) via SSOT resolver
+      const resolvedPreset = resolveLightingPreset(presetCheck.data) ?? presetCheck.data;
+      const lDraft: Record<string, unknown> = { preset: resolvedPreset };
       let lightingParamOk = true;
       for (const tok of toks.slice(1)) {
         const eq = tok.indexOf('=');
@@ -675,6 +712,34 @@ export function parseAndValidateScript(
         const rawV = tok.slice(eq + 1).trim();
         if (k === 'color') {
           lDraft.color = rawV;
+          continue;
+        }
+        if (k === 'direction') {
+          const dirLower = rawV.toLowerCase();
+          const presetDir = LIGHTING_DIRECTION_PRESETS[dirLower];
+          if (presetDir) {
+            lDraft.direction = presetDir;
+          } else {
+            const vecMatch = rawV.match(/^\(([-\d.]+),([-\d.]+),([-\d.]+)\)$/);
+            if (
+              vecMatch?.[1] &&
+              vecMatch[2] &&
+              vecMatch[3] &&
+              Number.isFinite(Number(vecMatch[1])) &&
+              Number.isFinite(Number(vecMatch[2])) &&
+              Number.isFinite(Number(vecMatch[3]))
+            ) {
+              lDraft.direction = [Number(vecMatch[1]), Number(vecMatch[2]), Number(vecMatch[3])];
+            } else {
+              lightingParamOk = false;
+              issues.push({
+                severity: 'error',
+                code: 'INVALID_LIGHTING',
+                lineNumber: lineNo,
+                message: `Hướng chiếu @lighting direction="${rawV}" không hợp lệ (chỉ nhận left|right|front|back|top hoặc tọa độ (x,y,z)).`,
+              });
+            }
+          }
           continue;
         }
         if (k === 'enabled') {
@@ -1168,10 +1233,11 @@ export function parseAndValidateScript(
       }
     }
 
-    // Phase 1 Crowd Animation Parameters (`extras_act`, `extras_delay`, `extras_stagger`, `extras_intensity`, `extras_formation`, `extras_target`)
+    // Phase 1 Crowd Animation Parameters (`extras_action` canonical, `extras_act` alias, `extras_delay`, `extras_stagger`, `extras_intensity`, `extras_formation`, `extras_target`)
     let crowdDirective: CrowdDirective | undefined;
+    const rawCrowdAttr = attrs.extras_action ?? attrs.extras_act;
     const hasCrowdParams =
-      attrs.extras_act !== undefined ||
+      rawCrowdAttr !== undefined ||
       attrs.extras_delay !== undefined ||
       attrs.extras_stagger !== undefined ||
       attrs.extras_intensity !== undefined ||
@@ -1179,7 +1245,7 @@ export function parseAndValidateScript(
       attrs.extras_target !== undefined;
 
     if (hasCrowdParams) {
-      const rawCrowdAct = (attrs.extras_act ?? 'idle').toLowerCase();
+      const rawCrowdAct = (rawCrowdAttr ?? 'idle').toLowerCase();
       const actCheck = CrowdActionSchema.safeParse(rawCrowdAct);
       if (!actCheck.success) {
         issues.push({
@@ -1187,7 +1253,7 @@ export function parseAndValidateScript(
           code: 'INVALID_CROWD_ACTION',
           lineNumber: lineNo,
           lineId: id,
-          message: `Hành động đám đông extras_act="${attrs.extras_act}" ở câu ${id} không hợp lệ (chỉ nhận ${CrowdActionSchema.options.join('|')}).`,
+          message: `Hành động đám đông extras_action="${rawCrowdAttr}" ở câu ${id} không hợp lệ (chỉ nhận ${CrowdActionSchema.options.join('|')}).`,
         });
       } else {
         const cDraft: Record<string, unknown> = { action: actCheck.data };
@@ -1269,7 +1335,7 @@ export function parseAndValidateScript(
       }
     }
 
-    // Optional v2 act=verb(arg);verb2(arg2) with stateful sit/stand_up & prop/verb validation
+    // Optional v2 act=verb(arg);verb2(arg2) with stateful sit/kneel/lie_down/crouch -> stand_up & prop/verb validation
     const actSteps: InteractionStep[] = [];
     const actorHeld = heldPropsByActor.get(speaker) ?? new Set<string>();
     heldPropsByActor.set(speaker, actorHeld);
@@ -1294,19 +1360,21 @@ export function parseAndValidateScript(
         actSteps.push({ verb, args: st.args });
 
         const targetArg = st.args[0];
-        if (verb === 'sit') {
-          seatedActors.add(speaker);
+        if (LOW_POSTURE_STATES.has(verb)) {
+          lowPostureActors.add(speaker);
         } else if (verb === 'stand_up') {
-          if (!seatedActors.has(speaker)) {
+          if (!lowPostureActors.has(speaker)) {
             issues.push({
               severity: 'warning',
               code: 'INVALID_STAND_UP',
               lineNumber: lineNo,
               lineId: id,
-              message: `Câu ${id} gọi stand_up(${targetArg ?? ''}) nhưng "${speaker}" chưa ngồi (sit) trong cảnh "${currentScene}".`,
+              message: `Câu ${id} gọi stand_up(${targetArg ?? ''}) nhưng "${speaker}" chưa ngồi/quỳ/nằm (sit/kneel/lie_down/crouch) trong cảnh "${currentScene}".`,
             });
           }
-          seatedActors.delete(speaker);
+          lowPostureActors.delete(speaker);
+        } else if (verb === 'stand') {
+          lowPostureActors.delete(speaker);
         } else if (PROP_TARGET_VERBS.has(verb) && targetArg) {
           const supported = PROP_VERB_SUPPORT.get(targetArg);
           if (supported && !supported.has(verb)) {
@@ -1339,6 +1407,15 @@ export function parseAndValidateScript(
             actorHeld.delete(targetArg);
           }
         }
+      }
+    }
+
+    // Also update low-posture tracking from standalone action= after act= has been validated on this line
+    if (action) {
+      if (LOW_POSTURE_STATES.has(action)) {
+        lowPostureActors.add(speaker);
+      } else if (action === 'stand_up' || action === 'stand') {
+        lowPostureActors.delete(speaker);
       }
     }
 

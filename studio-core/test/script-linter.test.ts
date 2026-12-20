@@ -91,7 +91,7 @@ describe('Studio 3D Script Linter, Skill Spec v2.0 & Sample Fixtures (Phases 1�
     expect(guide.bgmIds.length).toBeGreaterThanOrEqual(10);
     expect(guide.supportedVoiceTags.length).toBeGreaterThanOrEqual(9);
 
-    expect(md).toContain('SKILL TẠO KỊCH BẢN HOẠT HÌNH 3D (STUDIO 3D RENDER — v3.0');
+    expect(md).toContain('SKILL TẠO KỊCH BẢN HOẠT HÌNH 3D (STUDIO 3D RENDER — v3.1');
     expect(md).toContain('Định nghĩa `visual=host`');
     expect(md).toContain('chair_spot');
     expect(md).toContain('chair_approach');

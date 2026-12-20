@@ -97,12 +97,37 @@ export const CAMERA_PARAM_KEYS = [
   'close_up',
   'two_shot',
   'framing',
+  'slow',
+  'dynamic',
 ] as const;
 
-export const WEATHER_PARAM_KEYS = ['intensity', 'wind', 'fog', 'cloud'] as const;
-export const LIGHTING_PARAM_KEYS = ['temp', 'intensity', 'duration', 'preset'] as const;
+export const WEATHER_PARAM_KEYS = [
+  'intensity',
+  'wind',
+  'wind_dir',
+  'fog',
+  'cloud',
+  'rain_density',
+  'fog_density',
+  'snow_intensity',
+  'duration',
+  'hold',
+] as const;
+export const LIGHTING_PARAM_KEYS = [
+  'preset',
+  'intensity',
+  'temp',
+  'color',
+  'direction',
+  'fill',
+  'rim',
+  'enabled',
+  'duration',
+] as const;
 export const CROWD_PARAM_KEYS = [
+  'extras_action',
   'extras_act',
+  'extras_target',
   'extras_delay',
   'extras_stagger',
   'extras_intensity',

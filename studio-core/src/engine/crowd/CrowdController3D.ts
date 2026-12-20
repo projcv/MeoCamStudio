@@ -189,5 +189,50 @@ export function evaluateCrowdFrame(params: {
     });
   }
 
-  return results;
+  // CỤM 3 Anti-Body-Clipping Spacing: enforce >= 0.95m horizontal separation
+  // between extras and the focal speaker/center AND pairwise between all extras!
+  const minSpacing = Math.max(0.95, 0.95 * scale);
+  const mutablePos = results.map((r) => [r.position[0], r.position[1], r.position[2]] as [number, number, number]);
+
+  for (let pass = 0; pass < 3; pass++) {
+    // Keep extras clear of focal lookTarget / speaker
+    for (let i = 0; i < mutablePos.length; i++) {
+      const p = mutablePos[i]!;
+      const dx = p[0] - lookX;
+      const dz = p[2] - lookZ;
+      const d = Math.hypot(dx, dz);
+      if (d < minSpacing) {
+        const angle = d > 1e-4 ? Math.atan2(dx, dz) : ((i + 1) * 1.15);
+        p[0] = lookX + Math.sin(angle) * minSpacing;
+        p[2] = lookZ + Math.cos(angle) * minSpacing;
+      }
+    }
+    // Pairwise separation among extras
+    for (let i = 0; i < mutablePos.length; i++) {
+      for (let j = i + 1; j < mutablePos.length; j++) {
+        const a = mutablePos[i]!;
+        const b = mutablePos[j]!;
+        const dx = b[0] - a[0];
+        const dz = b[2] - a[2];
+        const d = Math.hypot(dx, dz);
+        if (d < minSpacing) {
+          const push = (minSpacing - d) * 0.52;
+          const nx = d > 1e-4 ? dx / d : Math.cos(i + j);
+          const nz = d > 1e-4 ? dz / d : Math.sin(i + j);
+          a[0] -= nx * push;
+          a[2] -= nz * push;
+          b[0] += nx * push;
+          b[2] += nz * push;
+        }
+      }
+    }
+  }
+
+  return results.map((r, idx) => ({
+    ...r,
+    position: [mutablePos[idx]![0], mutablePos[idx]![1], mutablePos[idx]![2]] as const,
+  }));
 }
+
+export const MIN_ACTOR_SPACING_M = 0.95;
+

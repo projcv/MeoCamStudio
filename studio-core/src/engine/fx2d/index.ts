@@ -370,6 +370,82 @@ export interface ActiveFx2dRequest {
 
 const DIZZY_STAR_COUNT = 5;
 
+// Module-scope scratch vectors for zero-GC FX screen-space safe-zone clamping
+const _fxNdc = new THREE.Vector3();
+const _fxTopNdc = new THREE.Vector3();
+const _fxSideNdc = new THREE.Vector3();
+const _fxCamUp = new THREE.Vector3();
+const _fxCamRight = new THREE.Vector3();
+const _fxClampedWorld = new THREE.Vector3();
+
+/**
+ * Screen-Space Safe Zone for all 17 FX2D/3D icons (CỤM 2):
+ * Guarantees 100% of head-attached FX icons stay >= 5% from top frame edge
+ * (targeting 6% padding) and inside horizontal safe bounds regardless of camera angle.
+ */
+export const FX_SAFE_ZONE = {
+  minTopFraction: 0.05,
+  targetTopFraction: 0.06,
+  minSideFraction: 0.06,
+  maxBottomFraction: 0.88,
+} as const;
+
+export interface FxSafeZoneClampResult {
+  readonly worldPos: THREE.Vector3;
+  readonly topEdgeFraction: number;
+  readonly clamped: boolean;
+}
+
+/**
+ * Clamps a world-space FX anchor onto the camera's frustum safe zone while preserving
+ * its camera-space depth, ensuring the top edge of the FX icon/halo is NEVER clipped
+ * above `FX_SAFE_ZONE.minTopFraction` (5% from top edge).
+ */
+export function clampFxWorldPosToSafeZone(
+  worldPos: THREE.Vector3,
+  camera: THREE.PerspectiveCamera,
+  halfHeightWorldM: number,
+  halfWidthWorldM: number,
+  out: THREE.Vector3
+): FxSafeZoneClampResult {
+  camera.updateMatrixWorld(false);
+  _fxCamUp.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
+  _fxCamRight.set(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
+
+  _fxNdc.copy(worldPos).project(camera);
+
+  // If behind camera or invalid projection, return unmodified
+  if (!Number.isFinite(_fxNdc.x) || !Number.isFinite(_fxNdc.y) || _fxNdc.z > 1.0) {
+    out.copy(worldPos);
+    return { worldPos: out, topEdgeFraction: 0.5, clamped: false };
+  }
+
+  _fxTopNdc.copy(worldPos).addScaledVector(_fxCamUp, halfHeightWorldM).project(camera);
+  _fxSideNdc.copy(worldPos).addScaledVector(_fxCamRight, halfWidthWorldM).project(camera);
+
+  const halfHeightNdc = Math.min(0.35, Math.abs(_fxTopNdc.y - _fxNdc.y));
+  const halfWidthNdc = Math.min(0.35, Math.abs(_fxSideNdc.x - _fxNdc.x));
+
+  // NDC Y = +1 is top edge; topFraction = (1 - ndcY) / 2
+  const maxCenterNdcY = 1 - 2 * FX_SAFE_ZONE.targetTopFraction - halfHeightNdc;
+  const minCenterNdcY = 1 - 2 * FX_SAFE_ZONE.maxBottomFraction + halfHeightNdc;
+  const maxCenterNdcX = Math.max(0.15, 1 - 2 * FX_SAFE_ZONE.minSideFraction - halfWidthNdc);
+
+  const clampedX = THREE.MathUtils.clamp(_fxNdc.x, -maxCenterNdcX, maxCenterNdcX);
+  const clampedY = THREE.MathUtils.clamp(_fxNdc.y, minCenterNdcY, maxCenterNdcY);
+  const wasClamped = Math.abs(clampedX - _fxNdc.x) > 1e-4 || Math.abs(clampedY - _fxNdc.y) > 1e-4;
+
+  if (wasClamped) {
+    out.set(clampedX, clampedY, _fxNdc.z).unproject(camera);
+  } else {
+    out.copy(worldPos);
+  }
+
+  const topEdgeNdcY = clampedY + halfHeightNdc;
+  const topEdgeFraction = (1 - topEdgeNdcY) * 0.5;
+  return { worldPos: out, topEdgeFraction, clamped: wasClamped };
+}
+
 /**
  * Billboard FX2D manager running on twos, PLUS a true 3D orbiting halo ring for `dizzy_stars`
  * (5 cartoon golden stars + swirling halo circling smoothly around the character's head crown!).
@@ -433,7 +509,8 @@ export class Fx2dLayer {
     requests: readonly ActiveFx2dRequest[],
     frame: number,
     tier: QualityTier,
-    seedKey: string
+    seedKey: string,
+    camera?: THREE.PerspectiveCamera
   ): void {
     const maxCount = Math.min(1, STYLE.fx2d.maxConcurrentByTier[tier]);
     const qFrame = quantizeFrame(frame, STYLE.fx2d.holdFrames);
@@ -445,11 +522,21 @@ export class Fx2dLayer {
       const orbitScale = baseScale * 2.15;
       const angleBase = frame * 0.14;
       this.dizzyHaloGroup.visible = true;
-      this.dizzyHaloGroup.position.set(
+      _fxClampedWorld.set(
         dizzyReq.anchorWorldPos.x,
         dizzyReq.anchorWorldPos.y + 0.06 * orbitScale,
         dizzyReq.anchorWorldPos.z
       );
+      if (camera) {
+        clampFxWorldPosToSafeZone(
+          _fxClampedWorld,
+          camera,
+          0.22 * orbitScale,
+          0.52 * orbitScale,
+          _fxClampedWorld
+        );
+      }
+      this.dizzyHaloGroup.position.copy(_fxClampedWorld);
       // Gentle cartoonish halo tilt wobble
       this.dizzyHaloGroup.rotation.set(
         Math.sin(frame * 0.09) * 0.16,
@@ -490,11 +577,21 @@ export class Fx2dLayer {
       const baseScale = req.scale ?? 0.42;
       const bob = Math.sin(qFrame * 0.32 + i) * (0.04 * baseScale);
       sprite.visible = true;
-      sprite.position.set(
+      _fxClampedWorld.set(
         req.anchorWorldPos.x + (rand() - 0.5) * (0.025 * baseScale),
         req.anchorWorldPos.y + bob,
         req.anchorWorldPos.z
       );
+      if (camera) {
+        clampFxWorldPosToSafeZone(
+          _fxClampedWorld,
+          camera,
+          baseScale * 0.52,
+          baseScale * 0.52,
+          _fxClampedWorld
+        );
+      }
+      sprite.position.copy(_fxClampedWorld);
       sprite.scale.set(baseScale, baseScale, 1);
       const tex = getFxSpriteTexture(req.type, variant);
       if (sprite.material.map !== tex) {

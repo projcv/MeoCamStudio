@@ -326,12 +326,13 @@ export interface CompatAutoAdjustment {
 export function fromLegacyCharacterSpec(legacy: LegacyCharacterSpec): CharacterWorkshopSpec {
   const isHost = legacy.archetype === 'cat_host' || legacy.id === 'host_meocam';
 
-  const bodyMap: Record<LegacyCharacterSpec['body']['type'], BodyTypeId> = {
-    standard: legacy.archetype === 'child' ? 'child' : 'standard',
-    elder: 'elder',
-    belly_chief: 'belly_chief',
-    woman_tuthan: 'woman_tuthan',
-  };
+  const bodySet = new Set<string>(BODY_TYPE_IDS);
+  const resolvedBodyType: BodyTypeId =
+    legacy.body.type === 'standard' && legacy.archetype === 'child'
+      ? 'child'
+      : bodySet.has(legacy.body.type)
+        ? (legacy.body.type as BodyTypeId)
+        : 'standard';
 
   const headMap: Record<LegacyCharacterSpec['head']['shape'], HeadShapeId> = {
     round_cat: 'round_cat',
@@ -358,7 +359,8 @@ export function fromLegacyCharacterSpec(legacy: LegacyCharacterSpec): CharacterW
     none: 'none',
   };
 
-  const hatMap: Record<LegacyCharacterSpec['hair_or_hat']['id'], HeadwearId> = {
+  const headwearSet = new Set<string>(HEADWEAR_IDS);
+  const legacyHatMap: Record<string, HeadwearId> = {
     beanie_orange: isHost ? 'wool_cap_cat' : 'beanie',
     khan_dong: 'khan_dong',
     conical_hat: 'non_la',
@@ -368,17 +370,26 @@ export function fromLegacyCharacterSpec(legacy: LegacyCharacterSpec): CharacterW
     merchant_hat: 'mu_phot',
     side_part: 'hair_slick',
     braids: 'hair_tradao',
+    bald: 'none',
     none: 'none',
   };
+  const resolvedHeadwear: HeadwearId = headwearSet.has(legacy.hair_or_hat.id)
+    ? (legacy.hair_or_hat.id as HeadwearId)
+    : (legacyHatMap[legacy.hair_or_hat.id] ?? 'hair_short');
 
-  const outfitMap: Record<LegacyCharacterSpec['outfit']['top'], OutfitId> = {
+  const outfitSet = new Set<string>(OUTFIT_IDS);
+  const legacyOutfitMap: Record<string, OutfitId> = {
     jacket_stripes: isHost ? 'vest_scarf_host' : 'ao_thun_jeans',
     ao_ba_ba: legacy.id === 'lao_hac' ? 'ao_bong_ra_te' : legacy.id === 'ba_lao' ? 'yem_vay_dup' : 'ao_ba_ba',
     ao_dai_scholar: legacy.id === 'ong_giao' ? 'ao_the_khan' : 'ao_thay_do_dai_den',
     tunic_merchant: 'ao_gam_thuong_nhan',
     vest_village: legacy.archetype === 'child' ? 'dong_phuc_hoc_sinh' : 'ao_nau_song',
   };
+  const resolvedOutfit: OutfitId = outfitSet.has(legacy.outfit.top)
+    ? (legacy.outfit.top as OutfitId)
+    : (legacyOutfitMap[legacy.outfit.top] ?? 'so_mi_quan_tay');
 
+  const accSet = new Set<string>(ACCESSORY_IDS);
   const accessories: AccessoryId[] = [];
   if (isHost) accessories.push('scarf_wool');
   if (legacy.face.eyes === 'glasses_round') accessories.push('glasses_round');
@@ -391,6 +402,10 @@ export function fromLegacyCharacterSpec(legacy: LegacyCharacterSpec): CharacterW
       accessories.push('book');
     } else if (acc === 'fan_waist') {
       accessories.push('fan');
+    } else if (acc === 'delivery_box' && !accessories.includes('backpack')) {
+      accessories.push('backpack');
+    } else if (accSet.has(acc) && !accessories.includes(acc as AccessoryId)) {
+      accessories.push(acc as AccessoryId);
     }
   }
 
@@ -400,13 +415,13 @@ export function fromLegacyCharacterSpec(legacy: LegacyCharacterSpec): CharacterW
     name: legacy.name,
     seed: legacy.seed,
     archetype: legacy.id,
-    bodyType: bodyMap[legacy.body.type],
+    bodyType: resolvedBodyType,
     heightScale: Math.max(0.6, Math.min(1.25, legacy.height_ch)),
     headShape: headMap[legacy.head.shape],
     eyeStyle: eyeMap[legacy.face.eyes],
     brow: browMap[legacy.face.brows],
-    headwear: hatMap[legacy.hair_or_hat.id],
-    outfit: outfitMap[legacy.outfit.top],
+    headwear: resolvedHeadwear,
+    outfit: resolvedOutfit,
     footwear: isHost
       ? 'boots_brown'
       : legacy.archetype === 'elder_man' || legacy.archetype === 'elder_woman'

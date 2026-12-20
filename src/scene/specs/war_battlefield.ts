@@ -104,7 +104,7 @@ export const WAR_BATTLEFIELD_SPEC: SceneSpecV3 = {
   stageMarks: [
     { id: 'center', label: 'Giữa trận địa tiền tiêu', pos: [0.0, 1.2], yaw: 0, radiusClear: 0.6 },
     { id: 'partner', label: 'Đồng đội yểm trợ', pos: [1.75, 0.9], yaw: -82, radiusClear: 0.6 },
-    { id: 'command_post', label: 'Trước lều chỉ huy', pos: [-3.4, -2.8], yaw: 35, radiusClear: 0.6 },
+    { id: 'command_post', label: 'Trước lều chỉ huy', pos: [-3.1, -2.6], yaw: 35, radiusClear: 0.6 },
     { id: 'frontline_south', label: 'Tuyến hào phía nam', pos: [0.0, 5.2], yaw: 180, radiusClear: 0.6 },
     { id: 'east_flank', label: 'Cánh sườn phía đông', pos: [4.1, -3.9], yaw: -45, radiusClear: 0.6 },
   ],

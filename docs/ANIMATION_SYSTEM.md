@@ -1,9 +1,9 @@
-# Animation System (41 Procedural 3D Actions)
+# Animation System (42 Procedural 3D Actions)
 
 ## 1. Tổng quan
 Hệ thống hoạt ảnh nằm tại `studio-core/src/engine/actions/index.ts` và `studio-core/src/engine/actions/types.ts`, chạy trực tiếp trên khung xương `Actor3DRig` (`studio-core/src/engine/Actor3D.ts`).
 
-## 2. Danh sách đầy đủ 41 hành động (`SUPPORTED`)
+## 2. Danh sách đầy đủ 42 hành động (`SUPPORTED`)
 
 ### 2.1. 13 hành động gốc (SKILL v2.0 — 100% tương thích ngược)
 `idle`, `talk`, `walk`, `push_cart`, `eat`, `shock_jump`, `wave`, `laugh_bounce`, `point`, `cry`, `neutral`, `hold`, `carry`.
@@ -21,8 +21,8 @@ Hệ thống hoạt ảnh nằm tại `studio-core/src/engine/actions/index.ts` 
 - `sit`: ngồi giữ thăng bằng với đùi ngang và gối gập ~90°.
 - `stand_up`: chuyển tiếp nâng hông từ tư thế ngồi/thấp lên đứng thẳng.
 
-### 2.3. 7 hành động biểu cảm & giao tiếp xã hội mới (Phase 1)
-`nod`, `clap`, `hug`, `laugh`, `dance`, `celebrate`, `shrug`.
+### 2.3. 8 hành động biểu cảm & giao tiếp xã hội (Phase 1 & Phase 2+)
+`nod`, `clap`, `hug`, `laugh`, `dance`, `celebrate`, `shrug`, `dizzy` (xây xẩm lảo đảo ôm đầu).
 
 ### 2.4. 10 hành động lao động & tương tác đạo cụ mới (Phase 1)
 `push`, `pull`, `throw`, `catch`, `sweep`, `dig`, `cut`, `write`, `photograph`, `play`.

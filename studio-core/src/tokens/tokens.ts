@@ -5,6 +5,12 @@
  * Components must NEVER hardcode magic numbers — import from tokens.
  */
 
+import {
+  ACTION_IDS,
+  CAMERA_INTENT_IDS,
+  MOOD_IDS,
+} from '../registry/enums';
+
 export type QualityTier = 'high' | 'mid' | 'low';
 export type AspectMode = '16x9' | '9x16';
 export type MoodType =
@@ -68,7 +74,17 @@ export type ActionType =
   | 'photograph'
   | 'play';
 
-export type BodyVariant = 'standard' | 'belly_chief' | 'elder' | 'woman_tuthan';
+export type BodyVariant =
+  | 'standard'
+  | 'belly_chief'
+  | 'elder'
+  | 'woman_tuthan'
+  | 'child'
+  | 'slim_tall'
+  | 'stocky_worker'
+  | 'soldier_broad'
+  | 'round_plump'
+  | 'hunched_porter';
 
 export type CameraIntent =
   | 'establishing_wide'
@@ -132,13 +148,107 @@ export const TOKENS = {
   },
 
   body: {
-    standard: { height: 1.22, width: 0.78, lean: 0.0, bellyFactor: 1.0 },
-    belly_chief: { height: 1.08, width: 0.94, lean: -0.04, bellyFactor: 1.32 },
-    elder: { height: 1.12, width: 0.72, lean: 0.08, bellyFactor: 0.94 },
-    woman_tuthan: { height: 1.18, width: 0.70, lean: 0.01, bellyFactor: 0.88 },
+    standard: {
+      height: 1.22,
+      width: 0.78,
+      lean: 0.0,
+      bellyFactor: 1.0,
+      shoulderRatio: 0.92,
+      hipRatio: 0.92,
+      depthRatio: 0.86,
+    },
+    belly_chief: {
+      height: 1.12,
+      width: 0.96,
+      lean: -0.04,
+      bellyFactor: 1.32,
+      shoulderRatio: 0.82,
+      hipRatio: 1.02,
+      depthRatio: 1.02,
+    },
+    elder: {
+      height: 1.10,
+      width: 0.64,
+      lean: 0.10,
+      bellyFactor: 0.92,
+      shoulderRatio: 0.90,
+      hipRatio: 0.90,
+      depthRatio: 0.82,
+    },
+    woman_tuthan: {
+      height: 1.24,
+      width: 0.68,
+      lean: 0.01,
+      bellyFactor: 0.82,
+      shoulderRatio: 0.88,
+      hipRatio: 1.16,
+      depthRatio: 0.80,
+    },
+    child: {
+      height: 0.84,
+      width: 0.62,
+      lean: 0.0,
+      bellyFactor: 1.0,
+      shoulderRatio: 0.94,
+      hipRatio: 0.92,
+      depthRatio: 0.92,
+    },
+    slim_tall: {
+      height: 1.34,
+      width: 0.62,
+      lean: 0.0,
+      bellyFactor: 0.88,
+      shoulderRatio: 0.96,
+      hipRatio: 0.88,
+      depthRatio: 0.78,
+    },
+    stocky_worker: {
+      height: 1.12,
+      width: 0.94,
+      lean: 0.0,
+      bellyFactor: 1.04,
+      shoulderRatio: 1.04,
+      hipRatio: 0.92,
+      depthRatio: 0.94,
+    },
+    soldier_broad: {
+      height: 1.26,
+      width: 0.92,
+      lean: -0.02,
+      bellyFactor: 0.92,
+      shoulderRatio: 1.06,
+      hipRatio: 0.80,
+      depthRatio: 0.88,
+    },
+    round_plump: {
+      height: 1.10,
+      width: 0.92,
+      lean: 0.0,
+      bellyFactor: 1.22,
+      shoulderRatio: 0.84,
+      hipRatio: 0.98,
+      depthRatio: 1.0,
+    },
+    hunched_porter: {
+      height: 1.14,
+      width: 0.74,
+      lean: 0.16,
+      bellyFactor: 0.98,
+      shoulderRatio: 0.94,
+      hipRatio: 0.90,
+      depthRatio: 0.88,
+    },
   } as const satisfies Record<
     BodyVariant,
-    { height: number; width: number; lean: number; bellyFactor: number }
+    {
+      height: number;
+      width: number;
+      lean: number;
+      bellyFactor: number;
+      shoulderRatio: number;
+      hipRatio: number;
+      depthRatio: number;
+    }
   >,
 
   limb: {
@@ -440,73 +550,8 @@ export const TOKENS = {
   } as const satisfies Record<MoodType, readonly ActionType[]>,
 } as const;
 
-export const ALL_ACTIONS: readonly ActionType[] = [
-  'idle',
-  'talk',
-  'walk',
-  'push_cart',
-  'eat',
-  'shock_jump',
-  'wave',
-  'laugh_bounce',
-  'point',
-  'cry',
-  'dizzy',
-  'neutral',
-  'hold',
-  'carry',
-  'run',
-  'jump',
-  'crouch',
-  'crawl',
-  'walk_back',
-  'kneel',
-  'lie_down',
-  'bow',
-  'stand',
-  'sit',
-  'stand_up',
-  'nod',
-  'clap',
-  'hug',
-  'laugh',
-  'dance',
-  'celebrate',
-  'shrug',
-  'push',
-  'pull',
-  'throw',
-  'catch',
-  'sweep',
-  'dig',
-  'cut',
-  'write',
-  'photograph',
-  'play',
-];
+export const ALL_ACTIONS: readonly ActionType[] = ACTION_IDS;
 
-export const ALL_CAMERA_INTENTS: readonly CameraIntent[] = [
-  'establishing_wide',
-  'readable_action',
-  'reaction',
-  'insert',
-  'reveal_pullback',
-  'orbit',
-  'ots',
-  'low_angle',
-  'high_angle',
-];
+export const ALL_CAMERA_INTENTS: readonly CameraIntent[] = CAMERA_INTENT_IDS;
 
-export const ALL_MOODS: readonly MoodType[] = [
-  'dramatic',
-  'intense',
-  'sad',
-  'witty',
-  'neutral',
-  'happy',
-  'scared',
-  'angry',
-  'warm',
-  'mysterious',
-  'surprised',
-];
+export const ALL_MOODS: readonly MoodType[] = MOOD_IDS;

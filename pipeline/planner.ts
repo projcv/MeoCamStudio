@@ -171,9 +171,10 @@ function buildShotRangePlan(
     const startSec = Math.max(0, Number(((firstT?.start ?? 0) - baseTimeOffset).toFixed(3)));
     const nextGroupFirstT =
       i + 1 < groups.length ? timingMap.get(groups[i + 1]![0]!.id) : undefined;
+    const trailingHold = Math.max(0.35, lastLine.pause_sec ?? 0);
     const rawEndSec = nextGroupFirstT
       ? Math.max(lastT?.end ?? startSec + 3.0, nextGroupFirstT.start) - baseTimeOffset
-      : (lastT?.end ?? startSec + 3.0) + 0.35 - baseTimeOffset;
+      : (lastT?.end ?? startSec + 3.0) + trailingHold - baseTimeOffset;
 
     const endSec = Number(Math.max(startSec + 0.5, rawEndSec).toFixed(3));
     const startFrame = Math.round(startSec * fps);

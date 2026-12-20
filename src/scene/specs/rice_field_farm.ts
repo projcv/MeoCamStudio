@@ -68,7 +68,7 @@ export const RICE_FIELD_FARM_SPEC: SceneSpecV3 = {
       meshKind: 'rice_winnow_tray',
       category: 'furniture',
       dimsM: [0.92, 0.14, 0.92],
-      posM: [-1.85, 0, -2.5],
+      posM: [-1.15, 0, -2.15],
       yawDeg: 12,
       mustHave: false,
       fgOccluder: false,

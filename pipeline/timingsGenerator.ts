@@ -29,14 +29,14 @@ export function generateDeterministicTimings(script: ParsedScript): Timings {
       : Math.max(1.85, (wordsRaw.length * 0.285 + totalChars * 0.012) * tempo);
     const tagPause = line.inlineTags.length * 0.25;
     const extraPause = !isSilentBeat && line.pause_sec ? line.pause_sec : 0;
-    const duration = Number((baseDuration + tagPause + extraPause).toFixed(3));
+    const duration = Number((baseDuration + tagPause).toFixed(3));
 
     const start = Number(cursor.toFixed(3));
     const end = Number((start + duration).toFixed(3));
 
     const words: Array<{ w: string; s: number; e: number }> = [];
     let wordCursor = start;
-    const speakWindow = Math.max(0.6, duration - tagPause * 0.6 - extraPause);
+    const speakWindow = Math.max(0.6, duration - tagPause * 0.6);
 
     for (let i = 0; i < wordsRaw.length; i++) {
       const w = wordsRaw[i]!;
@@ -57,10 +57,10 @@ export function generateDeterministicTimings(script: ParsedScript): Timings {
       align: 'proportional',
     });
 
-    // Natural punctuation / mood pause between lines (kept <= 0.55s so dead air never exceeds 1.5s)
+    // Honor explicit pause=<sec> verbatim; otherwise insert natural punctuation/mood breath
     const endsStrong = /[.!?…]$/.test(line.displayText);
-    const pause = line.mood === 'sad' ? 0.45 : endsStrong ? 0.36 : 0.24;
-    cursor = end + pause;
+    const naturalGap = line.mood === 'sad' ? 0.45 : endsStrong ? 0.36 : 0.24;
+    cursor = end + (extraPause > 0 ? extraPause : naturalGap);
   }
 
   return {

@@ -112,10 +112,16 @@ export function auditDressingLayout(
     }
   }
 
-  // 2. Check stageMark clearance >= 0.60m (ignore fgOccluders? no, check all floor blockers!)
+  // 2. Check stageMark clearance >= 0.60m
+  // Seat-bound marks (`seatPropId`) intentionally coincide with their real seat prop (and adjacent desk/table),
+  // so only enforce clutter clearance on seat-bound marks while enforcing full clearance on standing marks!
   let minStageMarkClearM = 99;
   for (const mark of spec.stageMarks) {
+    const isSeatBound = Boolean(mark.seatPropId);
     for (const fb of floorBlocks) {
+      if (isSeatBound && (fb.id === mark.seatPropId || fb.category === 'furniture' || fb.category === 'plant')) {
+        continue;
+      }
       const d = pointToRectDistXZ(mark.pos[0], mark.pos[1], fb);
       if (d < minStageMarkClearM) minStageMarkClearM = d;
       if (d < SCENE_TOKENS.dressing.stageMarkClearRadiusM - 0.005) {

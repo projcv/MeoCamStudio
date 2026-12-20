@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { resolveLightingPreset } from '../../registry/enums';
 import type { LightingDirective, LightingPreset } from '../../schemas/index';
 
 export interface LightingPresetProfile {
@@ -15,6 +16,88 @@ export interface LightingPresetProfile {
   readonly fogColor: string;
   readonly fogDensity: number;
   readonly defaultTempK: number;
+}
+
+export interface FaceFillProfile {
+  readonly darkMode: boolean;
+  readonly fillLightColor: string;
+  readonly fillLightIntensity: number;
+  readonly fillLightDistance: number;
+  readonly emissiveTintHex: string;
+  readonly emissiveIntensity: number;
+}
+
+/** Lighting presets / times-of-day that require automatic Global Face Fill protection */
+export const DARK_LIGHTING_PRESETS = new Set<string>([
+  'night',
+  'dusk',
+  'moonlight',
+  'cinematic',
+  'dramatic',
+  'cold_indoor',
+  'cool_indoor',
+  'storm_dark',
+  'neon',
+  'stage',
+]);
+
+/**
+ * Computes calibrated soft frontal face fill + warm skin luminance floor for any lighting preset or timeOfDay.
+ * Prevents character faces from turning muddy gray or bruised purple in dark/cool presets.
+ */
+export function computeFaceFillProfile(presetOrTime?: string | null): FaceFillProfile {
+  const raw = (presetOrTime ?? 'daylight').toLowerCase().trim();
+  const key = raw === 'cool_indoor' ? 'cold_indoor' : raw;
+
+  if (key === 'night' || key === 'storm_dark') {
+    return {
+      darkMode: true,
+      fillLightColor: '#ffecd6',
+      fillLightIntensity: 0.72,
+      fillLightDistance: 2.8,
+      emissiveTintHex: '#fff0dc',
+      emissiveIntensity: 0.24,
+    };
+  }
+  if (key === 'moonlight' || key === 'dusk') {
+    return {
+      darkMode: true,
+      fillLightColor: '#fff1e0',
+      fillLightIntensity: 0.58,
+      fillLightDistance: 2.6,
+      emissiveTintHex: '#ffeedb',
+      emissiveIntensity: 0.20,
+    };
+  }
+  if (key === 'dramatic' || key === 'cinematic' || key === 'neon' || key === 'stage') {
+    return {
+      darkMode: true,
+      fillLightColor: '#ffefdc',
+      fillLightIntensity: 0.54,
+      fillLightDistance: 2.5,
+      emissiveTintHex: '#fff1e2',
+      emissiveIntensity: 0.19,
+    };
+  }
+  if (key === 'cold_indoor') {
+    return {
+      darkMode: true,
+      fillLightColor: '#fff3e4',
+      fillLightIntensity: 0.44,
+      fillLightDistance: 2.4,
+      emissiveTintHex: '#fff2e4',
+      emissiveIntensity: 0.17,
+    };
+  }
+  // Daylight / sunrise / sunset / warm_indoor: gentle warm baseline protection
+  return {
+    darkMode: false,
+    fillLightColor: '#fff6eb',
+    fillLightIntensity: 0.16,
+    fillLightDistance: 2.2,
+    emissiveTintHex: '#fff3e6',
+    emissiveIntensity: 0.08,
+  };
 }
 
 export const LIGHTING_PRESETS: Record<LightingPreset, LightingPresetProfile> = {
@@ -123,6 +206,22 @@ export const LIGHTING_PRESETS: Record<LightingPreset, LightingPresetProfile> = {
     fogDensity: 0.024,
     defaultTempK: 6800,
   },
+  // Explicit alias mapped to `cold_indoor` (SSOT: LIGHTING_PRESET_ALIASES.cool_indoor -> cold_indoor)
+  cool_indoor: {
+    id: 'cold_indoor',
+    keyColor: '#d4e8ff',
+    keyIntensity: 1.25,
+    keyPos: [2.5, 6.8, 4.2],
+    hemiSkyColor: '#9cbde0',
+    hemiGroundColor: '#3a4654',
+    hemiIntensity: 0.62,
+    rimColor: '#b8dcff',
+    rimIntensity: 0.44,
+    skyColor: '#344457',
+    fogColor: '#3e5066',
+    fogDensity: 0.024,
+    defaultTempK: 6800,
+  },
   dramatic: {
     id: 'dramatic',
     keyColor: '#ffcf9e',
@@ -167,6 +266,36 @@ export const LIGHTING_PRESETS: Record<LightingPreset, LightingPresetProfile> = {
     fogColor: '#291e33',
     fogDensity: 0.026,
     defaultTempK: 4800,
+  },
+  neon: {
+    id: 'neon',
+    keyColor: '#8cf0ff',
+    keyIntensity: 1.42,
+    keyPos: [4.2, 5.8, 4.8],
+    hemiSkyColor: '#7a3ec4',
+    hemiGroundColor: '#1a1129',
+    hemiIntensity: 0.56,
+    rimColor: '#ff52b8',
+    rimIntensity: 1.05,
+    skyColor: '#150d26',
+    fogColor: '#211338',
+    fogDensity: 0.032,
+    defaultTempK: 6800,
+  },
+  storm_dark: {
+    id: 'storm_dark',
+    keyColor: '#8ea8c9',
+    keyIntensity: 0.82,
+    keyPos: [-5.8, 7.6, 3.6],
+    hemiSkyColor: '#2c3d54',
+    hemiGroundColor: '#141920',
+    hemiIntensity: 0.46,
+    rimColor: '#a6c6eb',
+    rimIntensity: 0.62,
+    skyColor: '#1b2636',
+    fogColor: '#243245',
+    fogDensity: 0.044,
+    defaultTempK: 7200,
   },
 };
 
@@ -353,10 +482,11 @@ export class LightingController3D {
     const rawT = THREE.MathUtils.clamp(params.shotElapsedSec / duration, 0, 1);
     const blend = rawT * rawT * (3 - 2 * rawT);
 
-    const profile = dir.preset ? LIGHTING_PRESETS[dir.preset] : null;
+    const canonicalPreset = dir.preset ? (resolveLightingPreset(dir.preset) ?? dir.preset) : null;
+    const profile = canonicalPreset ? LIGHTING_PRESETS[canonicalPreset] : null;
     const intensityMul = THREE.MathUtils.clamp(dir.intensity ?? 1.0, 0.1, 2.5);
 
-    this.activePreset = dir.preset ?? null;
+    this.activePreset = canonicalPreset;
     this.activeTempK = dir.color_temp_k ?? profile?.defaultTempK ?? null;
     this.activeIntensityMul = intensityMul;
 

@@ -9,15 +9,8 @@ import {
   type InteractivePropMeta,
 } from '../../studio-core/src/packs/storytelling/propCatalog';
 import type { AudioCatalog, PackManifest } from '../../studio-core/src/schemas';
+import type { Fx2dType, InteractionVerb } from '../../studio-core/src/schemas/v2';
 import {
-  Fx2dTypeSchema,
-  InteractionVerbSchema,
-  type Fx2dType,
-  type InteractionVerb,
-} from '../../studio-core/src/schemas/v2';
-import {
-  ALL_CAMERA_INTENTS,
-  ALL_MOODS,
   TOKENS,
   type ActionType,
   type CameraIntent,
@@ -32,6 +25,19 @@ import {
   type StudioAsset,
 } from './assetLibrary';
 import type { ProjectWorkspaceState, VoiceProfilesCatalog } from './projectRegistry';
+import {
+  ACTION_IDS,
+  ACT_VERBS,
+  CAMERA_INTENT_IDS,
+  CROWD_ACTION_IDS,
+  EXPRESSION_IDS,
+  FX_IDS,
+  LIGHTING_PRESETS,
+  LIGHTING_PRESET_ALIASES,
+  MOOD_IDS,
+  SHOT_FRAMING_IDS,
+  WEATHER_PRESETS,
+} from './studioRegistry';
 
 export interface AgentGuideCharacterItem {
   id: string;
@@ -154,6 +160,12 @@ const CAMERA_GUIDE_DETAILS: Readonly<
     preconditionVi: 'Hợp cảnh đông người, sân làng, chiến trường; tránh lạm dụng ở định dạng short_9x16',
   },
 };
+
+function getAllowedMoodsForAction(actionId: ActionType): MoodType[] {
+  return MOOD_IDS.filter((mood) =>
+    (TOKENS.moodActions[mood] as readonly string[]).includes(actionId)
+  );
+}
 
 const ACTION_DEFINITIONS: Readonly<
   Record<ActionType, { meaningVi: string; moods: readonly MoodType[] }>
@@ -720,11 +732,11 @@ const VERB_GUIDE_DETAILS: Readonly<
   },
   throw: {
     syntax: 'throw(tea_cup,partner)',
-    descriptionVi: '[PARTIALLY_SUPPORTED] Ném đạo cụ theo quỹ đạo parabol xác định (không mô phỏng va chạm vật lý cứng)',
+    descriptionVi: 'Ném đạo cụ theo quỹ đạo parabol vật lý (`ThrowPhysics3D`), xoay trên không và nảy giảm chấn trên sàn/bàn',
   },
   catch: {
     syntax: 'catch(tea_cup)',
-    descriptionVi: '[PARTIALLY_SUPPORTED] Đưa hai tay ra đón bắt đạo cụ đang bay tới',
+    descriptionVi: 'Đưa hai tay đón bắt đạo cụ đang bay tới từ quỹ đạo `ThrowPhysics3D`',
   },
   receive: {
     syntax: 'receive(letter)',
@@ -894,7 +906,7 @@ export function buildAgentGuideData(params: {
     pushWorkshopChar(arch, stagePresetIds.has(arch.id) ? 'stage_preset' : 'archetype');
   }
 
-  // 2. Scenes — unified V3-only pipeline (17 canonical scenes)
+  // 2. Scenes — unified V3-only pipeline (27 canonical scenes)
   const scenes: AgentGuideSceneItem[] = ALL_SCENE_SPECS_V3.map((v3) => {
     const marks = v3.stageMarks.map((m) => m.id);
     const defaultTime: 'day' | 'dusk' | 'night' =
@@ -918,8 +930,8 @@ export function buildAgentGuideData(params: {
     };
   });
 
-  // 3. All 9 Camera Angles
-  const cameras: AgentGuideCameraItem[] = ALL_CAMERA_INTENTS.map((cam) => ({
+  // 3. All 9 Camera Angles (SSOT: CAMERA_INTENT_IDS)
+  const cameras: AgentGuideCameraItem[] = CAMERA_INTENT_IDS.map((cam) => ({
     id: cam,
     labelVi: CAMERA_GUIDE_DETAILS[cam].labelVi,
     descriptionVi: CAMERA_GUIDE_DETAILS[cam].descriptionVi,
@@ -940,7 +952,7 @@ export function buildAgentGuideData(params: {
     insertSnippet: buildObject3DSnippet(asset),
   }));
 
-  // 5. All 36 Interactive Hand/Scene Props
+  // 5. All Interactive Hand/Scene Props
   const props: AgentGuidePropItem[] = INTERACTIVE_PROP_CATALOG.map((prop) => ({
     id: prop.id,
     labelVi: prop.labelVi,
@@ -950,21 +962,21 @@ export function buildAgentGuideData(params: {
     insertSnippet: buildPropActionSnippet(prop),
   }));
 
-  // 6. All 13 Interaction Verbs
-  const verbs: AgentGuideVerbItem[] = InteractionVerbSchema.options.map((verb) => ({
+  // 6. All Interaction Verbs (SSOT: ACT_VERBS)
+  const verbs: AgentGuideVerbItem[] = ACT_VERBS.map((verb) => ({
     verb,
     syntax: VERB_GUIDE_DETAILS[verb].syntax,
     descriptionVi: VERB_GUIDE_DETAILS[verb].descriptionVi,
   }));
 
-  // 7. Mood -> Allowed Actions
-  const moodActions = ALL_MOODS.map((mood) => ({
+  // 7. Mood -> Allowed Actions (SSOT: MOOD_IDS)
+  const moodActions = MOOD_IDS.map((mood) => ({
     mood,
     actions: TOKENS.moodActions[mood],
   }));
 
-  // 8. 2D FX
-  const fxTypes = Fx2dTypeSchema.options.map((id) => ({
+  // 8. 2D/3D FX (SSOT: FX_IDS)
+  const fxTypes = FX_IDS.map((id) => ({
     id,
     labelVi: FX2D_LABELS_VI[id],
   }));
@@ -1133,11 +1145,20 @@ export function buildAgentScriptPromptMarkdown(params: {
   const customChars = guide.characters.filter((c) => c.source === 'custom');
   const builtinChars = guide.characters.filter((c) => c.source !== 'custom');
 
+  const weatherList = WEATHER_PRESETS;
+  const lightingList = LIGHTING_PRESETS;
+  const lightingAliasText = Object.entries(LIGHTING_PRESET_ALIASES)
+    .map(([alias, target]) => `\`${alias}\` → \`${target}\``)
+    .join(', ');
+  const expressionList = EXPRESSION_IDS;
+  const framingList = SHOT_FRAMING_IDS;
+  const crowdActionList = CROWD_ACTION_IDS;
+
   const lines: string[] = [];
   lines.push(
-    `# SKILL TẠO KỊCH BẢN HOẠT HÌNH 3D (STUDIO 3D RENDER — v3.0 Engine Phase 1) — ${targetFormat === '9x16' ? 'KHUNG DỌC 9:16 (TIKTOK / SHORTS / REELS)' : 'KHUNG NGANG 16:9 (YOUTUBE)'}`
+    `# SKILL TẠO KỊCH BẢN HOẠT HÌNH 3D (STUDIO 3D RENDER — v3.1 Engine Phase 1 & Phase 2) — ${targetFormat === '9x16' ? 'KHUNG DỌC 9:16 (TIKTOK / SHORTS / REELS)' : 'KHUNG NGANG 16:9 (YOUTUBE)'}`
   );
-  lines.push(`> Hệ bối cảnh đã chuyển toàn bộ sang **V3** (${guide.scenes.length} bối cảnh chuẩn trong \`src/scene/specs/\`); không còn dùng V2.`);
+  lines.push(`> Hệ bối cảnh đã chuyển toàn bộ sang **V3** (${guide.scenes.length} bối cảnh chuẩn trong \`src/scene/specs/\`); mọi danh mục ID được đồng bộ trực tiếp từ nguồn chân lý duy nhất (\`src/studio/studioRegistry.ts\`).`);
   lines.push('');
   if (targetFormat === '9x16') {
     lines.push(`## QUY TẮC BẮT BUỘC CHO KHUNG DỌC 9:16 (SHORTS / TIKTOK / REELS)`);
@@ -1147,7 +1168,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     lines.push(`- **Độc thoại / Livestream / Kết bài (MC)**: **TUYỆT ĐỐI KHÔNG gắn \`partner=\`** để nhân vật không liên quan không lọt khung và MC luôn nhìn thẳng về máy quay.`);
     lines.push(`- **Tách block \`## @scene\` khi đổi nhóm vật thể**: ví dụ cảnh nhân vật B bán hàng riêng thì mở một block \`## @scene ...\` mới chỉ chứa đúng vật thể của cảnh đó — không để thú cưng/đạo cụ của cảnh trước lọt sang.`);
     lines.push(`- **Tọa độ \`@object\` gọn vào trung tâm**: đặt \`x\` trong khoảng \`[-1.05, 1.05]\`, \`z\` trong \`[0.2, 0.75]\` để vật thể nằm trọn trong khung dọc, không bị cắt mất rìa.`);
-    lines.push(`- **Biểu cảm & FX2D**: dùng \`cam=reaction\` cho câu nhấn cảm xúc; **mỗi câu tối đa 1 icon \`fx=\` duy nhất** (không viết 2 icon như \`fx=question,exclaim\`, **không dùng \`dust_puff\`**).`);
+    lines.push(`- **Biểu cảm & FX2D**: dùng \`cam=reaction\` cho câu nhấn cảm xúc; **khuyến nghị 1 icon \`fx=\` tập trung mỗi câu** (tối đa 2 khi cần nhấn mạnh kép, hạn chế dùng \`dust_puff\` cho thoại tĩnh).`);
     lines.push(`- **Đạo cụ & hành động đúng ngữ cảnh**: **KHÔNG tự ý chèn \`drink(tea_cup)\` / \`drink(coffee_mug)\`** khi nhân vật đang đứng nói chuyện ngoài sân hoặc không có bàn/quán nước; chỉ dùng đạo cụ (\`visual=\`, \`act=\`) khi thực sự khớp với lời thoại và bối cảnh.`);
     lines.push(`- **Đoạn kết bắt buộc (Outro CTA)**: câu cuối cùng (\`host_meocam\`, KHÔNG gắn \`partner=\`) phải có **câu hỏi tương tác theo chủ đề video** kèm **lời mời đăng ký kênh Méo Cam Studio để nhận thông báo video mới nhất**.`);
     lines.push('');
@@ -1157,13 +1178,13 @@ export function buildAgentScriptPromptMarkdown(params: {
     lines.push(`- **Bố cục màn ảnh rộng**: hỗ trợ 2–4 nhân vật đối thoại, \`extras=\` / \`crowd\` dàn ngang tự nhiên, \`@object\` đặt linh hoạt trong \`x ∈ [-2.2, 2.2]\`.`);
     lines.push(`- **Độc thoại / Livestream / Kết bài (MC)**: **KHÔNG gắn \`partner=\`** nếu nhân vật đang nói thẳng với khán giả để camera luôn quay chính diện mặt.`);
     lines.push(`- **Tách block \`## @scene\` khi đổi nhóm vật thể**: không để vật thể của tuyến truyện khác xuất hiện lạc quẻ trong cảnh.`);
-    lines.push(`- **Biểu cảm & FX2D**: dùng \`cam=reaction\` khi cần nhấn cảm xúc, \`cam=establishing_wide\` / \`ots\` / \`readable_action\` khi có tương tác; **mỗi câu tối đa 1 icon \`fx=\` duy nhất**, **không dùng \`dust_puff\`**.`);
+    lines.push(`- **Biểu cảm & FX2D**: dùng \`cam=reaction\` khi cần nhấn cảm xúc, \`cam=establishing_wide\` / \`ots\` / \`readable_action\` khi có tương tác; **khuyến nghị 1 icon \`fx=\` tập trung mỗi câu** (tối đa 2 khi cần nhấn mạnh kép, hạn chế dùng \`dust_puff\` cho thoại tĩnh).`);
     lines.push(`- **Đạo cụ & hành động đúng ngữ cảnh**: **KHÔNG tự ý chèn \`drink(tea_cup)\` / \`drink(coffee_mug)\`** khi nhân vật đang đứng nói chuyện ngoài sân hoặc không có bàn/quán nước; chỉ dùng đạo cụ (\`visual=\`, \`act=\`) khi thực sự khớp với lời thoại và bối cảnh.`);
     lines.push(`- **Đoạn kết bắt buộc (Outro CTA)**: câu cuối cùng (\`host_meocam\`, KHÔNG gắn \`partner=\`) phải có **câu hỏi tương tác theo chủ đề video** kèm **lời mời đăng ký kênh Méo Cam Studio để nhận thông báo video mới nhất**.`);
     lines.push('');
   }
   lines.push(
-    `> **Vai trò của AI**: Bạn là Đạo diễn & Biên kịch hoạt hình 3D. Dựa vào toàn bộ thư viện **${guide.characters.length} nhân vật**, **${guide.scenes.length} bối cảnh 3D**, **${guide.cameras.length} góc quay (+ tham số camera nâng cao)**, **${guide.objects3d.length} vật thể 3D (10 chế độ \`interact=\`, hỗ trợ ô \`open/close\` và thú cưng \`bark/pant/roll_over/sit/eat/sleep\`)**, **${guide.props.length} đạo cụ cầm tay**, **42 hành động cơ thể (\`action=\`)**, **${guide.verbs.length} động từ tương tác IK (\`act=\`)**, **11 mood & 21 biểu cảm (\`expression=\`, gồm \`crying\`, \`dizzy\`, \`love\`, \`shocked\`)**, **17 FX2D/3D (gồm \`dizzy_stars\` sao quay quanh đầu)**, **15 trạng thái \`@weather\` & 10 \`@lighting\` động**, **quần chúng (\`extras_action=\`)**, **${guide.sfxIds.length} SFX** và **${guide.bgmIds.length} BGM** dưới đây, hãy viết file kịch bản \`script.md\` chuẩn 0 lỗi để Studio 3D render thành video hoạt hình 3D hoàn chỉnh.`
+    `> **Vai trò của AI**: Bạn là Đạo diễn & Biên kịch hoạt hình 3D. Dựa vào toàn bộ thư viện **${guide.characters.length} nhân vật**, **${guide.scenes.length} bối cảnh 3D**, **${guide.cameras.length} góc quay (+ tham số camera nâng cao & ${framingList.length} khung hình \`framing=\`)**, **${guide.objects3d.length} vật thể 3D (10 chế độ \`interact=\`, hỗ trợ ô \`open/close\` và thú cưng \`bark/pant/roll_over/sit/eat/sleep\`)**, **${guide.props.length} đạo cụ cầm tay**, **${ACTION_IDS.length} hành động cơ thể (\`action=\`)**, **${guide.verbs.length} động từ tương tác IK (\`act=\`)**, **${MOOD_IDS.length} mood & ${expressionList.length} biểu cảm (\`expression=\`, gồm \`crying\`, \`dizzy\`, \`love\`, \`shocked\`)**, **${guide.fxTypes.length} FX2D/3D (gồm \`dizzy_stars\` sao quay quanh đầu)**, **${weatherList.length} trạng thái \`@weather\` & ${lightingList.length} preset \`@lighting\` động**, **quần chúng (\`extras_action=\` với ${crowdActionList.length} hành vi)**, **${guide.sfxIds.length} SFX** và **${guide.bgmIds.length} BGM** dưới đây, hãy viết file kịch bản \`script.md\` chuẩn 0 lỗi để Studio 3D render thành video hoạt hình 3D hoàn chỉnh.`
   );
   lines.push('');
 
@@ -1184,16 +1205,16 @@ export function buildAgentScriptPromptMarkdown(params: {
     `- **Chuyển bối cảnh**: \`## @scene <scene_id> time=day|dusk|night\` — chỉ dùng \`scene_id\` trong Mục 3; tự động reset \`@object\`, \`@weather\`, \`@lighting\`, tư thế ngồi/quỳ/nằm/cưỡi và đạo cụ cầm tay.`
   );
   lines.push(
-    `- **Thời tiết 3D động [SUPPORTED]**: \`@weather <clear|cloudy|sunny_rays|drizzle|rain|storm|fog|snow|blizzard|wind|autumn_leaves|cherry_blossom|fireflies|sandstorm|ash_embers> intensity=<0..1> wind=<0..1> wind_dir=<0..360> fog=<0..1> cloud=<0..1> duration=<giây>\` (15 trạng thái thời tiết 3D tối ưu hóa InstancedMesh: nắng tia sáng, mưa phùn/mưa rào/giông sét, sương mù, tuyết/bão tuyết, gió, lá thu, hoa anh đào, đom đóm đêm, bão cát, tro núi lửa).`
+    `- **Thời tiết 3D động [SUPPORTED] (${weatherList.length} loại)**: \`@weather <${weatherList.join('|')}> intensity=<0..1> wind=<0..1> wind_dir=<-360..360> fog=<0..1> cloud=<0..1> duration=<0..30>\` (tối ưu hóa \`InstancedMesh\`: nắng tia sáng, mưa phùn/mưa rào/giông sét, sương mù, tuyết/bão tuyết, gió, lá thu, hoa anh đào, đom đóm đêm, bão cát, tro núi lửa).`
   );
   lines.push(
-    `- **Ánh sáng 3D động [SUPPORTED]**: \`@lighting <daylight|sunset|sunrise|night|moonlight|warm_indoor|cool_indoor|dramatic|neon|storm_dark> intensity=<0.2..2.5> temp=<2000..10000> color=<#hex> duration=<giây>\` (chuyển màu & nhiệt độ màu Kelvin mượt theo thời lượng).`
+    `- **Ánh sáng 3D động [SUPPORTED] (${lightingList.length} preset, alias: ${lightingAliasText})**: \`@lighting <${lightingList.join('|')}> intensity=<0..2.5> temp=<1800..12000> color=<#rrggbb> direction=<left|right|front|back|top> duration=<0..30>\` (hỗ trợ đầy đủ 10 preset chuẩn + \`neon\` + \`storm_dark\` + alias \`cool_indoor\` → \`cold_indoor\`).`
   );
   lines.push(
-    `- **Nhạc nền theo cảnh**: \`@bgm <bgm_id>\` — đổi nhạc nền ngay từ cảnh đó (chỉ dùng mã BGM ở Mục 8; nếu bỏ qua sẽ kế thừa \`bgm:\` từ frontmatter).`
+    `- **Nhạc nền theo cảnh**: \`@bgm <bgm_id>\` — đổi nhạc nền ngay từ cảnh đó (chỉ dùng mã BGM ở Mục 8; tự động loop mượt, crossfade khi đổi nhạc và auto-ducking khi có thoại).`
   );
   lines.push(
-    `- **Chuyển cảnh**: \`@transition cut|fade|wipe\` — đặt ngay dưới \`## @scene\` trước dòng thoại đầu tiên của cảnh.`
+    `- **Chuyển cảnh**: \`@transition cut|fade|wipe\` — đặt ngay dưới \`## @scene\` trước dòng thoại đầu tiên của cảnh (thực thi blend khung hình mượt 0.4s khi xuất MP4).`
   );
   lines.push(
     `- **Đặt vật thể 3D**: \`@object <asset_id> x=<m> y=<m> z=<m> scale=<tỷ_lệ> rot=<độ> anim=<hoạt_ảnh> interact=<chế_độ> actor=speaker|partner [to=(x,z) speed=<m/s>]\``
@@ -1207,13 +1228,13 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push('');
   lines.push(`### 1.3. Cú pháp dòng thoại, \`expression=\`, Camera nâng cao, Quần chúng (\`extras_action=\`), \`visual=\`, \`fx=\`, \`sfx=\` & \`pause=\``);
   lines.push(
-    `- Mẫu chuẩn: \`{#L001 mood=<mood> expression=<expr> speaker=<char_id|narrator> partner=<char_id> extras=<c3,c4> extras_action=<crowd_act> extras_formation=<arc|line|cluster|scatter> cam=<camera_intent> dolly=<in|out|số> pan=<left|right|số> tilt=<up|down|số> cam_target=<id> cam_duration=<giây> cam_shake=<0..1> dutch_angle=<-25..25> framing=<close_up|two_shot|...> visual=<id1+id2|host> action=<action> act=<bước1;bước2> fx=<fx1,fx2> sfx=<sfx1,sfx2> pause=<giây>} Nội dung thoại...\``
+    `- Mẫu chuẩn: \`{#L001 mood=<mood> expression=<expr> speaker=<char_id|narrator> partner=<char_id> extras=<c3,c4> extras_action=<crowd_act> extras_formation=<arc|line|cluster|scatter> cam=<camera_intent> dolly=<in|out|-3..3> pan=<left|right|-3..3> tilt=<up|down|-2..2> cam_target=<id> cam_duration=<0.1..15> cam_shake=<0..1> dutch_angle=<-35..35> framing=<${framingList.join('|')}> visual=<id1+id2|host> action=<action> act=<bước1;bước2> fx=<fx1> sfx=<sfx1,sfx2> pause=<0..10>} Nội dung thoại...\``
   );
   lines.push(
-    `- **Biểu cảm tách riêng (\`expression=\`) [SUPPORTED]**: 21 biểu cảm (\`neutral\`, \`happy\`, \`laugh\`, \`sad\`, \`crying\`, \`angry\`, \`surprised\`, \`shocked\`, \`scared\`, \`dizzy\`, \`love\`, \`thinking\`, \`smug\`, \`suspicious\`, \`embarrassed\`, \`confused\`, \`suffering\`, \`confident\`, \`proud\`, \`tired\`, \`sleepy\`) cho phép ghi đè nét mặt độc lập với \`mood=\` (hỗ trợ nước mắt 3D động khi \`crying\`, mắt xoáy ốc khi \`dizzy\`, mắt trái tim khi \`love\`).`
+    `- **Biểu cảm tách riêng (\`expression=\`) [SUPPORTED] (${expressionList.length} biểu cảm)**: ${expressionList.map((e) => `\`${e}\``).join(', ')} — cho phép ghi đè nét mặt độc lập với \`mood=\` (hỗ trợ nước mắt 3D động khi \`crying\`, mắt xoáy ốc khi \`dizzy\`, mắt trái tim khi \`love\`).`
   );
   lines.push(
-    `- **Quần chúng nhiều nhân vật (\`extras_action=\` / \`extras_stagger=\` / \`extras_delay=\` / \`extras_formation=\`) [SUPPORTED]**: Hỗ trợ tối đa **12 nhân vật phụ** diễn tự nhiên lệch pha (không đồng bộ máy móc) với 19 hành vi: \`idle\`, \`walk\`, \`run\`, \`clap\`, \`cheer\`, \`raise_hand\`, \`look_at\`, \`react\`, \`panic\`, \`flee\`, \`gather\`, \`chat\`, \`march\`, \`sit\`, \`wave\`, \`bow\`, \`dance\`, \`celebrate\`, \`clean_up\`.`
+    `- **Quần chúng nhiều nhân vật (\`extras_action=\` — alias cũ \`extras_act=\`, \`extras_stagger=\`, \`extras_delay=\`, \`extras_formation=\`, \`extras_target=\`) [SUPPORTED]**: Hỗ trợ tối đa **12 nhân vật phụ** diễn tự nhiên lệch pha (không đồng bộ máy móc) với ${crowdActionList.length} hành vi: ${crowdActionList.map((a) => `\`${a}\``).join(', ')}.`
   );
   lines.push(
     `- **Định nghĩa \`visual=host\`**: Dùng \`visual=host\` khi khung hình tập trung vào nhân vật dẫn chuyện/người nói mà **không yêu cầu đạo cụ cầm tay cụ thể**.`
@@ -1222,7 +1243,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     `- **Quy tắc \`visual=\` nhiều món & đồng bộ với \`act=\`**: \`visual=\` BẮT BUỘC trên mọi dòng; nối nhiều món bằng **dấu \`+\`** (vd: \`visual=oil_lamp+tea_cup\`). Mọi đạo cụ thao tác trong \`act=\` phải xuất hiện trong \`visual=\` trừ khi đã cầm từ dòng trước.`
   );
   lines.push(
-    `- **Đa giá trị \`fx=\` và \`sfx=\`**: Cho phép gắn 1 hoặc nhiều mã cách nhau bởi dấu phẩy \`,\` (khuyến nghị tối đa 2 hiệu ứng/dòng).`
+    `- **Đa giá trị \`fx=\` và \`sfx=\`**: Cho phép gắn 1 hoặc nhiều mã cách nhau bởi dấu phẩy \`,\` (khuyến nghị 1 icon \`fx=\` tập trung, tối đa 2 hiệu ứng/dòng).`
   );
   lines.push(
     `- **Nhịp nghỉ & Người dẫn chuyện (Voice-Over)**: Dùng \`pause=<0.5..4.0>\` và \`speaker=narrator\` (hoặc \`voice_over=true\`).`
@@ -1231,7 +1252,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     `- **Stage Marks toàn cục (hợp lệ ở MỌI bối cảnh)**: \`chair_spot\`, \`chair_approach\`, và \`center\`.`
   );
   lines.push(
-    `- **Quy tắc duy trì trạng thái xuyên dòng (Persistent State)**: (1) Sau \`sit(...)\`, nhân vật giữ tư thế ngồi cho đến khi gọi \`stand_up(...)\` hoặc đổi \`## @scene\`; **KHÔNG BAO GIỜ** gọi \`stand_up\` khi chưa \`sit\` trong cùng cảnh. (2) Sau \`pick_up(X)\`, đạo cụ \`X\` vẫn nằm trên tay nhân vật qua các dòng kế tiếp tới khi gọi \`put_down(X)\`, \`hand_over(X)\` hoặc đổi \`## @scene\`. (3) Mỗi \`## @scene\` mới sẽ reset vị trí đứng, trạng thái ngồi, đạo cụ đang cầm và toàn bộ \`@object\`.`
+    `- **Quy tắc duy trì trạng thái xuyên dòng (Persistent State)**: (1) Sau \`sit(...)\`, \`kneel(...)\`, \`lie_down(...)\` hoặc \`crouch(...)\`, nhân vật giữ tư thế thấp cho đến khi gọi \`stand_up(...)\` hoặc đổi \`## @scene\`; **KHÔNG BAO GIỜ** gọi \`stand_up\` khi chưa ở tư thế ngồi/quỳ/nằm/ngồi xổm trong cùng cảnh. (2) Sau \`pick_up(X)\`, đạo cụ \`X\` vẫn nằm trên tay nhân vật qua các dòng kế tiếp tới khi gọi \`put_down(X)\`, \`hand_over(X)\` hoặc đổi \`## @scene\`. (3) Mỗi \`## @scene\` mới sẽ reset vị trí đứng, tư thế, đạo cụ đang cầm và toàn bộ \`@object\`.`
   );
   lines.push(
     `- **Thẻ biểu cảm giọng đọc hợp lệ trong lời thoại**: ${guide.supportedVoiceTags.map((t) => `\`[${t}]\``).join(', ')}.`
@@ -1244,7 +1265,7 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push(`- **Tỷ lệ \`scale\` khuyến nghị**: Động vật nhỏ \`0.7–1.1\` · Khủng long/voi/tàu \`0.9–1.3\` · Phương tiện \`0.85–1.15\` · Nội thất \`0.9–1.1\` · Dụng cụ cầm tay \`0.8–1.1\` · Cây cối/môi trường \`0.9–1.4\`.`);
   lines.push(`- **Giới hạn mật độ**: Tối đa **6 \`@object\`** đồng thời trong một cảnh (dùng \`@remove_object\` hoặc \`@clear_objects\` khi cần dọn bớt).`);
   lines.push('');
-  lines.push(`### 1.5. Quy tắc Lời thoại VieNeu-TTS (26 giọng), Gán giọng & Khẩu hình miệng (Lip-Sync)`);
+  lines.push(`### 1.5. Quy tắc Lời thoại VieNeu-TTS (26 giọng), Gán giọng, Khẩu hình miệng (Lip-Sync) & Phụ đề`);
   lines.push(`- **Engine TTS mặc định**: \`VieNeu-TTS-v3-Turbo\` (48kHz, chạy local qua \`voice-engine/vieneu_local\`, 25 giọng preset + 1 chế độ \`Voice Clone\`).`);
   lines.push(`- **Thứ tự tự động gán giọng theo giới tính (\`Nam\`/\`Nữ\`)**:`);
   lines.push(`  1. Mỗi nhân vật (\`speaker\`) được tự suy luận giới tính và gán ngẫu nhiên 1 giọng cùng giới tính, tránh trùng lặp nếu còn giọng.`);
@@ -1252,7 +1273,8 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push(`  3. **Ưu tiên số 2 (khi hết giọng ★ cùng giới)**: Xếp theo vùng miền **Bắc → Nam → Trung**.`);
   lines.push(`- **Chuẩn câu thoại cho Lip-Sync 9 visemes tiếng Việt**: Viết câu ngắn gọn, đúng dấu tiếng Việt, ngắt câu rõ ràng (\`,\`, \`.\`, \`?\`, \`!\`, \`…\`) để hệ thống khớp 9 khẩu hình (\`rest\`, \`MBP\`, \`FV\`, \`IH\`, \`UW\`, \`LTH\`, \`EH\`, \`OH\`, \`AH\`) và **RMS amplitude envelope 30fps** từ file WAV thật.`);
   lines.push(`- **Thẻ cảm xúc hợp lệ**: Đặt trong ngoặc vuông ngay trong lời thoại (${guide.supportedVoiceTags.map((t) => `\`[${t}]\``).join(', ')}); phụ đề tự ẩn thẻ khi hiển thị.`);
-  lines.push(`- **Định dạng video mặc định**: **9:16 dọc** (\`formats: [short_9x16, long_16x9]\`, xuất **MP4** tự đính kèm thoại VieNeu-TTS + khẩu hình miệng khớp thoại + phụ đề).`);
+  lines.push(`- **Phụ đề tùy chọn trước khi xuất video (5 kiểu)**: Mặc định dùng kiểu **Viền đen tô vàng không nền** (\`outline_yellow\` — chữ trắng viền đen đậm, từ đang đọc bôi vàng nổi bật); người dùng có thể đổi sang \`outline_progressive\`, \`tiktok_pill\`, \`minimal_clean\` hoặc \`none\` ngay trước khi sinh video.`);
+  lines.push(`- **Định dạng video mặc định**: **9:16 dọc** (\`formats: [short_9x16, long_16x9]\`, xuất **MP4** tự đính kèm thoại VieNeu-TTS + khẩu hình miệng khớp thoại + phụ đề đã chọn).`);
   lines.push(`- **Quy trình xuất video có thoại**: Bấm **Kịch bản → Tạo Video** (mặc định \`FULL 9:16 Dọc\`; hệ thống tự động tạo âm thanh VieNeu-TTS cho các câu còn thiếu rồi đính kèm thẳng vào file MP4).`);
   lines.push('');
 
@@ -1324,7 +1346,7 @@ export function buildAgentScriptPromptMarkdown(params: {
   // =========================================================================
   lines.push(`## 5. THƯ VIỆN VẬT THỂ 3D & TƯƠNG TÁC NHÂN VẬT ↔ ĐỒ VẬT (${guide.objects3d.length} vật thể 3D — dùng cho @object / obj=)`);
   lines.push(`### 5.1. Quy tắc phân biệt Mục 5 (\`@object\`) và Mục 6 (\`visual=\` / \`act=\`)`);
-  lines.push(`- **Mục 6 (36 Đạo cụ IK)** dùng cho \`visual=\` và \`act=\` (nhân vật nhặt từ bàn, uống, đọc, trao tay).`);
+  lines.push(`- **Mục 6 (${guide.props.length} Đạo cụ IK)** dùng cho \`visual=\` và \`act=\` (nhân vật nhặt từ bàn, uống, đọc, trao tay).`);
   lines.push(`- **Mục 5 (${guide.objects3d.length} Vật thể 3D)** dùng cho \`@object\` / \`obj=\` (đặt tại tọa độ \`(x,z)\` trong cảnh, thú cưng đi theo, xe cộ, nội thất, cây cối).`);
   lines.push(`- **Bảng phân biệt 5 cặp dễ nhầm lẫn**:`);
   lines.push(`| Đạo cụ IK (Mục 6 — \`visual=/act=\`) | Vật thể 3D (Mục 5 — \`@object/obj=\`) | Cách chọn đúng |`);
@@ -1382,9 +1404,13 @@ export function buildAgentScriptPromptMarkdown(params: {
     lines.push(`- \`${v.syntax}\` — ${v.descriptionVi}`);
   }
   lines.push('');
-  lines.push(`### 7.2. Định nghĩa 41 hành động cơ thể (\`action=\`) [SUPPORTED]:`);
-  for (const [actionId, info] of Object.entries(ACTION_DEFINITIONS)) {
-    lines.push(`- \`${actionId}\` — ${info.meaningVi} (hợp mood: ${info.moods.map((m) => `\`${m}\``).join(', ')})`);
+  lines.push(`### 7.2. Định nghĩa ${ACTION_IDS.length} hành động cơ thể (\`action=\`) [SUPPORTED]:`);
+  for (const actionId of ACTION_IDS) {
+    const info = ACTION_DEFINITIONS[actionId];
+    const allowedMoods = getAllowedMoodsForAction(actionId);
+    lines.push(
+      `- \`${actionId}\` — ${info.meaningVi} (hợp mood: ${allowedMoods.map((m) => `\`${m}\``).join(', ')})`
+    );
   }
   lines.push('');
   lines.push(`### 7.3. Ma trận Mood ↔ Action hợp lệ (tránh lỗi \`MOOD_ACTION_MISMATCH\`) & Gợi ý FX / Camera:`);
@@ -1414,9 +1440,9 @@ export function buildAgentScriptPromptMarkdown(params: {
   // =========================================================================
   lines.push(`## 9. MA TRẬN TƯƠNG THÍCH THỜI ĐẠI & BẢNG MÃ LỖI KIỂM DUYỆT (LINTER)`);
   lines.push(`### 9.1. Quy tắc tránh lệch thời đại (\`ANACHRONISM\`)`);
-  lines.push(`- Bối cảnh **cổ điển / nông thôn** (\`old_study\`, \`bedroom_old\`, \`corridor_night\`, \`village_yard\`, \`temple_courtyard\`): KHÔNG đặt điện thoại (\`smartphone\`, \`equip_smartphone\`), laptop, ô tô, xe buýt hay khủng long (trừ kịch bản xuyên không/giả tưởng chủ đích).`);
+  lines.push(`- Bối cảnh **cổ điển / nông thôn** (\`old_study\`, \`bedroom_old\`, \`corridor_night\`, \`village_yard\`, \`temple_courtyard\`, \`rice_field_farm\`): KHÔNG đặt điện thoại (\`smartphone\`, \`equip_smartphone\`), laptop, ô tô, xe buýt hay khủng long (trừ kịch bản xuyên không/giả tưởng chủ đích).`);
   lines.push(`- Bối cảnh **tiền sử** (\`prehistoric_valley\`): dùng khủng long, đá, cây cổ đại, dụng cụ thám hiểm; KHÔNG đặt đồ điện tử hiện đại.`);
-  lines.push(`- Bối cảnh **hiện đại** (\`cafe_corner\`, \`modern_office\`, \`podcast_studio\`, \`classroom_vn\`, \`night_street_neon\`): KHÔNG đặt khủng long (\`animal_dino_*\`) trừ kịch bản hài/giả tưởng.`);
+  lines.push(`- Bối cảnh **hiện đại** (\`cafe_corner\`, \`modern_office\`, \`podcast_studio\`, \`classroom_vn\`, \`night_street_neon\`, \`kitchen_home\`, \`living_room_modern\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`city_street_day\`, \`park_garden\`): KHÔNG đặt khủng long (\`animal_dino_*\`) trừ kịch bản hài/giả tưởng.`);
   lines.push('');
   lines.push(`### 9.2. Bảng mã lỗi kiểm duyệt của Studio 3D (AI bắt buộc tự kiểm tra trước khi xuất)`);
   lines.push(`| Mã lỗi / Cảnh báo | Mức độ | Nguyên nhân | Cách sửa |`);
@@ -1428,12 +1454,19 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push(`| \`DUPLICATE_LINE_ID\` | Error | Trùng mã \`#Lxxx\` giữa 2 dòng | Đánh số tăng dần duy nhất \`#L001\`, \`#L002\`... |`);
   lines.push(`| \`MISSING_VISUAL\` | Error | Dòng thoại thiếu thuộc tính \`visual=\` | Luôn thêm \`visual=host\` hoặc mã đạo cụ |`);
   lines.push(`| \`MISSING_ACT_VISUAL\` | Warning | \`act=\` thao tác đạo cụ chưa có trong \`visual=\` và chưa cầm từ trước | Thêm đạo cụ đó vào \`visual=\` (nối bằng \`+\`) |`);
-  lines.push(`| \`MOOD_ACTION_MISMATCH\` | Error | \`action=\` không nằm trong danh sách cho phép của \`mood=\` | Đối chiếu lại Bảng 7.3 |`);
-  lines.push(`| \`INVALID_ACT_VERB\` | Error | Động từ trong \`act=\` không nằm trong 13 động từ Mục 7.1 | Chỉ dùng 13 động từ chuẩn |`);
+  lines.push(`| \`UNKNOWN_ACTION\` | Error | \`action=\` không nằm trong ${ACTION_IDS.length} hành động Mục 7.2 | Chỉ dùng đúng mã hành động trong Mục 7.2 |`);
+  lines.push(`| \`MOOD_ACTION_MISMATCH\` | Error / Info | \`action=\` không nằm trong danh sách cho phép của \`mood=\` (tự hạ xuống \`Info\` khi có \`expression=\` hợp lệ) | Đối chiếu lại Bảng 7.3 hoặc thêm \`expression=\` tường minh |`);
+  lines.push(`| \`INVALID_EXPRESSION\` | Error | \`expression=\` không thuộc ${expressionList.length} biểu cảm khuôn mặt | Chọn đúng mã trong Mục 1.3 |`);
+  lines.push(`| \`INVALID_WEATHER\` | Error | \`@weather\` sai loại (${weatherList.length} loại) hoặc tham số ngoài biên | Đối chiếu cú pháp \`@weather\` ở Mục 1.2 |`);
+  lines.push(`| \`INVALID_LIGHTING\` | Error | \`@lighting\` sai preset (${lightingList.length} preset), sai \`direction=\` hoặc tham số ngoài biên | Đối chiếu cú pháp \`@lighting\` ở Mục 1.2 |`);
+  lines.push(`| \`INVALID_CAMERA_PARAMETER\` | Error | \`dolly\` (\`-3..3\`), \`pan\` (\`-3..3\`), \`tilt\` (\`-2..2\`), \`dutch_angle\` (\`-35..35\`), \`cam_duration\` (\`0.1..15\`), \`framing\` sai giá trị | Giữ tham số đúng biên Mục 1.3 |`);
+  lines.push(`| \`CAMERA_TARGET_NOT_FOUND\` | Warning | \`cam_target=\` hoặc \`track=\` tham chiếu tới ID không có trong cảnh | Đổi sang \`speaker\`, \`partner\`, \`center\` hoặc ID có trong cảnh |`);
+  lines.push(`| \`INVALID_CROWD_ACTION\` | Error | \`extras_action=\` không nằm trong ${crowdActionList.length} hành vi quần chúng | Chọn đúng hành vi đám đông ở Mục 1.3 |`);
+  lines.push(`| \`INVALID_ACT_VERB\` | Error | Động từ trong \`act=\` không nằm trong ${guide.verbs.length} động từ Mục 7.1 | Chỉ dùng ${guide.verbs.length} động từ chuẩn |`);
   lines.push(`| \`BAD_PROP_VERB\` | Error | Đạo cụ không hỗ trợ động từ đó (vd: \`drink(letter)\`) | Kiểm tra mục "hỗ trợ:" ở Mục 6 |`);
   lines.push(`| \`BAD_ANIM_FOR_ASSET\` | Error | \`anim=\` không thuộc danh sách hoạt ảnh của vật thể 3D | Xem mục \`anim:\` của từng vật thể ở Mục 5.3 |`);
-  lines.push(`| \`INVALID_STAND_UP\` | Warning | Gọi \`stand_up\` khi nhân vật chưa \`sit\` trong cùng cảnh | Gọi \`sit(chair_spot)\` trước hoặc bỏ \`stand_up\` |`);
-  lines.push(`| \`UNKNOWN_SFX\` / \`UNKNOWN_BGM\` | Error | Mã \`sfx=\` hoặc \`bgm\` không có trong Mục 8 | Chọn đúng mã âm thanh/BGM trong Mục 8 |`);
+  lines.push(`| \`INVALID_STAND_UP\` | Warning | Gọi \`stand_up\` khi nhân vật chưa \`sit\`/\`kneel\`/\`lie_down\`/\`crouch\` trong cùng cảnh | Gọi \`sit(chair_spot)\` (hoặc \`kneel\`/\`lie_down\`/\`crouch\`) trước hoặc bỏ \`stand_up\` |`);
+  lines.push(`| \`INVALID_FX2D\` / \`UNKNOWN_SFX\` / \`UNKNOWN_BGM\` | Error | Mã \`fx=\`, \`sfx=\` hoặc \`bgm\` không có trong Mục 8 | Chọn đúng mã FX/âm thanh/BGM trong Mục 8 |`);
   lines.push(`| \`BAD_CAM_FOR_CONTEXT\` | Warning | \`cam=ots\` thiếu \`partner=\` hoặc \`cam=insert\` chỉ có \`visual=host\` | Bổ sung \`partner=\`/đạo cụ hoặc đổi \`cam=\` |`);
   lines.push(`| \`CAM_REPEAT_3X\` | Warning | Lặp cùng 1 \`cam=\` 3 dòng liên tiếp trong cùng cảnh | Đổi sang góc quay bổ trợ ở dòng thứ 3 |`);
   lines.push(`| \`TOO_MANY_OBJECTS\` / \`OUT_OF_BOUNDS\` | Warning | Quá 6 \`@object\`/cảnh hoặc tọa độ vượt biên an toàn | Giảm bớt bằng \`@remove_object\` và giữ \`x,z\` trong biên |`);
@@ -1490,12 +1523,13 @@ export function buildAgentScriptPromptMarkdown(params: {
   // =========================================================================
   lines.push(`## 12. TRẠNG THÁI TÍNH NĂNG ENGINE (v3.1 — HOÀN THIỆN PHASE 1 & PHASE 2)`);
   lines.push(`### 12.1. Tất cả tính năng đã hỗ trợ đầy đủ (\`SUPPORTED\`)`);
-  lines.push(`- \`SUPPORTED\` **27 bối cảnh 3D chuẩn mét thực** (bao gồm trọn bộ 10 bối cảnh Phase 2: \`kitchen_home\`, \`living_room_modern\`, \`rice_field_farm\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`underwater_reef\`, \`city_street_day\`, \`park_garden\`, \`mountain_pass\`).`);
-  lines.push(`- \`SUPPORTED\` **42 hành động 3D (\`action=\`, gồm \`dizzy\` xây xẩm)**, **44 động từ IK (\`act=\`)** (bao gồm \`throw\` / \`catch\` với vật lý ném parabol, nảy mặt sàn/bàn có giảm chấn, xoay trên không và bắt tay tự động \`ThrowPhysics3D\`), **10 chế độ \`interact=\`** và hành động vật thể/thú cưng chuyên sâu (\`open\`, \`close\`, \`bark\`, \`pant\`, \`roll_over\`, \`sit\`, \`eat\`, \`sleep\`).`);
-  lines.push(`- \`SUPPORTED\` **11 Mood**, **21 biểu cảm khuôn mặt (\`expression=\`, gồm \`crying\` nước mắt 3D, \`dizzy\` mắt xoáy ốc, \`love\`, \`shocked\`)** & **17 hiệu ứng FX2D/3D** (gồm vòng sao 3D quay quanh đầu \`dizzy_stars\`, \`tear_stream\`, \`lightbulb\`, \`music_note\`, \`broken_heart\`, \`gloom_cloud\`).`);
-  lines.push(`- \`SUPPORTED\` **\`@weather\`** (15 loại thời tiết InstancedMesh 3D: nắng tia sáng, mưa phùn/mưa/bão sấm chớp, sương mù, tuyết/bão tuyết, gió, lá thu, hoa anh đào, đom đóm, bão cát, tro núi lửa) & **\`@lighting\`** (10 preset + Kelvin \`temp=\` + chuyển mượt \`duration=\`).`);
-  lines.push(`- \`SUPPORTED\` **Camera nâng cao**: \`cam_target=\`, \`cam_duration=\`, \`cam_shake=\`, \`dolly=\`, \`pan=\`, \`tilt=\`, \`track=\`, \`dutch_angle=\`, \`close_up\`, \`two_shot\`, \`framing=\` với chống xuyên tường và bố cục riêng 16:9 / 9:16.`);
-  lines.push(`- \`SUPPORTED\` **Quần chúng thông minh**: \`extras_action=\` (19 hành vi), \`extras_formation=\` (\`arc|line|cluster|scatter\`), \`extras_delay=\`, \`extras_stagger=\`, tối đa 12 diễn viên phụ lệch pha tự nhiên.`);
+  lines.push(`- \`SUPPORTED\` **${guide.scenes.length} bối cảnh 3D chuẩn mét thực** (bao gồm trọn bộ 10 bối cảnh Phase 2: \`kitchen_home\`, \`living_room_modern\`, \`rice_field_farm\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`underwater_reef\`, \`city_street_day\`, \`park_garden\`, \`mountain_pass\`).`);
+  lines.push(`- \`SUPPORTED\` **${ACTION_IDS.length} hành động 3D (\`action=\`, gồm \`dizzy\` xây xẩm)**, **${guide.verbs.length} động từ IK (\`act=\`)** (bao gồm \`throw\` / \`catch\` với vật lý ném parabol, nảy mặt sàn/bàn có giảm chấn, xoay trên không và bắt tay tự động \`ThrowPhysics3D\`), **10 chế độ \`interact=\`** và hành động vật thể/thú cưng chuyên sâu (\`open\`, \`close\`, \`bark\`, \`pant\`, \`roll_over\`, \`sit\`, \`eat\`, \`sleep\`).`);
+  lines.push(`- \`SUPPORTED\` **${MOOD_IDS.length} Mood**, **${expressionList.length} biểu cảm khuôn mặt (\`expression=\`, gồm \`crying\` nước mắt 3D, \`dizzy\` mắt xoáy ốc, \`love\`, \`shocked\`)** & **${guide.fxTypes.length} hiệu ứng FX2D/3D** (gồm vòng sao 3D quay quanh đầu \`dizzy_stars\`, \`tear_stream\`, \`lightbulb\`, \`music_note\`, \`broken_heart\`, \`gloom_cloud\`).`);
+  lines.push(`- \`SUPPORTED\` **\`@weather\`** (${weatherList.length} loại thời tiết InstancedMesh 3D) & **\`@lighting\`** (${lightingList.length} preset + Kelvin \`temp=\` + hướng chiếu \`direction=\` + chuyển mượt \`duration=\`).`);
+  lines.push(`- \`SUPPORTED\` **Camera nâng cao**: \`cam_target=\`, \`cam_duration=\`, \`cam_shake=\`, \`dolly=\`, \`pan=\`, \`tilt=\`, \`track=\`, \`dutch_angle=\`, \`close_up\`, \`two_shot\`, \`framing=\` (${framingList.length} khung hình chuẩn điện ảnh) với chống xuyên tường và bố cục riêng 16:9 / 9:16.`);
+  lines.push(`- \`SUPPORTED\` **Quần chúng thông minh**: \`extras_action=\` (${crowdActionList.length} hành vi, hỗ trợ alias \`extras_act=\`), \`extras_formation=\` (\`arc|line|cluster|scatter\`), \`extras_delay=\`, \`extras_stagger=\`, tối đa 12 diễn viên phụ lệch pha tự nhiên.`);
+  lines.push(`- \`SUPPORTED\` **Lip-Sync 9 visemes tiếng Việt & 5 kiểu phụ đề tùy chọn** (mặc định \`outline_yellow\` không nền viền đen tô vàng từ đang đọc, xem trước trực tiếp & xuất đồng bộ vào MP4).`);
   lines.push(`### 12.2. 7 Gói Chủ Đề 3D (Theme Packs) gợi ý phối cảnh`);
   lines.push(`- **Đời sống & Gia đình**: \`kitchen_home\`, \`living_room_modern\`, \`bedroom_old\`, \`cafe_corner\`.`);
   lines.push(`- **Phố thị & Giao thông**: \`city_street_day\`, \`night_street_neon\`, \`train_station\`, \`alley_fog\`, \`market_edge\`.`);
@@ -1505,7 +1539,7 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push(`- **Chiến tranh & Lịch sử**: \`war_battlefield\`.`);
   lines.push(`- **Tiền sử & Đại dương**: \`prehistoric_valley\`, \`tropical_island\`, \`underwater_reef\`.`);
   lines.push(`### 12.3. Lộ trình mở rộng tương lai (\`PROPOSED\` — chưa kích hoạt trong bản v3.1)`);
-  lines.push(`- \`PROPOSED\` Mô phỏng vải/nước mềm động (soft-body cloth/fluid simulation) và tự động tách khẩu hình theo âm vị tiếng Việt (phoneme viseme track).`);
+  lines.push(`- \`PROPOSED\` Mô phỏng vải/nước mềm động (soft-body cloth/fluid simulation) và biểu cảm vi mô tự động bằng blendshape 3D.`);
   lines.push('');
   lines.push(
     `> **Đầu ra yêu cầu cho AI**: Khi người dùng đưa chủ đề/câu chuyện, hãy **chỉ trả về toàn bộ nội dung file \`script.md\` hoàn chỉnh** (bắt đầu bằng \`---\`), chỉ định rõ bối cảnh (\`@scene\`), thời tiết/ánh sáng (\`@weather\`, \`@lighting\`), nhạc nền (\`@bgm\`), vật thể 3D & tương tác (\`@object\`), nhân vật trong khung (\`speaker=\`, \`partner=\`, \`extras=\`), góc quay (\`cam=\`), chuỗi hành động (\`act=\`) và lời thoại tiếng Việt — KHÔNG giải thích thừa để người dùng dán trực tiếp vào Studio và bấm **Sinh Video 3D**.`

@@ -137,6 +137,11 @@ export function applyCameraRigFrame(
       _target.y = sy + 2.30;
       _pos.set(_target.x + Math.sin(yaw) * dist, _target.y + 0.08, _target.z + Math.cos(yaw) * dist);
       fov = isPortrait ? 38 : 34;
+    } else if (activeFraming === 'medium_close_up') {
+      const dist = isPortrait ? 3.45 : 2.95;
+      _target.y = sy + 2.02;
+      _pos.set(_target.x + Math.sin(yaw) * dist, _target.y + 0.16, _target.z + Math.cos(yaw) * dist);
+      fov = isPortrait ? 40 : 36;
     } else if (activeFraming === 'medium_shot') {
       const dist = isPortrait ? 4.4 : 3.7;
       _target.y = sy + 1.72;
@@ -169,6 +174,11 @@ export function applyCameraRigFrame(
       _target.y = sy + 1.35;
       _pos.set(_target.x + Math.sin(yaw) * dist, sy + 1.65, _target.z + Math.cos(yaw) * dist);
       fov = isPortrait ? 45 : 42;
+    } else if (activeFraming === 'wide_shot') {
+      const dist = Math.max(horizDist, isPortrait ? 8.8 : 7.8);
+      _target.y = sy + 1.35;
+      _pos.set(_target.x + Math.sin(yaw) * dist, sy + 2.65, _target.z + Math.cos(yaw) * dist);
+      fov = isPortrait ? 52 : 46;
     }
   }
 
@@ -292,3 +302,560 @@ export function applyCameraRigFrame(
     camera.quaternion.multiply(_rollQuat);
   }
 }
+
+// ---------------------------------------------------------------------------
+// CỤM 2 — SMART BOUNDING-BOX FRAMING (9:16 & 16:9), HEADROOM INVARIANT,
+// STANDARDIZED OTS DIALOGUE FRAMING, AND AZIMUTH-FIRST WALL ANTI-CLIPPING
+// ---------------------------------------------------------------------------
+
+export interface HeadroomInvariant {
+  /** Minimum fraction of viewport height from the top edge to the top of head/hat (0..1) */
+  readonly minTopFraction: number;
+  /** Target fraction of viewport height from the top edge to the top of head/hat (0..1) */
+  readonly targetTopFraction: number;
+  /** Maximum fraction of viewport height from top edge for tight shots before pulling higher */
+  readonly maxTopFraction: number;
+}
+
+export const HEADROOM_INVARIANTS: Readonly<Record<AspectMode, HeadroomInvariant>> = {
+  '9x16': {
+    minTopFraction: 0.18,
+    targetTopFraction: 0.20,
+    maxTopFraction: 0.24,
+  },
+  '16x9': {
+    minTopFraction: 0.12,
+    targetTopFraction: 0.135,
+    maxTopFraction: 0.17,
+  },
+};
+
+export interface SmartWallClampParams {
+  desiredPos: readonly [number, number, number];
+  targetPos: readonly [number, number, number];
+  roomBounds: CameraRoomBounds;
+  headRadiusM: number;
+  aspect: AspectMode;
+  /** Preferred camera direction (from subject) to preserve frontal hemisphere */
+  subjectForwardYawRad?: number;
+  /** Require keeping camera in front of subject when sweeping azimuth */
+  enforceFrontHemisphere?: boolean;
+}
+
+export interface SmartWallClampResult {
+  readonly position: readonly [number, number, number];
+  readonly distanceM: number;
+  readonly minCameraDistanceM: number;
+  readonly adjustedBySweep: boolean;
+  readonly adjustedByElevation: boolean;
+  readonly adjustedByShorten: boolean;
+}
+
+// Reusable scratch objects for zero-GC framing & headroom projection
+const _scratchCam = new THREE.PerspectiveCamera(45, 9 / 16, 0.1, 250);
+const _scratchProj = new THREE.Vector3();
+const _scratchForeProj = new THREE.Vector3();
+
+function isInsideRoomBounds(
+  x: number,
+  y: number,
+  z: number,
+  b: CameraRoomBounds,
+  pad = 0
+): boolean {
+  return (
+    x >= b.minX + pad &&
+    x <= b.maxX - pad &&
+    y >= b.minY + pad &&
+    y <= b.maxY - pad &&
+    z >= b.minZ + pad &&
+    z <= b.maxZ - pad
+  );
+}
+
+/**
+ * Wall-collision resolver for closed and open rooms:
+ * 1. Enforces `minCameraDistanceM >= max(1.8m, headRadiusM * 6.5)` on portrait 9:16
+ *    (and `max(1.45m, headRadiusM * 5.2)` on 16:9).
+ * 2. When raw position hits room bounds, prioritizes sweeping horizontal azimuth
+ *    (±10°..±56°) and lifting slight elevation (+5°..+16°) BEFORE shortening distance.
+ */
+export function solveSmartWallClampedPosition(
+  params: SmartWallClampParams
+): SmartWallClampResult {
+  const { desiredPos, targetPos, roomBounds: b, headRadiusM, aspect } = params;
+  const isPortrait = aspect === '9x16';
+  const minCameraDistanceM = isPortrait
+    ? Math.max(1.8, headRadiusM * 6.5)
+    : Math.max(1.45, headRadiusM * 5.2);
+
+  const tx = targetPos[0];
+  const ty = targetPos[1];
+  const tz = targetPos[2];
+
+  const dx0 = desiredPos[0] - tx;
+  const dy0 = desiredPos[1] - ty;
+  const dz0 = desiredPos[2] - tz;
+  const desiredDist = Math.max(minCameraDistanceM, Math.hypot(dx0, dy0, dz0));
+  const horiz0 = Math.max(0.05, Math.hypot(dx0, dz0));
+  const baseAz = Math.atan2(dx0, dz0);
+  const baseEl = Math.atan2(dy0, horiz0);
+
+  const fwdX =
+    params.subjectForwardYawRad !== undefined ? Math.sin(params.subjectForwardYawRad) : 0;
+  const fwdZ =
+    params.subjectForwardYawRad !== undefined ? Math.cos(params.subjectForwardYawRad) : 1;
+
+  const frontOk = (cx: number, cz: number): boolean => {
+    if (!params.enforceFrontHemisphere || params.subjectForwardYawRad === undefined) return true;
+    const vx = cx - tx;
+    const vz = cz - tz;
+    const len = Math.hypot(vx, vz) || 1;
+    return (vx * fwdX + vz * fwdZ) / len >= 0.35;
+  };
+
+  // Fast path: desired position already strictly inside room bounds and >= minCameraDistanceM
+  if (
+    isInsideRoomBounds(desiredPos[0], desiredPos[1], desiredPos[2], b) &&
+    Math.hypot(dx0, dy0, dz0) >= minCameraDistanceM - 1e-4
+  ) {
+    return {
+      position: [desiredPos[0], desiredPos[1], desiredPos[2]],
+      distanceM: Math.hypot(dx0, dy0, dz0),
+      minCameraDistanceM,
+      adjustedBySweep: false,
+      adjustedByElevation: false,
+      adjustedByShorten: false,
+    };
+  }
+
+  // Priority 1 & 2: sweep horizontal azimuth first, then gentle elevation lift at FULL desired distance
+  const azSweepsDeg = [0, 12, -12, 22, -22, 34, -34, 46, -46, 58, -58];
+  const elLiftsDeg = [0, 6, 12, 18];
+
+  for (const elLift of elLiftsDeg) {
+    const el = THREE.MathUtils.clamp(
+      baseEl + THREE.MathUtils.degToRad(elLift),
+      -0.32,
+      0.62
+    );
+    const cosEl = Math.cos(el);
+    const sinEl = Math.sin(el);
+    for (const azDelta of azSweepsDeg) {
+      if (elLift === 0 && azDelta === 0) continue;
+      const az = baseAz + THREE.MathUtils.degToRad(azDelta);
+      const cx = tx + Math.sin(az) * cosEl * desiredDist;
+      const cy = ty + sinEl * desiredDist;
+      const cz = tz + Math.cos(az) * cosEl * desiredDist;
+      if (isInsideRoomBounds(cx, cy, cz, b) && frontOk(cx, cz)) {
+        return {
+          position: [cx, cy, cz],
+          distanceM: desiredDist,
+          minCameraDistanceM,
+          adjustedBySweep: azDelta !== 0,
+          adjustedByElevation: elLift !== 0,
+          adjustedByShorten: false,
+        };
+      }
+    }
+  }
+
+  // Priority 3: gradually shorten distance down to minCameraDistanceM while still sweeping azimuth/elevation
+  const distSteps = [0.88, 0.76, 0.65, 0.55];
+  for (const frac of distSteps) {
+    const d = Math.max(minCameraDistanceM, desiredDist * frac);
+    for (const elLift of [0, 7, 14]) {
+      const el = THREE.MathUtils.clamp(
+        baseEl + THREE.MathUtils.degToRad(elLift),
+        -0.25,
+        0.58
+      );
+      const cosEl = Math.cos(el);
+      const sinEl = Math.sin(el);
+      for (const azDelta of azSweepsDeg) {
+        const az = baseAz + THREE.MathUtils.degToRad(azDelta);
+        const cx = tx + Math.sin(az) * cosEl * d;
+        const cy = ty + sinEl * d;
+        const cz = tz + Math.cos(az) * cosEl * d;
+        if (isInsideRoomBounds(cx, cy, cz, b) && frontOk(cx, cz)) {
+          return {
+            position: [cx, cy, cz],
+            distanceM: d,
+            minCameraDistanceM,
+            adjustedBySweep: azDelta !== 0,
+            adjustedByElevation: elLift !== 0,
+            adjustedByShorten: true,
+          };
+        }
+      }
+    }
+  }
+
+  // Final constrained clamp inside roomBounds: pick the furthest reachable in-bounds angle >= minCameraDistanceM if room permits
+  let bestPos: [number, number, number] = [
+    THREE.MathUtils.clamp(desiredPos[0], b.minX, b.maxX),
+    THREE.MathUtils.clamp(desiredPos[1], b.minY, b.maxY),
+    THREE.MathUtils.clamp(desiredPos[2], b.minZ, b.maxZ),
+  ];
+  let bestDist = Math.hypot(bestPos[0] - tx, bestPos[1] - ty, bestPos[2] - tz);
+
+  if (bestDist < minCameraDistanceM) {
+    for (let deg = 0; deg < 360; deg += 15) {
+      const az = baseAz + THREE.MathUtils.degToRad(deg);
+      const candX = THREE.MathUtils.clamp(tx + Math.sin(az) * minCameraDistanceM, b.minX, b.maxX);
+      const candY = THREE.MathUtils.clamp(desiredPos[1] + 0.15, b.minY, b.maxY);
+      const candZ = THREE.MathUtils.clamp(tz + Math.cos(az) * minCameraDistanceM, b.minZ, b.maxZ);
+      const d = Math.hypot(candX - tx, candY - ty, candZ - tz);
+      if (d > bestDist && (frontOk(candX, candZ) || bestDist < minCameraDistanceM * 0.7)) {
+        bestDist = d;
+        bestPos = [candX, candY, candZ];
+      }
+    }
+  }
+
+  return {
+    position: bestPos,
+    distanceM: bestDist,
+    minCameraDistanceM,
+    adjustedBySweep: true,
+    adjustedByElevation: false,
+    adjustedByShorten: true,
+  };
+}
+
+export interface DynamicFramingInput {
+  intent: CameraIntent;
+  aspect: AspectMode;
+  /** Primary character foot position [x, y, z] in world meters */
+  subjectFeetWorld: readonly [number, number, number];
+  /** True top of primary character (head + hat/hair crown) in world meters */
+  headTopWorldY: number;
+  /** Effective chibi head radius in world meters */
+  headRadiusM: number;
+  /** Primary character facing yaw in radians (+Z = 0) */
+  subjectYawRad: number;
+  /** Optional raw camera position from base CameraRig3D (provides orbit/dolly/pan azimuth cue) */
+  hintCameraPos?: readonly [number, number, number];
+  /** Optional secondary/partner actor foot world position [x, y, z] */
+  secondarySubjectWorld?: readonly [number, number, number] | null;
+  /** Number of visible actors in the shot (auto-widens multi-character shots) */
+  actorCount?: number;
+  /** Optional V3 room bounds / camVolume union */
+  roomBounds?: CameraRoomBounds | null;
+  /** Optional base FOV hint (defaults per intent, capped <= 58° anti-fisheye) */
+  baseFovDeg?: number;
+  /** Optional explicit user pan/tilt override flag */
+  hasExplicitOrient?: boolean;
+}
+
+export interface DynamicFramingSolution {
+  readonly position: readonly [number, number, number];
+  readonly target: readonly [number, number, number];
+  readonly fovDeg: number;
+  /** Projected top-of-head/hat distance from top of frame as fraction of viewport height (0..1) */
+  readonly headTopFraction: number;
+  /** For OTS shots with foreground actor: horizontal edge coverage of foreground actor (0..1) */
+  readonly otsForegroundEdgeFraction: number | null;
+  readonly wallClamp: SmartWallClampResult | null;
+}
+
+function projectTopFraction(
+  camPos: readonly [number, number, number],
+  target: readonly [number, number, number],
+  fovDeg: number,
+  aspectRatio: number,
+  pointWorld: readonly [number, number, number]
+): { topFraction: number; screenX: number } {
+  _scratchCam.fov = fovDeg;
+  _scratchCam.aspect = aspectRatio;
+  _scratchCam.position.set(camPos[0], camPos[1], camPos[2]);
+  _scratchCam.lookAt(target[0], target[1], target[2]);
+  _scratchCam.updateProjectionMatrix();
+  _scratchCam.updateMatrixWorld(true);
+  _scratchProj.set(pointWorld[0], pointWorld[1], pointWorld[2]).project(_scratchCam);
+  return {
+    topFraction: (1 - _scratchProj.y) * 0.5,
+    screenX: (_scratchProj.x + 1) * 0.5,
+  };
+}
+
+/**
+ * Dynamic Bounding-Box Camera Framing Solver (CỤM 2):
+ * - Computes distance, look target, and FOV from REAL character height (`headTopWorldY - feetY`,
+ *   including chibi head + hat/hair crown) and `headRadiusM`.
+ * - Enforces Headroom Invariant across ALL 9 camera intents:
+ *   - 9:16 portrait: head/hat crown >= 18% from top edge (target 18%–22%)
+ *   - 16:9 landscape: head/hat crown >= 12% from top edge (target 12%–15%)
+ * - Standardizes `ots` on 9:16 so the foreground actor stays within 20–25% of the frame edge
+ *   and never occludes the speaking character's face.
+ * - Uses azimuth/elevation-first smart wall clamping before shortening distance.
+ */
+export function solveDynamicBoundingBoxFraming(
+  input: DynamicFramingInput
+): DynamicFramingSolution {
+  const isPortrait = input.aspect === '9x16';
+  const aspectRatio = isPortrait ? 9 / 16 : 16 / 9;
+  const inv = HEADROOM_INVARIANTS[input.aspect];
+
+  const [sx, sy, sz] = input.subjectFeetWorld;
+  const headTopY = Math.max(sy + 0.95, input.headTopWorldY);
+  const charHeightM = Math.max(0.95, headTopY - sy);
+  const headRadiusM = Math.max(0.16, input.headRadiusM);
+  const actorCount = Math.max(1, input.actorCount ?? (input.secondarySubjectWorld ? 2 : 1));
+  const multiDistMul =
+    input.intent === 'reaction' || input.intent === 'insert'
+      ? 1.0
+      : actorCount >= 3
+        ? 1.28
+        : actorCount === 2
+          ? 1.14
+          : 1.0;
+
+  // Intent-specific vertical framing budget (how many character heights fit in the frame vertically)
+  // Carefully calibrated so top headroom hits 18–22% (9:16) or 12–15% (16:9) without cutting head/hat
+  // AND keeps portrait subjects above the bottom 18% subtitle safe zone!
+  const intentHeightSpanFactor: Record<CameraIntent, { p9x16: number; p16x9: number; fov: number; elDeg: number }> = {
+    establishing_wide: { p9x16: 2.25, p16x9: 1.95, fov: 48, elDeg: 8 },
+    reveal_pullback: { p9x16: 2.20, p16x9: 1.90, fov: 48, elDeg: 7 },
+    readable_action: { p9x16: 1.95, p16x9: 1.68, fov: 45, elDeg: 5 },
+    orbit: { p9x16: 1.95, p16x9: 1.70, fov: 45, elDeg: 6 },
+    ots: { p9x16: 1.85, p16x9: 1.55, fov: 44, elDeg: 4 },
+    reaction: { p9x16: 1.48, p16x9: 1.28, fov: 42, elDeg: 3 },
+    insert: { p9x16: 1.38, p16x9: 1.20, fov: 40, elDeg: 4 },
+    low_angle: { p9x16: 1.88, p16x9: 1.62, fov: 45, elDeg: -7 },
+    high_angle: { p9x16: 2.15, p16x9: 1.85, fov: 47, elDeg: 16 },
+  };
+  const cfg = intentHeightSpanFactor[input.intent] ?? intentHeightSpanFactor.readable_action;
+  let fovDeg = THREE.MathUtils.clamp(input.baseFovDeg ?? cfg.fov, 36, 56);
+  const halfFovRad = THREE.MathUtils.degToRad(fovDeg * 0.5);
+
+  // Compute required visible vertical span at subject plane from real characterHeightM
+  const visibleHeightM = charHeightM * (isPortrait ? cfg.p9x16 : cfg.p16x9) * Math.min(1.18, multiDistMul);
+  const minPortraitDist = Math.max(1.8, headRadiusM * 6.5);
+  const minLandscapeDist = Math.max(1.45, headRadiusM * 5.2);
+  let desiredDist = Math.max(
+    isPortrait ? minPortraitDist : minLandscapeDist,
+    visibleHeightM / (2 * Math.tan(halfFovRad))
+  );
+
+  // Compute horizontal look anchor & azimuth
+  let ax = sx;
+  let az = sz;
+  let azimuthRad: number;
+  let elevationRad = THREE.MathUtils.degToRad(cfg.elDeg);
+  let otsForegroundEdgeFraction: number | null = null;
+
+  if (input.intent === 'ots' && input.secondarySubjectWorld) {
+    // Standardized OTS dialogue framing:
+    // Position camera behind the foreground listener's outer shoulder so foreground actor occupies
+    // at most 20–25% of the frame edge while speaker's face stays unobstructed near center.
+    const [fx, , fz] = input.secondarySubjectWorld;
+    const toSpeakerX = sx - fx;
+    const toSpeakerZ = sz - fz;
+    const pairDist = Math.max(0.95, Math.hypot(toSpeakerX, toSpeakerZ));
+    // Direction from speaker back toward foreground actor (camera sits behind foreground actor)
+    const backYaw = Math.atan2(fx - sx, fz - sz);
+    // Pick consistent shoulder side (camera right-of-foreground so foreground sits in left/right 20–25% edge)
+    const sideSign = sx >= fx ? -1 : 1;
+    // Dynamic angular offset from portrait/landscape horizontal FOV so foreground sits cleanly in outer 20–25%
+    const hFovRad = 2 * Math.atan(Math.tan(halfFovRad) * aspectRatio);
+    // Foreground should project to outer 18–23% edge on 9:16 so it NEVER blocks speaker face
+    const lateralOffsetRad = isPortrait
+      ? THREE.MathUtils.clamp(hFovRad * 0.68, 0.30, 0.48)
+      : THREE.MathUtils.clamp(hFovRad * 0.36, 0.24, 0.38);
+
+    azimuthRad = backYaw + sideSign * lateralOffsetRad;
+    // Keep camera well behind foreground actor (at least pairDist + 1.15m) so foreground doesn't block lens
+    desiredDist = Math.max(desiredDist, pairDist + (isPortrait ? 1.35 : 1.05));
+    // Slight look bias toward midpoint (8% on 9:16, 16% on 16:9) so speaker stays cleanly centered
+    const otsBlend = isPortrait ? 0.08 : 0.16;
+    ax = sx * (1 - otsBlend) + fx * otsBlend;
+    az = sz * (1 - otsBlend) + fz * otsBlend;
+  } else {
+    // Blend look target gently toward partner for two-person non-reaction shots
+    const partnerBlend =
+      input.secondarySubjectWorld &&
+      input.intent !== 'reaction' &&
+      input.intent !== 'insert'
+        ? input.intent === 'establishing_wide' || input.intent === 'reveal_pullback'
+          ? 0.42
+          : 0.26
+        : 0;
+    if (partnerBlend > 0 && input.secondarySubjectWorld) {
+      ax = sx * (1 - partnerBlend) + input.secondarySubjectWorld[0] * partnerBlend;
+      az = sz * (1 - partnerBlend) + input.secondarySubjectWorld[2] * partnerBlend;
+    }
+
+    if (input.hintCameraPos) {
+      const hdx = input.hintCameraPos[0] - ax;
+      const hdz = input.hintCameraPos[2] - az;
+      if (Math.hypot(hdx, hdz) > 0.08) {
+        azimuthRad = Math.atan2(hdx, hdz);
+      } else {
+        azimuthRad = input.subjectYawRad + 0.22;
+      }
+    } else {
+      azimuthRad = input.subjectYawRad + (input.intent === 'reaction' ? 0.14 : 0.26);
+    }
+
+    // Strict frontal hemisphere safeguard (unless explicit pan/tilt or insert)
+    if (!input.hasExplicitOrient && input.intent !== 'insert') {
+      const dotFront =
+        Math.sin(azimuthRad) * Math.sin(input.subjectYawRad) +
+        Math.cos(azimuthRad) * Math.cos(input.subjectYawRad);
+      if (dotFront < 0.50) {
+        const sideSign =
+          input.secondarySubjectWorld && input.intent !== 'reaction'
+            ? Math.sin(
+                Math.atan2(input.secondarySubjectWorld[0] - sx, input.secondarySubjectWorld[2] - sz) -
+                  input.subjectYawRad
+              ) >= 0
+              ? 1
+              : -1
+            : 1;
+        azimuthRad = input.subjectYawRad + sideSign * (input.intent === 'reaction' ? 0.18 : 0.34);
+      }
+    }
+  }
+
+  // Analytical vertical target to place headTopY cleanly at `inv.targetTopFraction`
+  // For a camera looking horizontally at `targetY` from distance `d` with vertical half-FOV `halfFov`:
+  //   topFraction = 0.5 - (headTopY - targetY) / (2 * d * tan(halfFov))
+  // => headTopY - targetY = (0.5 - targetTopFraction) * 2 * d * tan(halfFov)
+  // => targetY = headTopY - (1 - 2 * targetTopFraction) * d * tan(halfFov)
+  const computeTargetYForHeadroom = (distM: number, fovD: number, targetTopFrac: number): number => {
+    const halfSpan = distM * Math.tan(THREE.MathUtils.degToRad(fovD * 0.5));
+    const desiredHeadOffsetAboveCenter = (1 - 2 * targetTopFrac) * halfSpan;
+    const rawTargetY = headTopY - desiredHeadOffsetAboveCenter;
+    // Never look below knees/floor or above headTopY
+    return THREE.MathUtils.clamp(rawTargetY, sy + charHeightM * 0.22, headTopY - 0.05);
+  };
+
+  let targetY = computeTargetYForHeadroom(desiredDist, fovDeg, inv.targetTopFraction);
+  const cosEl = Math.cos(elevationRad);
+  const sinEl = Math.sin(elevationRad);
+  let camPos: [number, number, number] = [
+    ax + Math.sin(azimuthRad) * cosEl * desiredDist,
+    Math.max(sy + 0.42, targetY + sinEl * desiredDist),
+    az + Math.cos(azimuthRad) * cosEl * desiredDist,
+  ];
+
+  // Smart wall collision clamp (azimuth sweep & elevation lift BEFORE shortening distance)
+  let wallClamp: SmartWallClampResult | null = null;
+  if (input.roomBounds) {
+    wallClamp = solveSmartWallClampedPosition({
+      desiredPos: camPos,
+      targetPos: [ax, targetY, az],
+      roomBounds: input.roomBounds,
+      headRadiusM,
+      aspect: input.aspect,
+      subjectForwardYawRad: input.subjectYawRad,
+      enforceFrontHemisphere: !input.hasExplicitOrient && input.intent !== 'insert' && input.intent !== 'ots',
+    });
+    camPos = [wallClamp.position[0], wallClamp.position[1], wallClamp.position[2]];
+  }
+
+  // Re-adjust FOV slightly if wall clamp pulled camera closer than desired (never exceeding 58° anti-fisheye)
+  const actualDist = Math.max(
+    0.85,
+    Math.hypot(camPos[0] - sx, camPos[1] - targetY, camPos[2] - sz)
+  );
+  if (actualDist < desiredDist * 0.96) {
+    const neededFov =
+      (2 * Math.atan(visibleHeightM / (2 * actualDist)) * 180) / Math.PI;
+    fovDeg = THREE.MathUtils.clamp(neededFov, cfg.fov, 58);
+  }
+
+  // Exact 3-pass projection headroom lock:
+  // Adjust `targetY` so the REAL projected `headTopY` ALWAYS satisfies:
+  //   9:16 -> topFraction >= 0.18 (targeting 0.195–0.215)
+  //   16:9 -> topFraction >= 0.12 (targeting 0.130–0.150)
+  // Works accurately for pitched angles (`low_angle`, `high_angle`, wall-lifted elevation, `ots`, `insert`)!
+  let target: [number, number, number] = [ax, targetY, az];
+  let proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, [sx, headTopY, sz]);
+
+  for (let iter = 0; iter < 4; iter++) {
+    const err = inv.targetTopFraction - proj.topFraction;
+    if (Math.abs(err) < 0.004 && proj.topFraction >= inv.minTopFraction) break;
+    // Raising targetY pushes headTop DOWN in the frame (increases topFraction).
+    const distToHead = Math.max(
+      0.7,
+      Math.hypot(camPos[0] - sx, camPos[1] - headTopY, camPos[2] - sz)
+    );
+    const viewHeightAtSubject = 2 * distToHead * Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+    targetY += err * viewHeightAtSubject * 0.92;
+    targetY = THREE.MathUtils.clamp(targetY, sy + 0.15, headTopY + 0.65);
+    target = [ax, targetY, az];
+    proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, [sx, headTopY, sz]);
+  }
+
+  // Final hard safety check: if topFraction is still < minTopFraction (e.g., extreme wall proximity), widen FOV up to 58° & lift targetY
+  if (proj.topFraction < inv.minTopFraction) {
+    fovDeg = Math.min(58, fovDeg + 4);
+    const distToHead = Math.max(
+      0.7,
+      Math.hypot(camPos[0] - sx, camPos[1] - headTopY, camPos[2] - sz)
+    );
+    const viewHeightAtSubject = 2 * distToHead * Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+    targetY += (inv.minTopFraction + 0.015 - proj.topFraction) * viewHeightAtSubject;
+    target = [ax, targetY, az];
+    proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, [sx, headTopY, sz]);
+  }
+
+  // Verify OTS foreground actor occupies <= 25% of frame edge & doesn't occlude speaker face
+  if (input.intent === 'ots' && input.secondarySubjectWorld) {
+    const [fx, fy, fz] = input.secondarySubjectWorld;
+    const measureOtsEdge = (tPos: [number, number, number]): { edge: number; fgScreenX: number } => {
+      _scratchCam.fov = fovDeg;
+      _scratchCam.aspect = aspectRatio;
+      _scratchCam.position.set(camPos[0], camPos[1], camPos[2]);
+      _scratchCam.lookAt(tPos[0], tPos[1], tPos[2]);
+      _scratchCam.updateProjectionMatrix();
+      _scratchCam.updateMatrixWorld(true);
+      _scratchForeProj.set(fx, fy + charHeightM * 0.62, fz).project(_scratchCam);
+      const sx01 = (_scratchForeProj.x + 1) * 0.5;
+      return {
+        edge: Math.min(Math.max(0, sx01), Math.max(0, 1 - sx01)),
+        fgScreenX: sx01,
+      };
+    };
+
+    let m = measureOtsEdge(target);
+    // If wall clamping pushed foreground past 24% on 9:16, pan target slightly away from foreground shoulder
+    if (isPortrait && m.edge > 0.24) {
+      const fwdX = target[0] - camPos[0];
+      const fwdZ = target[2] - camPos[2];
+      const fwdLen = Math.max(0.1, Math.hypot(fwdX, fwdZ));
+      // Camera right vector in XZ plane: ( -fwdZ, fwdX ) / fwdLen
+      const rightX = -fwdZ / fwdLen;
+      const rightZ = fwdX / fwdLen;
+      const shiftDir = m.fgScreenX < 0.5 ? 1 : -1; // pan right if fg is on left, pan left if fg is on right
+      const halfWidthAtTarget =
+        fwdLen * Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5)) * aspectRatio;
+      const neededShift = (m.edge - 0.20) * 2 * halfWidthAtTarget * 0.72;
+      const shiftedTarget: [number, number, number] = [
+        target[0] + rightX * shiftDir * neededShift,
+        target[1],
+        target[2] + rightZ * shiftDir * neededShift,
+      ];
+      const m2 = measureOtsEdge(shiftedTarget);
+      if (m2.edge < m.edge) {
+        target = shiftedTarget;
+        m = m2;
+        proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, [sx, headTopY, sz]);
+      }
+    }
+    otsForegroundEdgeFraction = m.edge;
+  }
+
+  return {
+    position: camPos,
+    target,
+    fovDeg: Number(fovDeg.toFixed(2)),
+    headTopFraction: Number(proj.topFraction.toFixed(4)),
+    otsForegroundEdgeFraction:
+      otsForegroundEdgeFraction !== null ? Number(otsForegroundEdgeFraction.toFixed(4)) : null,
+    wallClamp,
+  };
+}
+

@@ -20,7 +20,7 @@ export const PARK_GARDEN_SPEC: SceneSpecV3 = {
   },
   zones: [
     { id: 'walk_park', kind: 'walkable', minX: -6.2, maxX: 6.2, minZ: -6.2, maxZ: 6.5 },
-    { id: 'clutter_park', kind: 'clutter', minX: -7.2, maxX: 7.2, minZ: -6.8, maxZ: 7.0 },
+    { id: 'clutter_park', kind: 'clutter', minX: -7.2, maxX: 7.2, minZ: -6.8, maxZ: 3.4 },
   ],
   props: [
     {
@@ -28,7 +28,7 @@ export const PARK_GARDEN_SPEC: SceneSpecV3 = {
       meshKind: 'stone_fountain',
       category: 'furniture',
       dimsM: [2.45, 2.05, 2.45],
-      posM: [0.0, 0, -3.4],
+      posM: [0.0, 0, -5.5],
       yawDeg: 0,
       mustHave: true,
       fgOccluder: false,
@@ -112,7 +112,7 @@ export const PARK_GARDEN_SPEC: SceneSpecV3 = {
     { id: 'center', label: 'Quảng trường công viên', pos: [0.0, 0.85], yaw: 0, radiusClear: 0.6 },
     { id: 'partner', label: 'Bạn dạo công viên', pos: [1.65, 0.55], yaw: -82, radiusClear: 0.6 },
     { id: 'chair_spot', label: 'Ghế đá công viên', pos: [-2.6, 1.15], yaw: 62, radiusClear: 0.6 },
-    { id: 'fountain_front', label: 'Trước đài phun nước', pos: [0.0, -1.55], yaw: 180, radiusClear: 0.6 },
+    { id: 'fountain_front', label: 'Trước đài phun nước', pos: [0.0, -3.45], yaw: 180, radiusClear: 0.6 },
     { id: 'garden_south', label: 'Lối vào vườn hoa phía nam', pos: [0.0, 5.0], yaw: 180, radiusClear: 0.6 },
   ],
   camVolume: [

@@ -97,6 +97,25 @@ async function startServer() {
         })
       )
       .optional(),
+    sfxCues: z
+      .array(
+        z.object({
+          id: z.string().regex(/^[a-z0-9_-]{1,64}$/),
+          startSec: z.number().min(0),
+        })
+      )
+      .max(200)
+      .optional(),
+    bgmSegments: z
+      .array(
+        z.object({
+          id: z.string().regex(/^[a-z0-9_-]{1,64}$/),
+          startSec: z.number().min(0),
+          endSec: z.number().positive(),
+        })
+      )
+      .max(60)
+      .optional(),
   });
 
   app.get('/api/export/ffmpeg/status', async (_req, res) => {

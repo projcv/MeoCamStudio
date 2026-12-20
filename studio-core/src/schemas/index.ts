@@ -1,102 +1,26 @@
 import { z } from 'zod';
+import {
+  ACTION_IDS,
+  CAMERA_INTENT_IDS,
+  CROWD_ACTION_IDS,
+  EXPRESSION_IDS,
+  LIGHTING_PRESETS,
+  MOOD_IDS,
+  SCENE_TRANSITION_IDS,
+  SHOT_FRAMING_IDS,
+  WEATHER_PRESETS,
+} from '../registry/enums';
 import { Fx2dTypeSchema, InteractionStepSchema } from './v2';
 
 export const QualityTierSchema = z.enum(['high', 'mid', 'low']);
 export const TimeOfDaySchema = z.enum(['day', 'dusk', 'night']);
-export const MoodSchema = z.enum([
-  'dramatic',
-  'intense',
-  'sad',
-  'witty',
-  'neutral',
-  'happy',
-  'scared',
-  'angry',
-  'warm',
-  'mysterious',
-  'surprised',
-]);
+export const MoodSchema = z.enum(MOOD_IDS);
 
-export const ExpressionSchema = z.enum([
-  'neutral',
-  'happy',
-  'laugh',
-  'sad',
-  'crying',
-  'angry',
-  'surprised',
-  'shocked',
-  'scared',
-  'thinking',
-  'smug',
-  'suspicious',
-  'embarrassed',
-  'confused',
-  'suffering',
-  'confident',
-  'proud',
-  'tired',
-  'sleepy',
-  'dizzy',
-  'love',
-]);
+export const ExpressionSchema = z.enum(EXPRESSION_IDS);
 
-export const ActionSchema = z.enum([
-  'idle',
-  'talk',
-  'walk',
-  'push_cart',
-  'eat',
-  'shock_jump',
-  'wave',
-  'laugh_bounce',
-  'point',
-  'cry',
-  'dizzy',
-  'neutral',
-  'hold',
-  'carry',
-  'run',
-  'jump',
-  'crouch',
-  'crawl',
-  'walk_back',
-  'kneel',
-  'lie_down',
-  'bow',
-  'stand',
-  'sit',
-  'stand_up',
-  'nod',
-  'clap',
-  'hug',
-  'laugh',
-  'dance',
-  'celebrate',
-  'shrug',
-  'push',
-  'pull',
-  'throw',
-  'catch',
-  'sweep',
-  'dig',
-  'cut',
-  'write',
-  'photograph',
-  'play',
-]);
+export const ActionSchema = z.enum(ACTION_IDS);
 export const BodyVariantSchema = z.enum(['standard', 'belly_chief', 'elder', 'woman_tuthan']);
-export const CameraIntentSchema = z.enum([
-  'establishing_wide',
-  'readable_action',
-  'reaction',
-  'insert',
-  'reveal_pullback',
-  'orbit',
-  'ots',
-  'low_angle',
-  'high_angle',
-]);
+export const CameraIntentSchema = z.enum(CAMERA_INTENT_IDS);
 export const FormatSchema = z.enum(['long_16x9', 'short_9x16']);
 export const RightsSchema = z.enum(['public_domain', 'licensed', 'original']);
 
@@ -135,25 +59,9 @@ export const ScriptObjectInteractionSchema = z.enum([
   'feed',
 ]);
 
-export const SceneTransitionSchema = z.enum(['cut', 'fade', 'wipe']);
+export const SceneTransitionSchema = z.enum(SCENE_TRANSITION_IDS);
 
-export const WeatherTypeSchema = z.enum([
-  'clear',
-  'cloudy',
-  'sunny_rays',
-  'drizzle',
-  'rain',
-  'storm',
-  'fog',
-  'snow',
-  'blizzard',
-  'wind',
-  'autumn_leaves',
-  'cherry_blossom',
-  'fireflies',
-  'sandstorm',
-  'ash_embers',
-]);
+export const WeatherTypeSchema = z.enum(WEATHER_PRESETS);
 
 export const WeatherDirectiveSchema = z.object({
   type: WeatherTypeSchema.default('clear'),
@@ -169,18 +77,7 @@ export const WeatherDirectiveSchema = z.object({
   hold_sec: z.number().min(0).max(600).optional(),
 });
 
-export const LightingPresetSchema = z.enum([
-  'daylight',
-  'sunset',
-  'sunrise',
-  'night',
-  'moonlight',
-  'warm_indoor',
-  'cold_indoor',
-  'dramatic',
-  'cinematic',
-  'stage',
-]);
+export const LightingPresetSchema = z.enum(LIGHTING_PRESETS);
 
 export const LightingDirectiveSchema = z.object({
   preset: LightingPresetSchema.default('daylight'),
@@ -194,14 +91,7 @@ export const LightingDirectiveSchema = z.object({
   rim_intensity: z.number().min(0).max(2.5).optional(),
 });
 
-export const ShotFramingSchema = z.enum([
-  'close_up',
-  'extreme_close_up',
-  'medium_shot',
-  'two_shot',
-  'group_shot',
-  'full_body',
-]);
+export const ShotFramingSchema = z.enum(SHOT_FRAMING_IDS);
 
 export const CameraParamsSchema = z.object({
   cam_target: z.string().min(1).optional(),
@@ -219,27 +109,7 @@ export const CameraParamsSchema = z.object({
   dynamic: z.boolean().optional(),
 });
 
-export const CrowdActionSchema = z.enum([
-  'idle',
-  'walk',
-  'run',
-  'clap',
-  'cheer',
-  'raise_hand',
-  'look_at',
-  'react',
-  'panic',
-  'flee',
-  'gather',
-  'chat',
-  'march',
-  'sit',
-  'wave',
-  'bow',
-  'dance',
-  'celebrate',
-  'clean_up',
-]);
+export const CrowdActionSchema = z.enum(CROWD_ACTION_IDS);
 
 export const CrowdDirectiveSchema = z.object({
   action: CrowdActionSchema.default('idle'),

@@ -1,6 +1,15 @@
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
-import type { Timings } from '../../studio-core/src/schemas';
+import type { ShotPlan, Timings } from '../../studio-core/src/schemas';
 import type { TtsAudioMap } from './lipSync';
+import {
+  AUDIO_SAMPLE_RATE,
+  collectTtsClipTimings,
+  decodeWavToStereoPcm,
+  extractAudioTimelineFromPlan,
+  mixThreeTrackMasterPcm,
+  type StereoPcmBuffer,
+  type VoiceClipPcm,
+} from './audioMixer';
 
 export interface Mp4ExportOptions {
   canvas: HTMLCanvasElement;
@@ -10,6 +19,7 @@ export interface Mp4ExportOptions {
   totalFrames: number;
   durationSec: number;
   bitrate?: number;
+  plan?: ShotPlan;
   timings: Timings;
   baseOffsetSec: number;
   ttsAudioMap?: TtsAudioMap;
@@ -57,49 +67,85 @@ async function pickSupportedVideoCodec(
   return 'avc1.42E01E';
 }
 
-async function mixTtsOfflineBuffer(
+async function decodeFetchedAudioToStereoPcm(
+  arrayBuffer: ArrayBuffer,
+  offlineCtx: OfflineAudioContext | null
+): Promise<StereoPcmBuffer | null> {
+  // Fast deterministic WAV decode first (zero browser decode drift)
+  const wavDecoded = decodeWavToStereoPcm(new Uint8Array(arrayBuffer));
+  if (wavDecoded && wavDecoded.left.length > 0) {
+    return wavDecoded;
+  }
+  if (!offlineCtx) return null;
+  try {
+    const decoded = await offlineCtx.decodeAudioData(arrayBuffer.slice(0));
+    const left = new Float32Array(decoded.getChannelData(0));
+    const right =
+      decoded.numberOfChannels > 1
+        ? new Float32Array(decoded.getChannelData(1))
+        : new Float32Array(left);
+    return { sampleRate: decoded.sampleRate, left, right };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Full 3-track offline master mix for WebCodecs MP4 export:
+ *   - Track 1 (TTS Voice): normalized to ~-14 LUFS, honoring real `pause=<sec>` silence
+ *   - Track 2 (SFX): all `sfx=` cues at exact timestamps (-8 dB vs voice), multi-SFX supported
+ *   - Track 3 (BGM): looped per `@scene`, crossfaded on `@bgm` switch, auto-ducked (-11 dB, 220ms/320ms)
+ */
+async function mixThreeTrackOfflineForWebCodecs(
+  plan: ShotPlan | undefined,
   timings: Timings,
   baseOffsetSec: number,
   durationSec: number,
   ttsAudioMap?: TtsAudioMap
-): Promise<AudioBuffer | null> {
-  if (!ttsAudioMap || typeof OfflineAudioContext === 'undefined') return null;
+): Promise<StereoPcmBuffer | null> {
+  const ttsClips = collectTtsClipTimings(timings, baseOffsetSec, durationSec, ttsAudioMap);
+  const { sfxCues, bgmSegments } = extractAudioTimelineFromPlan(plan, durationSec);
 
-  const jobs = timings.lines
-    .map((line) => ({ line, entry: ttsAudioMap[line.id] }))
-    .filter(
-      (x): x is { line: Timings['lines'][number]; entry: NonNullable<TtsAudioMap[string]> } =>
-        Boolean(x.entry?.audioUrl)
-    );
+  if (ttsClips.length === 0 && sfxCues.length === 0 && bgmSegments.length === 0) {
+    return null;
+  }
 
-  if (jobs.length === 0) return null;
+  const offlineCtx =
+    typeof OfflineAudioContext !== 'undefined'
+      ? new OfflineAudioContext(2, AUDIO_SAMPLE_RATE, AUDIO_SAMPLE_RATE)
+      : null;
 
-  const sampleRate = 48000;
-  const totalSamples = Math.max(sampleRate, Math.ceil(durationSec * sampleRate));
-  const offline = new OfflineAudioContext(2, totalSamples, sampleRate);
-  let loadedAny = false;
-
-  for (const { line, entry } of jobs) {
-    const offset = line.start - baseOffsetSec;
-    if (offset + entry.durationSec < 0 || offset > durationSec) continue;
+  const voiceClips: VoiceClipPcm[] = [];
+  for (const clip of ttsClips) {
     try {
-      const resp = await fetch(entry.audioUrl);
+      const resp = await fetch(clip.audioUrl);
       if (!resp.ok) continue;
-      const decoded = await offline.decodeAudioData(await resp.arrayBuffer());
-      const src = offline.createBufferSource();
-      src.buffer = decoded;
-      src.connect(offline.destination);
-      const startAt = Math.max(0, offset);
-      const trimOffset = offset < 0 ? -offset : 0;
-      src.start(startAt, trimOffset);
-      loadedAny = true;
+      const pcm = await decodeFetchedAudioToStereoPcm(await resp.arrayBuffer(), offlineCtx);
+      if (!pcm) continue;
+      voiceClips.push({
+        id: clip.id,
+        startSec: clip.startSec,
+        trimStartSec: clip.trimStartSec,
+        durationSec: clip.durationSec,
+        pcm,
+      });
     } catch {
       // skip unreadable clip
     }
   }
 
-  if (!loadedAny) return null;
-  return offline.startRendering();
+  if (voiceClips.length === 0 && sfxCues.length === 0 && bgmSegments.length === 0) {
+    return null;
+  }
+
+  const mixed = mixThreeTrackMasterPcm({
+    durationSec,
+    sampleRate: AUDIO_SAMPLE_RATE,
+    voiceClips,
+    sfxCues,
+    bgmSegments,
+  });
+  return mixed.master;
 }
 
 export interface FfmpegMp4ExportOptions extends Mp4ExportOptions {
@@ -134,7 +180,8 @@ function canvasToJpegBlob(canvas: HTMLCanvasElement, quality = 0.92): Promise<Bl
 
 /**
  * Streams rendered JPEG frames (~40x lighter than raw RGBA) to the backend FFmpeg service
- * (NVENC / libx264) and muxes all VieNeu-TTS clips at exact timeline timestamps (48kHz AAC, faststart).
+ * (NVENC / libx264) and muxes all 3 audio tracks (normalized -14 LUFS TTS voice + SFX cues +
+ * looped/crossfaded/auto-ducked BGM) at exact timeline timestamps (48kHz AAC, faststart).
  */
 export async function exportFfmpegMp4(opts: FfmpegMp4ExportOptions): Promise<Blob> {
   const {
@@ -144,6 +191,7 @@ export async function exportFfmpegMp4(opts: FfmpegMp4ExportOptions): Promise<Blo
     fps,
     totalFrames,
     durationSec,
+    plan,
     timings,
     baseOffsetSec,
     ttsAudioMap,
@@ -203,26 +251,21 @@ export async function exportFfmpegMp4(opts: FfmpegMp4ExportOptions): Promise<Blo
       }
     }
 
-    const audioClips = timings.lines
-      .map((line) => {
-        const entry = ttsAudioMap?.[line.id];
-        if (!entry?.audioUrl) return null;
-        const offset = line.start - baseOffsetSec;
-        if (offset + entry.durationSec < 0 || offset > durationSec) return null;
-        return {
-          audioUrl: entry.audioUrl,
-          startSec: Math.max(0, offset),
-          durationSec: entry.durationSec,
-          trimStartSec: offset < 0 ? -offset : 0,
-        };
+    const audioClips = collectTtsClipTimings(timings, baseOffsetSec, durationSec, ttsAudioMap).map(
+      ({ audioUrl, startSec, durationSec: clipDur, trimStartSec }) => ({
+        audioUrl,
+        startSec,
+        durationSec: clipDur,
+        trimStartSec,
       })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+    );
+    const { sfxCues, bgmSegments } = extractAudioTimelineFromPlan(plan, durationSec);
 
     const finishResp = await fetch(`/api/export/ffmpeg/${encodeURIComponent(jobId)}/finish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal,
-      body: JSON.stringify({ durationSec, audioClips }),
+      body: JSON.stringify({ durationSec, audioClips, sfxCues, bgmSegments }),
     });
     if (!finishResp.ok) {
       const errJson = (await finishResp.json().catch(() => ({}))) as { error?: string };
@@ -256,6 +299,7 @@ export async function exportSeekableMp4(opts: Mp4ExportOptions): Promise<Blob> {
     totalFrames,
     durationSec,
     bitrate = 8_000_000,
+    plan,
     timings,
     baseOffsetSec,
     ttsAudioMap,
@@ -268,8 +312,14 @@ export async function exportSeekableMp4(opts: Mp4ExportOptions): Promise<Blob> {
   const encW = width % 2 === 0 ? width : width - 1;
   const encH = height % 2 === 0 ? height : height - 1;
 
-  // 1. Pre-mix all VieNeu-TTS audio offline (instant, exact timeline, zero realtime drift!)
-  const mixedAudio = await mixTtsOfflineBuffer(timings, baseOffsetSec, durationSec, ttsAudioMap);
+  // 1. Pre-mix all 3 audio tracks offline (TTS -14 LUFS + SFX -8 dB + BGM crossfade & -11 dB auto-ducking)
+  const mixedAudio = await mixThreeTrackOfflineForWebCodecs(
+    plan,
+    timings,
+    baseOffsetSec,
+    durationSec,
+    ttsAudioMap
+  );
   const canEncodeAudio =
     Boolean(mixedAudio) &&
     typeof AudioEncoder !== 'undefined' &&
@@ -364,7 +414,7 @@ export async function exportSeekableMp4(opts: Mp4ExportOptions): Promise<Blob> {
     await videoEncoder.flush();
     if (videoErr) throw videoErr;
 
-    // 3. Encode pre-mixed Audio offline (perfect sync with video timestamps!)
+    // 3. Encode pre-mixed 3-track Audio offline (perfect sync with video timestamps!)
     if (audioConfigSupported && mixedAudio) {
       let audioErr: Error | null = null;
       const audioEncoder = new AudioEncoder({
@@ -380,10 +430,10 @@ export async function exportSeekableMp4(opts: Mp4ExportOptions): Promise<Blob> {
         bitrate: 192_000,
       });
 
-      const left = mixedAudio.getChannelData(0);
-      const right = mixedAudio.numberOfChannels > 1 ? mixedAudio.getChannelData(1) : left;
+      const left = mixedAudio.left;
+      const right = mixedAudio.right;
       const chunkSize = 1024;
-      const totalSamples = mixedAudio.length;
+      const totalSamples = Math.min(left.length, right.length);
       const sr = mixedAudio.sampleRate;
 
       for (let offset = 0; offset < totalSamples; offset += chunkSize) {

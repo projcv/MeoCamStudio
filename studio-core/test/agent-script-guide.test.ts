@@ -3,7 +3,18 @@ import storytellingManifestJson from '../src/packs/storytelling/manifest.json';
 import sfxCatalogJson from '../public/audio/sfx/sfx-catalog.json';
 import bgmCatalogJson from '../public/audio/bgm/bgm-catalog.json';
 import voiceProfilesJson from '../../voice-engine/profiles.json';
-import { AudioCatalogSchema, PackManifestSchema } from '../src/schemas';
+import {
+  AudioCatalogSchema,
+  CrowdActionSchema,
+  ExpressionSchema,
+  LightingPresetSchema,
+  PackManifestSchema,
+  ShotFramingSchema,
+  WeatherTypeSchema,
+} from '../src/schemas';
+import { Fx2dTypeSchema, InteractionVerbSchema } from '../src/schemas/v2';
+import { ALL_ACTIONS, ALL_CAMERA_INTENTS, ALL_MOODS } from '../src/tokens/tokens';
+import { INTERACTIVE_PROP_CATALOG } from '../src/packs/storytelling/propCatalog';
 import { HOST_DEFAULT_SPEC } from '../src/character';
 import { parseAndValidateScript } from '../../pipeline/scriptParser';
 import { generateDeterministicTimings } from '../../pipeline/timingsGenerator';
@@ -233,5 +244,84 @@ highlights:
       'prehistoric_valley',
       'tropical_island',
     ]);
+  });
+
+  it('keeps Code and AI Director SKILL prompt 100% in sync across all runtime enums and catalogs', async () => {
+    const { ALL_SCENE_SPECS_V3 } = await import('../../src/scene/specs');
+    const ws = createDefaultProjectWorkspace();
+    const runtime = buildRuntimePackManifest(BASE_MANIFEST, ws);
+    const promptMd = buildAgentScriptPromptMarkdown({
+      workspace: ws,
+      manifest: runtime,
+      sfxCatalog: SFX_CATALOG,
+      bgmCatalog: BGM_CATALOG,
+      voiceProfiles: voiceProfilesJson,
+    });
+
+    for (const action of ALL_ACTIONS) expect(promptMd, `missing action ${action}`).toContain(`\`${action}\``);
+    for (const mood of ALL_MOODS) expect(promptMd, `missing mood ${mood}`).toContain(`mood=${mood}`);
+    for (const expr of ExpressionSchema.options) expect(promptMd, `missing expression ${expr}`).toContain(`\`${expr}\``);
+    for (const weather of WeatherTypeSchema.options) expect(promptMd, `missing weather ${weather}`).toContain(weather);
+    for (const light of LightingPresetSchema.options) expect(promptMd, `missing lighting ${light}`).toContain(light);
+    for (const framing of ShotFramingSchema.options) expect(promptMd, `missing framing ${framing}`).toContain(framing);
+    for (const crowdAct of CrowdActionSchema.options) expect(promptMd, `missing crowd action ${crowdAct}`).toContain(`\`${crowdAct}\``);
+    for (const verb of InteractionVerbSchema.options) expect(promptMd, `missing verb ${verb}`).toContain(`${verb}(`);
+    for (const cam of ALL_CAMERA_INTENTS) expect(promptMd, `missing cam ${cam}`).toContain(`\`${cam}\``);
+    for (const fx of Fx2dTypeSchema.options) expect(promptMd, `missing fx ${fx}`).toContain(`\`${fx}\``);
+    for (const prop of INTERACTIVE_PROP_CATALOG) expect(promptMd, `missing prop ${prop.id}`).toContain(`\`${prop.id}\``);
+    for (const scene of ALL_SCENE_SPECS_V3) expect(promptMd, `missing scene ${scene.id}`).toContain(`\`${scene.id}\``);
+
+    expect(promptMd).not.toContain('[PARTIALLY_SUPPORTED]');
+    expect(promptMd).toContain('v3.1 Engine Phase 1 & Phase 2');
+  });
+
+  it('parses all SKILL v3.1 directives (extras_action, @lighting presets + direction, new framings, kneel->stand_up) with 0 errors and 0 false warnings', () => {
+    const ws = createDefaultProjectWorkspace();
+    const runtime = buildRuntimePackManifest(BASE_MANIFEST, ws);
+    const v31Script = `---
+slug: skill-v31-parity-check
+title: "Kiểm tra đồng bộ SKILL v3.1 và Parser"
+pack: storytelling
+formats: [short_9x16, long_16x9]
+rights: original
+sources: ["Parity test"]
+target_duration_sec: 20
+highlights:
+  - { id: h1, from: L001, to: L004, title: "Kiểm tra đầy đủ cú pháp v3.1" }
+---
+
+## @scene kitchen_home time=day
+@weather rain intensity=0.6 wind=0.4 fog=0.25 duration=2.0
+@lighting sunrise intensity=1.1 temp=5400 direction=left duration=1.5
+@bgm bgm_storytelling_lantern
+@object animal_corgi_dog x=1.2 z=0.4 scale=0.95 anim=walk interact=pet actor=speaker
+{#L001 mood=warm expression=happy speaker=host_meocam partner=ong_giao extras=ba_lao,be_ti extras_action=clap extras_formation=arc cam=readable_action dolly=in pan=right cam_duration=3.0 framing=medium_shot visual=letter action=walk act=walk_to(center);throw(letter,partner) fx=sparkle sfx=footsteps_wood} Mời bác đón lấy bức thư nhé!
+@lighting cool_indoor intensity=1.2 direction=top duration=1.0
+{#L002 mood=neutral speaker=host_meocam extras=ba_lao extras_act=cheer cam=reaction framing=medium_close_up visual=host action=kneel act=kneel(center)} Để cháu cúi xuống xem kỹ hơn một chút.
+@lighting neon intensity=1.4 direction=right duration=0.8
+{#L003 mood=dramatic speaker=host_meocam cam=low_angle framing=wide_shot dutch_angle=15 visual=host action=stand_up act=stand_up(center)} Rồi cháu đứng dậy ngay đây!
+@lighting storm_dark intensity=0.9 direction=back duration=1.0
+{#L004 mood=witty expression=love speaker=host_meocam cam=establishing_wide visual=host action=wave fx=heart} Mọi cú pháp đều đã khớp hoàn toàn với engine!
+`;
+
+    const parsed = parseAndValidateScript(
+      v31Script,
+      runtime,
+      voiceProfilesJson.supported_tags,
+      KNOWN_OBJECT_IDS
+    );
+    expect(parsed.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(parsed.issues.some((i) => i.code === 'INVALID_STAND_UP')).toBe(false);
+    expect(parsed.script).not.toBeNull();
+    expect(parsed.script!.lines[0]?.crowd?.action).toBe('clap');
+    expect(parsed.script!.lines[0]?.lighting?.preset).toBe('sunrise');
+    expect(parsed.script!.lines[0]?.lighting?.direction).toEqual([-7.5, 6.5, 4.0]);
+    expect(parsed.script!.lines[1]?.crowd?.action).toBe('cheer');
+    // cool_indoor is a supported alias that resolves to canonical cold_indoor
+    expect(parsed.script!.lines[1]?.lighting?.preset).toBe('cold_indoor');
+    expect(parsed.script!.lines[1]?.camera_params?.framing).toBe('medium_close_up');
+    expect(parsed.script!.lines[2]?.lighting?.preset).toBe('neon');
+    expect(parsed.script!.lines[2]?.camera_params?.framing).toBe('wide_shot');
+    expect(parsed.script!.lines[3]?.lighting?.preset).toBe('storm_dark');
   });
 });

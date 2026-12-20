@@ -434,8 +434,8 @@ highlights:
     expect(wcLow.getActiveParticleCount()).toBe(0);
     wcLow.dispose();
 
-    // Lighting presets & Kelvin color temperature
-    expect(Object.keys(LIGHTING_PRESETS).length).toBe(10);
+    // Lighting presets & Kelvin color temperature (13 canonical presets)
+    expect(Object.keys(LIGHTING_PRESETS).length).toBe(13);
     const warm = kelvinToColor(3200);
     const cool = kelvinToColor(8000);
     expect(warm.r).toBeGreaterThan(warm.b);

@@ -149,6 +149,8 @@ export function buildHead(resolved: ResolvedCharacterSpec): BuiltHead {
   }
 
   const headMaterial = createCharacterToonMat(`#${baseSkin.getHexString()}`);
+  headMaterial.emissive.copy(baseSkin).lerp(new THREE.Color('#ffeedd'), 0.25);
+  headMaterial.emissiveIntensity = 0.08;
   const headMesh = new THREE.Mesh(geom, headMaterial);
   headMesh.name = 'head_deformed_mesh';
   headMesh.castShadow = true;
