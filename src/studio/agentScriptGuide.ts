@@ -1173,6 +1173,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     lines.push(`- **Tọa độ \`@object\` gọn vào trung tâm**: đặt \`x\` trong khoảng \`[-1.05, 1.05]\`, \`z\` trong \`[0.2, 0.75]\` để vật thể nằm trọn trong khung dọc, không bị cắt mất rìa.`);
     lines.push(`- **Biểu cảm & FX2D**: dùng \`cam=reaction\` cho câu nhấn cảm xúc; **khuyến nghị 1 icon \`fx=\` tập trung mỗi câu** (tối đa 2 khi cần nhấn mạnh kép, hạn chế dùng \`dust_puff\` cho thoại tĩnh).`);
     lines.push(`- **Đạo cụ & hành động đúng ngữ cảnh**: **KHÔNG tự ý chèn \`drink(tea_cup)\` / \`drink(coffee_mug)\`** khi nhân vật đang đứng nói chuyện ngoài sân hoặc không có bàn/quán nước; chỉ dùng đạo cụ (\`visual=\`, \`act=\`) khi thực sự khớp với lời thoại và bối cảnh.`);
+    lines.push(`- **Vị trí \`@diagram\` cho khung dọc**: khi dùng \`@diagram\`, ưu tiên \`pos=top\` để biểu đồ nằm gọn phía trên, không đè nhân vật hoặc cụm nút tương tác bên phải.`);
     lines.push(`- **Đoạn kết bắt buộc (Outro CTA)**: câu cuối cùng (\`host_meocam\`, KHÔNG gắn \`partner=\`) phải có **câu hỏi tương tác theo chủ đề video** kèm **lời mời đăng ký kênh Méo Cam Studio để nhận thông báo video mới nhất**.`);
     lines.push('');
   } else {
@@ -1183,6 +1184,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     lines.push(`- **Tách block \`## @scene\` khi đổi nhóm vật thể**: không để vật thể của tuyến truyện khác xuất hiện lạc quẻ trong cảnh.`);
     lines.push(`- **Biểu cảm & FX2D**: dùng \`cam=reaction\` khi cần nhấn cảm xúc, \`cam=establishing_wide\` / \`ots\` / \`readable_action\` khi có tương tác; **khuyến nghị 1 icon \`fx=\` tập trung mỗi câu** (tối đa 2 khi cần nhấn mạnh kép, hạn chế dùng \`dust_puff\` cho thoại tĩnh).`);
     lines.push(`- **Đạo cụ & hành động đúng ngữ cảnh**: **KHÔNG tự ý chèn \`drink(tea_cup)\` / \`drink(coffee_mug)\`** khi nhân vật đang đứng nói chuyện ngoài sân hoặc không có bàn/quán nước; chỉ dùng đạo cụ (\`visual=\`, \`act=\`) khi thực sự khớp với lời thoại và bối cảnh.`);
+    lines.push(`- **Vị trí \`@diagram\` cho khung ngang**: khi dùng \`@diagram\`, ưu tiên \`pos=top_right\` hoặc \`pos=top_left\` để đặt biểu đồ thoáng cạnh nhân vật mà không che mặt/tâm cảnh.`);
     lines.push(`- **Đoạn kết bắt buộc (Outro CTA)**: câu cuối cùng (\`host_meocam\`, KHÔNG gắn \`partner=\`) phải có **câu hỏi tương tác theo chủ đề video** kèm **lời mời đăng ký kênh Méo Cam Studio để nhận thông báo video mới nhất**.`);
     lines.push('');
   }

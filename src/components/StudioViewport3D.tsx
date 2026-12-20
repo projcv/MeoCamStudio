@@ -269,6 +269,21 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
+function getContinuousDiagramElapsedSec(plan: ShotPlan, shot: Shot, frame: number): number {
+  if (!shot.diagram) return 0;
+  const targetKey = JSON.stringify(shot.diagram);
+  const idx = plan.shots.findIndex((s) => s.shot_id === shot.shot_id);
+  let runStartFrame = shot.time.start_frame;
+  if (idx > 0) {
+    for (let i = idx - 1; i >= 0; i -= 1) {
+      const prev = plan.shots[i];
+      if (!prev?.diagram || JSON.stringify(prev.diagram) !== targetKey) break;
+      runStartFrame = prev.time.start_frame;
+    }
+  }
+  return Math.max(0, (frame - runStartFrame) / Math.max(1, plan.fps));
+}
+
 function findShotForFrame(plan: ShotPlan, frame: number): Shot {
   for (const s of plan.shots) {
     if (frame >= s.time.start_frame && frame < s.time.end_frame) {
@@ -3673,15 +3688,13 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           }
 
           // Live Animated Explainer Diagram / Chart / Mechanism Overlay (@diagram)
+          // Keep elapsed time continuous across consecutive shots sharing the exact same diagram
           if (shot.diagram) {
-            const shotElapsedSec = Math.max(
-              0,
-              (frame - shot.time.start_frame) / Math.max(1, targetPlan.fps)
-            );
+            const diagramElapsedSec = getContinuousDiagramElapsedSec(targetPlan, shot, frame);
             drawExplainerDiagramOnCanvas(
               ctx,
               shot.diagram,
-              shotElapsedSec,
+              diagramElapsedSec,
               width,
               height,
               isPortrait
@@ -3907,15 +3920,13 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             }
 
             // Live Animated Explainer Diagram / Chart / Mechanism Overlay (@diagram)
+            // Keep elapsed time continuous across consecutive shots sharing the exact same diagram
             if (shot.diagram) {
-              const shotElapsedSec = Math.max(
-                0,
-                (frame - shot.time.start_frame) / Math.max(1, targetPlan.fps)
-              );
+              const diagramElapsedSec = getContinuousDiagramElapsedSec(targetPlan, shot, frame);
               drawExplainerDiagramOnCanvas(
                 ctx,
                 shot.diagram,
-                shotElapsedSec,
+                diagramElapsedSec,
                 width,
                 height,
                 isPortrait
@@ -4055,9 +4066,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         ctx.clearRect(0, 0, cssW, cssH);
 
         if (props.inspectorMode !== 'stage' || !activeStageShot?.diagram) return;
-        const elapsedSec = Math.max(
-          0,
-          (props.currentFrame - activeStageShot.time.start_frame) / Math.max(1, props.plan.fps)
+        const elapsedSec = getContinuousDiagramElapsedSec(
+          props.plan,
+          activeStageShot,
+          props.currentFrame
         );
         drawExplainerDiagramOnCanvas(
           ctx,
