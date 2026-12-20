@@ -191,6 +191,83 @@ export function buildFace(resolved: ResolvedCharacterSpec, builtHead: BuiltHead)
   const rightEye = buildEye(1);
   group.add(leftEye.eyeGroup, rightEye.eyeGroup);
 
+  // Expressive FX Overlays: 3D animated Tears (crying), Spinning Spirals (dizzy), Heart Eyes (love), and Cheek Blush
+  const tearMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#38bdf8'),
+    transparent: true,
+    opacity: 0.88,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  const heartMat = makeFlatMat('#f43f5e', THREE.DoubleSide);
+  const blushMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color('#fb7185'),
+    transparent: true,
+    opacity: 0.0,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  const buildOverlayEye = (side: -1 | 1) => {
+    const r = Math.max(eyeParams.rx, eyeParams.ry) * headScaleMul * 1.05;
+
+    // 1. Spinning spiral dizzy eye
+    const spiralGrp = new THREE.Group();
+    spiralGrp.name = side < 0 ? 'spiral_L' : 'spiral_R';
+    const spiralPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 24; i++) {
+      const frac = i / 24;
+      const ang = frac * Math.PI * 4.5 * side;
+      const rad = frac * r * 0.98;
+      spiralPts.push(new THREE.Vector3(Math.cos(ang) * rad, Math.sin(ang) * rad, 0.008));
+    }
+    const spiralCurve = new THREE.CatmullRomCurve3(spiralPts);
+    spiralGrp.add(new THREE.Mesh(new THREE.TubeGeometry(spiralCurve, 28, 0.015 * headScaleMul, 5, false), inkMat));
+    spiralGrp.visible = false;
+    group.add(spiralGrp);
+
+    // 2. Pulsing heart eye
+    const heartGrp = new THREE.Group();
+    heartGrp.name = side < 0 ? 'heart_L' : 'heart_R';
+    const hs = new THREE.Shape();
+    const s = r * 0.95;
+    hs.moveTo(0, -s * 0.72);
+    hs.bezierCurveTo(-s * 1.15, -s * 0.05, -s * 0.95, s * 0.95, 0, s * 0.34);
+    hs.bezierCurveTo(s * 0.95, s * 0.95, s * 1.15, -s * 0.05, 0, -s * 0.72);
+    const heartMesh = new THREE.Mesh(new THREE.ShapeGeometry(hs, 12), heartMat);
+    heartMesh.position.z = 0.009;
+    heartGrp.add(heartMesh);
+    heartGrp.visible = false;
+    group.add(heartGrp);
+
+    // 3. Flowing 3D tear stream + falling droplet
+    const tearGrp = new THREE.Group();
+    tearGrp.name = side < 0 ? 'tear_L' : 'tear_R';
+    const stream = new THREE.Mesh(new THREE.PlaneGeometry(0.056 * headScaleMul, 0.22 * headScaleMul), tearMat);
+    stream.position.set(0, -0.11 * headScaleMul, 0.008);
+    const drop = new THREE.Mesh(new THREE.CircleGeometry(0.032 * headScaleMul, 10), tearMat);
+    drop.position.set(0, -0.16 * headScaleMul, 0.011);
+    tearGrp.add(stream, drop);
+    tearGrp.visible = false;
+    group.add(tearGrp);
+
+    // 4. Cheek blush oval
+    const blushGeom = new THREE.CircleGeometry(1, 14);
+    blushGeom.scale(0.072 * headScaleMul, 0.042 * headScaleMul, 1);
+    const blushMesh = new THREE.Mesh(blushGeom, blushMat);
+    blushMesh.visible = false;
+    group.add(blushMesh);
+
+    return { spiralGrp, heartGrp, tearGrp, drop, blushMesh };
+  };
+
+  const leftOverlay = buildOverlayEye(-1);
+  const rightOverlay = buildOverlayEye(1);
+
   // Build Brows (7 styles)
   const buildBrow = (side: -1 | 1) => {
     const bGroup = new THREE.Group();
@@ -334,13 +411,20 @@ export function buildFace(resolved: ResolvedCharacterSpec, builtHead: BuiltHead)
     }
     builtHead.headMaterial.color.copy(skinCol);
 
-    // Position Eyes on deformed head surface
-    for (const [side, eyeObj] of [
-      [-1, leftEye],
-      [1, rightEye],
+    // Position Eyes + Expressive Overlays (tears, dizzy spirals, heart eyes, cheek blush) on deformed head surface
+    const showSpiral = Boolean(exp.spiralEyes);
+    const showHeart = Boolean(exp.heartEyes);
+    const showTears = Boolean(exp.tearFlow);
+    const blushOpacity = THREE.MathUtils.clamp(exp.blushBoost ?? 0, 0, 0.85) * 0.55;
+    blushMat.opacity = blushOpacity;
+
+    for (const [side, eyeObj, ov] of [
+      [-1, leftEye, leftOverlay],
+      [1, rightEye, rightOverlay],
     ] as const) {
       const isFar = (yawDeg > 0 && side < 0) || (yawDeg < 0 && side > 0);
-      eyeObj.eyeGroup.visible = !(farEyeHidden && isFar);
+      const visibleEye = !(farEyeHidden && isFar);
+      eyeObj.eyeGroup.visible = visibleEye && !showSpiral && !showHeart;
       const farShrink =
         absYaw > FACE_TOKENS.faceCheat.yawThresholdDeg && isFar
           ? 1 - FACE_TOKENS.faceCheat.farEyeShrinkRatio
@@ -360,6 +444,52 @@ export function buildFace(resolved: ResolvedCharacterSpec, builtHead: BuiltHead)
         exp.gazeOffset[1] * eyeParams.ry * 0.55,
         0
       );
+
+      // Dizzy spinning spirals
+      ov.spiralGrp.visible = visibleEye && showSpiral;
+      if (ov.spiralGrp.visible) {
+        ov.spiralGrp.position.copy(proj.position);
+        orientToNormal(ov.spiralGrp, proj.normal);
+        ov.spiralGrp.rotateZ(frame * 0.22 * side);
+        ov.spiralGrp.scale.set(farShrink, 1, 1);
+      }
+
+      // Love pulsing hearts
+      ov.heartGrp.visible = visibleEye && showHeart;
+      if (ov.heartGrp.visible) {
+        ov.heartGrp.position.copy(proj.position);
+        orientToNormal(ov.heartGrp, proj.normal);
+        const pulse = 1 + Math.sin(frame * 0.25) * 0.14;
+        ov.heartGrp.scale.set(farShrink * pulse, pulse, 1);
+      }
+
+      // Crying animated tear streams & falling droplets
+      ov.tearGrp.visible = visibleEye && showTears;
+      if (ov.tearGrp.visible) {
+        const tearProj = builtHead.projectSurface(
+          side * (eyeAz * 1.04) + slideRad + trembleX,
+          eyeEl - 0.12 + trembleY,
+          0.024
+        );
+        ov.tearGrp.position.copy(tearProj.position);
+        orientToNormal(ov.tearGrp, tearProj.normal);
+        const fallCycle = ((frame * 0.08 + (side < 0 ? 0 : 0.5)) % 1);
+        ov.drop.position.y = -(0.04 + fallCycle * 0.24) * headScaleMul;
+        const dropS = 1 - fallCycle * 0.32;
+        ov.drop.scale.set(dropS, dropS * 1.25, 1);
+      }
+
+      // Rosy cheek blush
+      ov.blushMesh.visible = visibleEye && blushOpacity > 0.04;
+      if (ov.blushMesh.visible) {
+        const blushProj = builtHead.projectSurface(
+          side * (eyeAz * 1.28) + slideRad + trembleX,
+          eyeEl - 0.24 + trembleY,
+          0.018
+        );
+        ov.blushMesh.position.copy(blushProj.position);
+        orientToNormal(ov.blushMesh, blushProj.normal);
+      }
     }
 
     // Position Brows on deformed head surface

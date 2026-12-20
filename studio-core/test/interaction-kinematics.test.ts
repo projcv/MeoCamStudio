@@ -498,9 +498,9 @@ describe('3D Kinematics, Arm IK & Strict Prop/Scene Interaction Logic', () => {
     }
   });
 
-  it('all 36 multi-theme interactive props across 6 themes build as composite 3D groups with valid bounds, drinkware liquid, and two-hand reading support', () => {
+  it('all 38 multi-theme interactive props across 6 themes build as composite 3D groups with valid bounds, drinkware liquid, and two-hand reading support', () => {
     expect(PROP_THEMES.length).toBe(6);
-    expect(INTERACTIVE_PROP_CATALOG.length).toBe(36);
+    expect(INTERACTIVE_PROP_CATALOG.length).toBe(38);
 
     const actor = new Actor3DRig({
       characterId: 'host_meocam',

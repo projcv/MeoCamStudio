@@ -266,17 +266,27 @@ function drawProceduralShape(
   const bob =
     state === 'jump'
       ? -Math.abs(Math.sin(t * 5.2)) * 28
-      : isMoving
-        ? -Math.abs(Math.sin(phase)) * 6
-        : Math.sin(t * 2.4) * 2.5;
-  const legSwing = isMoving ? Math.sin(phase) * 14 : state === 'interact' ? Math.sin(t * 6) * 8 : 0;
+      : state === 'bark'
+        ? -Math.max(0, Math.sin(t * 11)) * 10
+        : state === 'sleep'
+          ? 10
+          : isMoving
+            ? -Math.abs(Math.sin(phase)) * 6
+            : Math.sin(t * 2.4) * 2.5;
+  const legSwing = isMoving
+    ? Math.sin(phase) * 14
+    : state === 'interact' || state === 'roll_over'
+      ? Math.sin(t * 10) * 10
+      : 0;
   const tailWag =
-    state === 'interact' || state === 'run'
-      ? Math.sin(t * 14) * 0.55
-      : Math.sin(t * 5) * 0.24;
-  const isActive = state === 'activate' || state === 'interact' || state === 'rotate';
-  const isOff = state === 'deactivate';
-  const blinkClosed = Math.sin(t * 1.4) > 0.96;
+    state === 'interact' || state === 'run' || state === 'pant' || state === 'bark' || state === 'roll_over'
+      ? Math.sin(t * 15) * 0.62
+      : state === 'sleep'
+        ? 0.04
+        : Math.sin(t * 5) * 0.24;
+  const isActive = state === 'activate' || state === 'interact' || state === 'rotate' || state === 'open';
+  const isOff = state === 'deactivate' || state === 'close';
+  const blinkClosed = state === 'sleep' || Math.sin(t * 1.4) > 0.96;
 
   ctx.save();
   ctx.translate(0, bob);
@@ -1352,6 +1362,12 @@ function drawProceduralShape(
       roundRectPath(ctx, -8, -4, 16, 12, 3);
       fillStroke(ctx, pal.accent, pal);
     } else if (shape === 'prop_umbrella') {
+      const openFactor =
+        state === 'close' || state === 'deactivate'
+          ? 0.14
+          : state === 'interact'
+            ? 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(t * 2.4))
+            : 1;
       ctx.strokeStyle = pal.accent;
       ctx.lineWidth = 5;
       ctx.beginPath();
@@ -1360,8 +1376,16 @@ function drawProceduralShape(
       ctx.arc(-8, 48, 8, 0, Math.PI);
       ctx.stroke();
       ctx.beginPath();
-      ctx.arc(0, -4, 52, Math.PI, 0);
-      ctx.closePath();
+      if (openFactor < 0.3) {
+        // Folded tight cone silhouette
+        ctx.moveTo(0, -34);
+        ctx.lineTo(-10, 22);
+        ctx.lineTo(10, 22);
+        ctx.closePath();
+      } else {
+        ctx.ellipse(0, -4, 52 * openFactor, 34 + (1 - openFactor) * 12, 0, Math.PI, 0);
+        ctx.closePath();
+      }
       fillStroke(ctx, pal.primary, pal);
     } else if (shape === 'prop_ball') {
       ctx.rotate(isMoving || state === 'rotate' ? t * 6 : 0);

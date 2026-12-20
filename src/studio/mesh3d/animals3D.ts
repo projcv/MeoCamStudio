@@ -25,7 +25,14 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     bodyGroup.add(g);
     shadowMesh.scale.set(1.1, 1.35, 1);
 
-    // 4 short stubby corgi legs with white socks & paw pads
+    // Belly-centered roll/sit/sleep pivot at y = 0.30 so roll_over spins cleanly on the ground!
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 0.30, 0);
+    pivot.userData.baseY = 0.30;
+    g.add(pivot);
+    parts.bodyPivot = pivot;
+
+    // 4 short stubby corgi legs with white socks & paw pads (world y = 0.30 - 0.12 = 0.18 -> paw bottom at y = 0)
     const legPos: [number, number][] = [
       [-0.13, 0.24],
       [0.13, 0.24],
@@ -34,8 +41,8 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     ];
     for (const [lx, lz] of legPos) {
       const leg = new THREE.Group();
-      leg.position.set(lx, 0.18, lz);
-      g.add(leg);
+      leg.position.set(lx, -0.12, lz);
+      pivot.add(leg);
       addMesh(leg, new THREE.CylinderGeometry(0.052, 0.044, 0.11, 10), mats.primary, [0, -0.05, 0]);
       addMesh(leg, new THREE.CylinderGeometry(0.044, 0.046, 0.07, 10), mats.white, [0, -0.13, 0]);
       addMesh(leg, new THREE.SphereGeometry(0.052, 10, 8), mats.white, [0, -0.16, 0.025], [0, 0, 0], [1, 0.55, 1.25]);
@@ -43,39 +50,68 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     }
 
     // Long corgi loaf torso + cream underside + fluffy white chest bib
-    addMesh(g, new THREE.CapsuleGeometry(0.185, 0.42, 10, 16), mats.primary, [0, 0.31, 0.01], [Math.PI / 2, 0, 0], [1.05, 1, 0.96]);
-    addMesh(g, new THREE.SphereGeometry(0.165, 12, 10), mats.white, [0, 0.23, 0.02], [0, 0, 0], [0.92, 0.58, 1.65]);
-    addMesh(g, new THREE.SphereGeometry(0.17, 12, 10), mats.white, [0, 0.33, 0.27], [0, 0, 0], [0.95, 0.92, 0.78]);
+    addMesh(pivot, new THREE.CapsuleGeometry(0.185, 0.42, 10, 16), mats.primary, [0, 0.01, 0.01], [Math.PI / 2, 0, 0], [1.05, 1, 0.96]);
+    addMesh(pivot, new THREE.SphereGeometry(0.165, 12, 10), mats.white, [0, -0.07, 0.02], [0, 0, 0], [0.92, 0.58, 1.65]);
+    addMesh(pivot, new THREE.SphereGeometry(0.17, 12, 10), mats.white, [0, 0.03, 0.27], [0, 0, 0], [0.95, 0.92, 0.78]);
 
     // Red collar + dangling golden ID tag
-    addMesh(g, new THREE.TorusGeometry(0.155, 0.026, 8, 18), mats.red, [0, 0.39, 0.27], [1.15, 0, 0]);
-    addMesh(g, new THREE.CylinderGeometry(0.036, 0.036, 0.012, 12), mats.yellow, [0, 0.28, 0.41], [Math.PI / 2, 0, 0]);
+    addMesh(pivot, new THREE.TorusGeometry(0.155, 0.026, 8, 18), mats.red, [0, 0.09, 0.27], [1.15, 0, 0]);
+    addMesh(pivot, new THREE.CylinderGeometry(0.036, 0.036, 0.012, 12), mats.yellow, [0, -0.02, 0.41], [Math.PI / 2, 0, 0]);
 
-    // Head with white muzzle blaze, smiling pink tongue, big fox-like upright ears
+    // Head with white muzzle blaze, articulated jaw & panting pink tongue, articulated ears & bark wave rings
     const head = new THREE.Group();
-    head.position.set(0, 0.49, 0.34);
-    g.add(head);
+    head.position.set(0, 0.19, 0.34);
+    pivot.add(head);
     addMesh(head, new THREE.SphereGeometry(0.185, 16, 14), mats.primary, [0, 0, 0], [0, 0, 0], [1.08, 0.96, 1.02]);
     // White facial blaze stripe between eyes
     addMesh(head, new THREE.BoxGeometry(0.055, 0.16, 0.05), mats.white, [0, 0.05, 0.165], [-0.25, 0, 0]);
-    // White cheeks + snout
-    addMesh(head, new THREE.SphereGeometry(0.095, 12, 10), mats.white, [0, -0.05, 0.15], [0, 0, 0], [1.22, 0.76, 1.1]);
+    // Upper white snout & cheeks
+    addMesh(head, new THREE.SphereGeometry(0.095, 12, 10), mats.white, [0, -0.035, 0.15], [0, 0, 0], [1.22, 0.62, 1.1]);
     // Glossy dark nose
-    addMesh(head, new THREE.SphereGeometry(0.038, 10, 8), mats.dark, [0, -0.015, 0.245], [0, 0, 0], [1.2, 0.85, 0.9]);
-    // Happy pink tongue sticking out
-    addMesh(head, new THREE.SphereGeometry(0.032, 8, 8), mats.pink, [0, -0.09, 0.21], [0.4, 0, 0], [0.9, 1.3, 0.45]);
-    // Big signature corgi pointed ears with pink inner triangles
+    addMesh(head, new THREE.SphereGeometry(0.038, 10, 8), mats.dark, [0, -0.008, 0.248], [0, 0, 0], [1.2, 0.85, 0.9]);
+
+    // Hinged lower jaw (opens during bark, pant, eat) + articulated oscillating pink tongue!
+    const jaw = new THREE.Group();
+    jaw.position.set(0, -0.072, 0.115);
+    head.add(jaw);
+    addMesh(jaw, new THREE.SphereGeometry(0.068, 10, 8), mats.white, [0, -0.015, 0.055], [0, 0, 0], [1.15, 0.52, 1.05]);
+    addMesh(jaw, new THREE.SphereGeometry(0.048, 8, 6), mats.dark, [0, 0.004, 0.045], [0, 0, 0], [1.0, 0.35, 0.95]);
+    parts.jaw = jaw;
+
+    const tongue = new THREE.Group();
+    tongue.position.set(0, 0.005, 0.088);
+    jaw.add(tongue);
+    addMesh(tongue, new THREE.SphereGeometry(0.034, 10, 8), mats.pink, [0, -0.025, 0.028], [0.55, 0, 0], [0.95, 1.45, 0.42]);
+    parts.tongue = tongue;
+
+    // Subtle golden cartoon acoustic rings in front of snout (visible only during 'bark')
+    const barkWave = new THREE.Group();
+    barkWave.position.set(0, -0.03, 0.34);
+    barkWave.visible = false;
+    head.add(barkWave);
+    addMesh(barkWave, new THREE.TorusGeometry(0.075, 0.011, 8, 18), mats.emissiveWarm, [0, 0, 0]);
+    addMesh(barkWave, new THREE.TorusGeometry(0.135, 0.009, 8, 22), mats.emissiveWarm, [0, 0, 0.08]);
+    parts.barkWave = barkWave;
+
+    // Articulated signature big corgi pointed ears with pink inner triangles
+    parts.ears = parts.ears ?? [];
     for (const side of [-1, 1]) {
-      addMesh(head, new THREE.ConeGeometry(0.088, 0.22, 8), mats.primary, [side * 0.13, 0.19, -0.01], [0.06, 0, -side * 0.28], [0.85, 1, 0.55]);
-      addMesh(head, new THREE.ConeGeometry(0.055, 0.15, 8), mats.pink, [side * 0.13, 0.18, 0.025], [0.06, 0, -side * 0.28], [0.8, 1, 0.35]);
+      const ear = new THREE.Group();
+      ear.position.set(side * 0.115, 0.135, -0.01);
+      ear.rotation.set(0.06, 0, -side * 0.28);
+      ear.userData = { side, baseRotX: 0.06, baseRotZ: -side * 0.28 };
+      head.add(ear);
+      addMesh(ear, new THREE.ConeGeometry(0.088, 0.22, 8), mats.primary, [0, 0.075, 0], [0, 0, 0], [0.85, 1, 0.55]);
+      addMesh(ear, new THREE.ConeGeometry(0.055, 0.15, 8), mats.pink, [0, 0.065, 0.034], [0, 0, 0], [0.8, 1, 0.35]);
+      parts.ears.push(ear);
     }
     addExpressiveEyes(head, mats, { x: 0.082, y: 0.035, z: 0.155, radius: 0.036, brow: true });
     parts.head = head;
 
     // Fluffy white-tipped Corgi nub tail
     const tail = new THREE.Group();
-    tail.position.set(0, 0.36, -0.36);
-    g.add(tail);
+    tail.position.set(0, 0.06, -0.36);
+    pivot.add(tail);
     addMesh(tail, new THREE.SphereGeometry(0.085, 10, 8), mats.white, [0, 0.04, -0.04], [0, 0, 0], [0.88, 1.15, 0.9]);
     parts.tail = tail;
 
@@ -91,6 +127,12 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     const g = new THREE.Group();
     bodyGroup.add(g);
     shadowMesh.scale.set(0.92, 1.15, 1);
+
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 0.34, 0);
+    pivot.userData.baseY = 0.34;
+    g.add(pivot);
+    parts.bodyPivot = pivot;
 
     const tabbyTex = ctx.makeCanvasTexture(256, 256, (c, w, h) => {
       c.fillStyle = ctx.primaryHex;
@@ -112,25 +154,25 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     // 4 slender feline legs with white mittens
     for (const [lx, lz] of [[-0.1, 0.19], [0.1, 0.19], [-0.1, -0.19], [0.1, -0.19]] as const) {
       const leg = new THREE.Group();
-      leg.position.set(lx, 0.24, lz);
-      g.add(leg);
+      leg.position.set(lx, -0.10, lz);
+      pivot.add(leg);
       addMesh(leg, new THREE.CylinderGeometry(0.038, 0.032, 0.19, 10), mats.primary, [0, -0.09, 0]);
       addMesh(leg, new THREE.SphereGeometry(0.04, 10, 8), mats.white, [0, -0.22, 0.02], [0, 0, 0], [0.95, 0.62, 1.25]);
       parts.legs.push(leg);
     }
 
     // Lithe striped feline torso + white chest tuft
-    addMesh(g, new THREE.CapsuleGeometry(0.145, 0.34, 10, 16), tabbyMat, [0, 0.36, 0], [Math.PI / 2, 0, 0], [0.92, 1, 1.04]);
-    addMesh(g, new THREE.SphereGeometry(0.12, 10, 8), mats.white, [0, 0.34, 0.21], [0, 0, 0], [0.85, 0.9, 0.72]);
+    addMesh(pivot, new THREE.CapsuleGeometry(0.145, 0.34, 10, 16), tabbyMat, [0, 0.02, 0], [Math.PI / 2, 0, 0], [0.92, 1, 1.04]);
+    addMesh(pivot, new THREE.SphereGeometry(0.12, 10, 8), mats.white, [0, 0.0, 0.21], [0, 0, 0], [0.85, 0.9, 0.72]);
 
     // Teal collar + brass jingle bell
-    addMesh(g, new THREE.TorusGeometry(0.115, 0.02, 8, 16), mats.accent, [0, 0.43, 0.2], [1.1, 0, 0]);
-    addMesh(g, new THREE.SphereGeometry(0.032, 10, 8), mats.yellow, [0, 0.35, 0.31]);
+    addMesh(pivot, new THREE.TorusGeometry(0.115, 0.02, 8, 16), mats.accent, [0, 0.09, 0.2], [1.1, 0, 0]);
+    addMesh(pivot, new THREE.SphereGeometry(0.032, 10, 8), mats.yellow, [0, 0.01, 0.31]);
 
-    // Round feline head with forehead M-stripes, pink triangle nose, whiskers, pointed ears
+    // Round feline head with forehead M-stripes, pink triangle nose, whiskers, articulated ears & jaw
     const head = new THREE.Group();
-    head.position.set(0, 0.54, 0.28);
-    g.add(head);
+    head.position.set(0, 0.20, 0.28);
+    pivot.add(head);
     addMesh(head, new THREE.SphereGeometry(0.16, 16, 14), mats.primary, [0, 0, 0], [0, 0, 0], [1.08, 0.94, 0.96]);
     // White cheeks
     addMesh(head, new THREE.SphereGeometry(0.068, 10, 8), mats.white, [-0.052, -0.05, 0.125]);
@@ -141,10 +183,39 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     }
     // Cute triangular pink nose
     addMesh(head, new THREE.ConeGeometry(0.026, 0.028, 3), mats.pink, [0, -0.025, 0.168], [Math.PI, 0, 0]);
-    // Sharp triangular cat ears with pink interior
+
+    // Articulated feline jaw + tiny pink tongue + meow rings
+    const jaw = new THREE.Group();
+    jaw.position.set(0, -0.072, 0.10);
+    head.add(jaw);
+    addMesh(jaw, new THREE.SphereGeometry(0.048, 8, 6), mats.white, [0, -0.01, 0.03], [0, 0, 0], [1.0, 0.45, 0.9]);
+    parts.jaw = jaw;
+
+    const tongue = new THREE.Group();
+    tongue.position.set(0, 0.0, 0.055);
+    jaw.add(tongue);
+    addMesh(tongue, new THREE.SphereGeometry(0.022, 8, 6), mats.pink, [0, -0.014, 0.015], [0.4, 0, 0], [0.9, 1.2, 0.4]);
+    parts.tongue = tongue;
+
+    const barkWave = new THREE.Group();
+    barkWave.position.set(0, -0.03, 0.25);
+    barkWave.visible = false;
+    head.add(barkWave);
+    addMesh(barkWave, new THREE.TorusGeometry(0.06, 0.009, 8, 16), mats.emissiveWarm, [0, 0, 0]);
+    addMesh(barkWave, new THREE.TorusGeometry(0.11, 0.008, 8, 18), mats.emissiveWarm, [0, 0, 0.06]);
+    parts.barkWave = barkWave;
+
+    // Articulated sharp triangular cat ears with pink interior
+    parts.ears = parts.ears ?? [];
     for (const side of [-1, 1]) {
-      addMesh(head, new THREE.ConeGeometry(0.068, 0.15, 6), mats.primary, [side * 0.11, 0.16, 0], [0, 0, -side * 0.22], [0.9, 1, 0.65]);
-      addMesh(head, new THREE.ConeGeometry(0.042, 0.1, 6), mats.pink, [side * 0.11, 0.15, 0.024], [0, 0, -side * 0.22], [0.85, 1, 0.4]);
+      const ear = new THREE.Group();
+      ear.position.set(side * 0.095, 0.115, 0);
+      ear.rotation.set(0, 0, -side * 0.22);
+      ear.userData = { side, baseRotX: 0, baseRotZ: -side * 0.22 };
+      head.add(ear);
+      addMesh(ear, new THREE.ConeGeometry(0.068, 0.15, 6), mats.primary, [0, 0.055, 0], [0, 0, 0], [0.9, 1, 0.65]);
+      addMesh(ear, new THREE.ConeGeometry(0.042, 0.1, 6), mats.pink, [0, 0.045, 0.024], [0, 0, 0], [0.85, 1, 0.4]);
+      parts.ears.push(ear);
     }
     addExpressiveEyes(head, mats, { x: 0.07, y: 0.022, z: 0.132, radius: 0.036, irisMat: greenEyeMat });
     addWhiskers(head, mats, { x: 0.08, y: -0.045, z: 0.13, length: 0.15, colorMat: mats.white });
@@ -152,8 +223,8 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
 
     // Graceful S-curved tall cat tail with white tip
     const tail = new THREE.Group();
-    tail.position.set(0, 0.4, -0.28);
-    g.add(tail);
+    tail.position.set(0, 0.06, -0.28);
+    pivot.add(tail);
     addCurvedTube(
       tail,
       [
@@ -183,30 +254,36 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     bodyGroup.add(g);
     shadowMesh.scale.set(0.88, 1.0, 1);
 
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 0.26, 0);
+    pivot.userData.baseY = 0.26;
+    g.add(pivot);
+    parts.bodyPivot = pivot;
+
     // Big hind thumper feet + cute small front paws
     for (const side of [-1, 1]) {
       const hind = new THREE.Group();
-      hind.position.set(side * 0.12, 0.14, -0.06);
-      g.add(hind);
+      hind.position.set(side * 0.12, -0.12, -0.06);
+      pivot.add(hind);
       addMesh(hind, new THREE.SphereGeometry(0.11, 12, 10), mats.primary, [0, 0.02, -0.02], [0, 0, 0], [0.75, 0.95, 1.1]);
       addMesh(hind, new THREE.CapsuleGeometry(0.042, 0.12, 6, 8), mats.primary, [0, -0.1, 0.08], [Math.PI / 2, 0, 0]);
       parts.legs.push(hind);
 
       const front = new THREE.Group();
-      front.position.set(side * 0.085, 0.18, 0.18);
-      g.add(front);
+      front.position.set(side * 0.085, -0.08, 0.18);
+      pivot.add(front);
       addMesh(front, new THREE.CapsuleGeometry(0.034, 0.11, 6, 8), mats.primary, [0, -0.08, 0.02], [0.15, 0, 0]);
       parts.legs.push(front);
     }
 
     // Plump pear-shaped bunny torso + fluffy white chest
-    addMesh(g, new THREE.SphereGeometry(0.22, 16, 14), mats.primary, [0, 0.27, 0], [0, 0, 0], [0.95, 1.05, 1.18]);
-    addMesh(g, new THREE.SphereGeometry(0.14, 12, 10), mats.white, [0, 0.25, 0.14], [0, 0, 0], [0.9, 0.92, 0.72]);
+    addMesh(pivot, new THREE.SphereGeometry(0.22, 16, 14), mats.primary, [0, 0.01, 0], [0, 0, 0], [0.95, 1.05, 1.18]);
+    addMesh(pivot, new THREE.SphereGeometry(0.14, 12, 10), mats.white, [0, -0.01, 0.14], [0, 0, 0], [0.9, 0.92, 0.72]);
 
-    // Round bunny head with iconic VERY LONG upright ears!
+    // Round bunny head with iconic VERY LONG articulated upright ears!
     const head = new THREE.Group();
-    head.position.set(0, 0.49, 0.19);
-    g.add(head);
+    head.position.set(0, 0.23, 0.19);
+    pivot.add(head);
     addMesh(head, new THREE.SphereGeometry(0.155, 16, 14), mats.primary, [0, 0, 0], [0, 0, 0], [1.05, 0.96, 1.04]);
     // Puffy rosy cheeks
     addMesh(head, new THREE.SphereGeometry(0.055, 10, 8), mats.pink, [-0.1, -0.035, 0.11], [0, 0, 0], [1, 0.75, 0.6]);
@@ -215,14 +292,19 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     addMesh(head, new THREE.SphereGeometry(0.03, 10, 8), mats.pink, [0, -0.02, 0.165], [0, 0, 0], [1.2, 0.85, 0.85]);
     addMesh(head, new THREE.BoxGeometry(0.044, 0.04, 0.018), mats.white, [0, -0.068, 0.155]);
 
-    // SIGNATURE VERY LONG RABBIT EARS (one slightly tilted for charm!)
+    // SIGNATURE VERY LONG ARTICULATED RABBIT EARS
+    parts.ears = parts.ears ?? [];
     for (const side of [-1, 1]) {
+      const baseRx = side === 1 ? 0.12 : -0.08;
+      const baseRz = -side * (side === 1 ? 0.24 : 0.12);
       const ear = new THREE.Group();
       ear.position.set(side * 0.068, 0.13, -0.02);
-      ear.rotation.set(side === 1 ? 0.12 : -0.08, 0, -side * (side === 1 ? 0.24 : 0.12));
+      ear.rotation.set(baseRx, 0, baseRz);
+      ear.userData = { side, baseRotX: baseRx, baseRotZ: baseRz };
       head.add(ear);
       addMesh(ear, new THREE.CapsuleGeometry(0.048, 0.28, 8, 12), mats.primary, [0, 0.16, 0], [0, 0, 0], [1, 1, 0.52]);
       addMesh(ear, new THREE.CapsuleGeometry(0.028, 0.22, 6, 10), mats.pink, [0, 0.15, 0.022], [0, 0, 0], [1, 1, 0.35]);
+      parts.ears.push(ear);
     }
     addExpressiveEyes(head, mats, { x: 0.072, y: 0.028, z: 0.132, radius: 0.036 });
     addWhiskers(head, mats, { x: 0.07, y: -0.03, z: 0.13, length: 0.12, colorMat: mats.dark });
@@ -230,8 +312,8 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
 
     // Fluffy round cotton pom-pom tail
     const tail = new THREE.Group();
-    tail.position.set(0, 0.22, -0.25);
-    g.add(tail);
+    tail.position.set(0, -0.04, -0.25);
+    pivot.add(tail);
     addMesh(tail, new THREE.DodecahedronGeometry(0.088, 1), mats.white, [0, 0, -0.03]);
     parts.tail = tail;
 
@@ -632,6 +714,12 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     bodyGroup.add(g);
     shadowMesh.scale.set(1.25, 1.55, 1);
 
+    const pivot = new THREE.Group();
+    pivot.position.set(0, 0.48, 0);
+    pivot.userData.baseY = 0.48;
+    g.add(pivot);
+    parts.bodyPivot = pivot;
+
     const tigerTex = ctx.makeCanvasTexture(256, 256, (c, w, h) => {
       c.fillStyle = ctx.primaryHex;
       c.fillRect(0, 0, w, h);
@@ -657,44 +745,69 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
     // 4 muscular tiger legs with thick white-padded clawed paws
     for (const [lx, lz] of [[-0.15, 0.26], [0.15, 0.26], [-0.15, -0.25], [0.15, -0.25]] as const) {
       const leg = new THREE.Group();
-      leg.position.set(lx, 0.34, lz);
-      g.add(leg);
+      leg.position.set(lx, -0.14, lz);
+      pivot.add(leg);
       addMesh(leg, new THREE.CylinderGeometry(0.072, 0.056, 0.29, 12), tigerMat, [0, -0.14, 0]);
       addMesh(leg, new THREE.SphereGeometry(0.068, 10, 8), mats.white, [0, -0.3, 0.03], [0, 0, 0], [1.05, 0.65, 1.3]);
       parts.legs.push(leg);
     }
 
     // Muscular prowling feline torso + crisp cream chest & belly
-    addMesh(g, new THREE.CapsuleGeometry(0.21, 0.5, 12, 18), tigerMat, [0, 0.52, 0], [Math.PI / 2, 0, 0], [1.02, 1, 0.96]);
-    addMesh(g, new THREE.SphereGeometry(0.185, 12, 10), mats.white, [0, 0.44, 0.04], [0, 0, 0], [0.88, 0.56, 1.5]);
-    addMesh(g, new THREE.SphereGeometry(0.175, 12, 10), mats.white, [0, 0.51, 0.32], [0, 0, 0], [0.95, 0.92, 0.72]);
+    addMesh(pivot, new THREE.CapsuleGeometry(0.21, 0.5, 12, 18), tigerMat, [0, 0.04, 0], [Math.PI / 2, 0, 0], [1.02, 1, 0.96]);
+    addMesh(pivot, new THREE.SphereGeometry(0.185, 12, 10), mats.white, [0, -0.04, 0.04], [0, 0, 0], [0.88, 0.56, 1.5]);
+    addMesh(pivot, new THREE.SphereGeometry(0.175, 12, 10), mats.white, [0, 0.03, 0.32], [0, 0, 0], [0.95, 0.92, 0.72]);
 
-    // Broad regal Tiger head with WHITE FURRY CHEEK RUFFS, forehead stripes, fangs, whiskers!
+    // Broad regal Tiger head with WHITE FURRY CHEEK RUFFS, forehead stripes, articulated jaw & roar wave!
     const head = new THREE.Group();
-    head.position.set(0, 0.68, 0.44);
-    g.add(head);
+    head.position.set(0, 0.20, 0.44);
+    pivot.add(head);
     addMesh(head, new THREE.SphereGeometry(0.2, 16, 14), mats.primary, [0, 0, 0], [0, 0, 0], [1.14, 0.98, 1.0]);
-    // Signature fluffy white tiger cheek ruffs on both sides!
+    parts.ears = parts.ears ?? [];
     for (const side of [-1, 1]) {
       addMesh(head, new THREE.ConeGeometry(0.095, 0.16, 8), mats.white, [side * 0.19, -0.055, 0.04], [0, 0, -side * 1.18], [0.9, 1, 0.72]);
       addMesh(head, new THREE.BoxGeometry(0.085, 0.02, 0.025), mats.dark, [side * 0.165, -0.01, 0.1], [0, side * 0.5, -side * 0.2]);
-      // Rounded tiger ears with white back spot
-      addMesh(head, new THREE.CylinderGeometry(0.068, 0.068, 0.04, 12), mats.primary, [side * 0.14, 0.165, -0.02], [Math.PI / 2, 0, -side * 0.3]);
-      addMesh(head, new THREE.CylinderGeometry(0.038, 0.038, 0.044, 10), mats.dark, [side * 0.14, 0.165, -0.018], [Math.PI / 2, 0, -side * 0.3]);
+      const ear = new THREE.Group();
+      ear.position.set(side * 0.14, 0.165, -0.02);
+      ear.rotation.set(0, 0, -side * 0.3);
+      ear.userData = { side, baseRotX: 0, baseRotZ: -side * 0.3 };
+      head.add(ear);
+      addMesh(ear, new THREE.CylinderGeometry(0.068, 0.068, 0.04, 12), mats.primary, [0, 0, 0], [Math.PI / 2, 0, 0]);
+      addMesh(ear, new THREE.CylinderGeometry(0.038, 0.038, 0.044, 10), mats.dark, [0, 0, 0.002], [Math.PI / 2, 0, 0]);
+      parts.ears.push(ear);
     }
     // Iconic forehead "王" (King) black tiger stripe pattern!
     addMesh(head, new THREE.BoxGeometry(0.024, 0.12, 0.024), mats.dark, [0, 0.11, 0.16], [-0.45, 0, 0]);
     for (const sy of [0.08, 0.125, 0.165]) {
       addMesh(head, new THREE.BoxGeometry(0.11, 0.018, 0.024), mats.dark, [0, sy, 0.155 - (sy - 0.08) * 0.45], [-0.4, 0, 0]);
     }
-    // White muzzle pads + pink triangular nose + cute sharp white fangs!
+    // White muzzle pads + pink triangular nose + twin sharp white tiger fangs!
     addMesh(head, new THREE.SphereGeometry(0.075, 10, 8), mats.white, [-0.058, -0.06, 0.165]);
     addMesh(head, new THREE.SphereGeometry(0.075, 10, 8), mats.white, [0.058, -0.06, 0.165]);
-    addMesh(head, new THREE.SphereGeometry(0.068, 10, 8), mats.white, [0, -0.105, 0.145], [0, 0, 0], [1.1, 0.6, 0.9]);
     addMesh(head, new THREE.ConeGeometry(0.042, 0.042, 3), mats.pink, [0, -0.025, 0.222], [Math.PI, 0, 0]);
-    // Twin sharp white tiger fangs!
     addMesh(head, new THREE.ConeGeometry(0.015, 0.048, 6), mats.white, [-0.042, -0.105, 0.205], [Math.PI, 0, 0]);
     addMesh(head, new THREE.ConeGeometry(0.015, 0.048, 6), mats.white, [0.042, -0.105, 0.205], [Math.PI, 0, 0]);
+
+    // Hinged lower tiger jaw + tongue + dramatic roar wave rings
+    const jaw = new THREE.Group();
+    jaw.position.set(0, -0.095, 0.11);
+    head.add(jaw);
+    addMesh(jaw, new THREE.SphereGeometry(0.068, 10, 8), mats.white, [0, -0.01, 0.04], [0, 0, 0], [1.1, 0.55, 0.95]);
+    addMesh(jaw, new THREE.SphereGeometry(0.05, 8, 6), mats.dark, [0, 0.01, 0.035], [0, 0, 0], [1.0, 0.35, 0.9]);
+    parts.jaw = jaw;
+
+    const tongue = new THREE.Group();
+    tongue.position.set(0, 0.008, 0.06);
+    jaw.add(tongue);
+    addMesh(tongue, new THREE.SphereGeometry(0.032, 8, 6), mats.pink, [0, -0.015, 0.02], [0.4, 0, 0], [1.0, 1.2, 0.4]);
+    parts.tongue = tongue;
+
+    const barkWave = new THREE.Group();
+    barkWave.position.set(0, -0.05, 0.34);
+    barkWave.visible = false;
+    head.add(barkWave);
+    addMesh(barkWave, new THREE.TorusGeometry(0.11, 0.014, 8, 20), mats.emissiveRed, [0, 0, 0]);
+    addMesh(barkWave, new THREE.TorusGeometry(0.19, 0.012, 8, 24), mats.emissiveWarm, [0, 0, 0.09]);
+    parts.barkWave = barkWave;
 
     addExpressiveEyes(head, mats, {
       x: 0.088,
@@ -709,8 +822,8 @@ export function buildAnimal3D(shape: string, ctx: BuildContext3D): CategoryBuild
 
     // Long curved black-ringed tiger tail!
     const tail = new THREE.Group();
-    tail.position.set(0, 0.56, -0.44);
-    g.add(tail);
+    tail.position.set(0, 0.08, -0.44);
+    pivot.add(tail);
     addCurvedTube(
       tail,
       [

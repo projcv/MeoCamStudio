@@ -60,50 +60,55 @@ export const idleAction: ActionFn = (frame, params) => {
 
 export const talkAction: ActionFn = (frame, params) => {
   const t = frame / params.fps;
-  const cadence = Math.sin(t * 4.4);
-  const accent = Math.cos(t * 2.2);
-  const breath = Math.sin(t * 1.9);
+  const cadence = Math.sin(t * 4.2);
+  const cadence2 = Math.sin(t * 2.1 + 0.7);
+  const accent = Math.cos(t * 2.1);
+  const breath = Math.sin(t * 1.8);
   const pose = baseGroundedPose('talk');
-  pose.pelvisY += Math.abs(cadence) * 0.014 + breath * 0.008;
-  pose.bodyTiltX = 0.035 + cadence * 0.025;
-  pose.bodyTiltZ = accent * 0.032;
-  pose.bodyYaw = accent * 0.095;
-  pose.headNodX = cadence * 0.085;
-  pose.headTurnY = accent * 0.14;
-  pose.headTiltZ = -accent * 0.045;
-  pose.leftShoulderRotX = -0.48 + cadence * 0.20;
-  pose.leftShoulderRotZ = 0.22 + accent * 0.05;
-  pose.leftElbowBend = 0.88 + accent * 0.18;
-  pose.rightShoulderRotX = params.hasProp ? -0.78 : -0.44 - cadence * 0.22;
-  pose.rightShoulderRotZ = -0.20 - accent * 0.05;
-  pose.rightElbowBend = params.hasProp ? 1.05 : 0.78 - accent * 0.16;
+  pose.pelvisY += Math.abs(cadence) * 0.012 + breath * 0.008;
+  pose.bodyTiltX = 0.032 + cadence * 0.022;
+  pose.bodyTiltZ = accent * 0.038;
+  pose.bodyYaw = accent * 0.105;
+  pose.headNodX = cadence * 0.075 + cadence2 * 0.025;
+  pose.headTurnY = accent * 0.145;
+  pose.headTiltZ = -accent * 0.055;
+  pose.leftShoulderRotX = -0.46 + cadence * 0.22;
+  pose.leftShoulderRotZ = 0.24 + accent * 0.06;
+  pose.leftElbowBend = 0.86 + accent * 0.22;
+  pose.rightShoulderRotX = params.hasProp ? -0.78 : -0.44 - cadence * 0.24;
+  pose.rightShoulderRotZ = -0.22 - accent * 0.06;
+  pose.rightElbowBend = params.hasProp ? 1.05 : 0.82 - accent * 0.20;
+  pose.leftHandPose = cadence > 0.35 ? 'open' : 'relaxed';
+  pose.rightHandPose = params.hasProp ? 'grip_handle' : cadence < -0.35 ? 'open' : 'relaxed';
   return pose;
 };
 
 export const walkAction: ActionFn = (frame, params) => {
-  const speed = params.mood === 'sad' ? 3.2 : params.mood === 'scared' ? 6.2 : 5.2;
+  const speed = params.mood === 'sad' ? 3.3 : params.mood === 'scared' ? 6.2 : 5.1;
   const phase = (frame / params.fps) * speed;
   const stride = Math.sin(phase);
   const contact = Math.cos(phase);
   const liftL = Math.max(0, contact);
   const liftR = Math.max(0, -contact);
   const pose = baseGroundedPose('walk');
-  pose.pelvisY += Math.abs(contact) * 0.038 - 0.014;
-  pose.bodyTiltX = params.mood === 'sad' ? 0.13 : 0.065;
-  pose.bodyTiltZ = stride * 0.035;
-  pose.bodyYaw = -stride * 0.11;
-  pose.headNodX = params.mood === 'sad' ? 0.16 : 0.02 - Math.abs(contact) * 0.025;
-  pose.headTurnY = stride * 0.05;
-  pose.leftHipRotX = stride * 0.48;
-  pose.leftKneeBend = 0.06 + liftL * 0.48;
-  pose.rightHipRotX = -stride * 0.48;
-  pose.rightKneeBend = 0.06 + liftR * 0.48;
-  pose.leftShoulderRotX = -stride * 0.44;
-  pose.leftElbowBend = 0.26 + Math.max(0, -stride) * 0.34;
-  pose.rightShoulderRotX = params.hasProp ? -0.82 : stride * 0.44;
-  pose.rightElbowBend = params.hasProp ? 0.92 : 0.26 + Math.max(0, stride) * 0.34;
-  pose.leftFootY = liftL > 0.14 ? liftL * 0.105 : 0;
-  pose.rightFootY = liftR > 0.14 ? liftR * 0.105 : 0;
+  // Smooth double-frequency vertical hip bob (highest at passing, lowest at contact)
+  pose.pelvisY += Math.abs(contact) * 0.042 - 0.014;
+  pose.bodyTiltX = params.mood === 'sad' ? 0.13 : 0.072;
+  pose.bodyTiltZ = stride * 0.042;
+  pose.bodyYaw = -stride * 0.125;
+  pose.headNodX = params.mood === 'sad' ? 0.16 : 0.02 - Math.abs(contact) * 0.03;
+  pose.headTurnY = stride * 0.065;
+  pose.headTiltZ = -stride * 0.028;
+  pose.leftHipRotX = stride * 0.50;
+  pose.leftKneeBend = 0.06 + Math.pow(liftL, 0.85) * 0.52;
+  pose.rightHipRotX = -stride * 0.50;
+  pose.rightKneeBend = 0.06 + Math.pow(liftR, 0.85) * 0.52;
+  pose.leftShoulderRotX = -stride * 0.48;
+  pose.leftElbowBend = 0.24 + Math.max(0, -stride) * 0.38;
+  pose.rightShoulderRotX = params.hasProp ? -0.82 : stride * 0.48;
+  pose.rightElbowBend = params.hasProp ? 0.92 : 0.24 + Math.max(0, stride) * 0.38;
+  pose.leftFootY = liftL > 0.12 ? liftL * 0.11 : 0;
+  pose.rightFootY = liftR > 0.12 ? liftR * 0.11 : 0;
   if (pose.leftFootY > 0 && pose.rightFootY > 0) {
     pose.rightFootY = 0;
   }
@@ -234,19 +239,55 @@ export const pointAction: ActionFn = (frame, params) => {
 
 export const cryAction: ActionFn = (frame, params) => {
   const t = frame / params.fps;
-  const sob = Math.sin(t * 5.2);
+  const sob = Math.sin(t * 5.8);
+  const shiver = Math.sin(t * 14.0) * 0.018;
+  const wipe = Math.sin(t * 3.1);
   const pose = baseGroundedPose('cry');
-  pose.pelvisY -= 0.03 + Math.abs(sob) * 0.015;
-  pose.bodyTiltX = 0.22 + sob * 0.035;
-  pose.headNodX = 0.28 + sob * 0.05;
-  pose.leftShoulderRotX = -1.25;
-  pose.leftShoulderRotZ = -0.16;
-  pose.leftElbowBend = 1.55;
-  pose.rightShoulderRotX = -1.22;
-  pose.rightShoulderRotZ = 0.16;
-  pose.rightElbowBend = 1.52;
-  pose.leftKneeBend = 0.14;
-  pose.rightKneeBend = 0.14;
+  // Expressive sobbing heave, bowed trembling head, and alternating eye-wiping fists
+  pose.pelvisY -= 0.045 + Math.abs(sob) * 0.022;
+  pose.bodyTiltX = 0.24 + sob * 0.045;
+  pose.bodyTiltZ = wipe * 0.045;
+  pose.headNodX = 0.30 + sob * 0.065;
+  pose.headTurnY = Math.sin(t * 2.2) * 0.10;
+  pose.headTiltZ = -wipe * 0.08 + shiver;
+  pose.leftShoulderRotX = -1.32 - Math.max(0, wipe) * 0.20 + sob * 0.08;
+  pose.leftShoulderRotZ = -0.22 + shiver;
+  pose.leftElbowBend = 1.62 + Math.max(0, wipe) * 0.18;
+  pose.rightShoulderRotX = -1.30 - Math.max(0, -wipe) * 0.20 + sob * 0.08;
+  pose.rightShoulderRotZ = 0.22 - shiver;
+  pose.rightElbowBend = 1.60 + Math.max(0, -wipe) * 0.18;
+  pose.leftKneeBend = 0.20 + Math.abs(sob) * 0.06;
+  pose.rightKneeBend = 0.20 + Math.abs(sob) * 0.06;
+  pose.leftHandPose = 'grip_small';
+  pose.rightHandPose = 'grip_small';
+  return pose;
+};
+
+export const dizzyAction: ActionFn = (frame, params) => {
+  const t = frame / params.fps;
+  const sway = Math.sin(t * 2.8);
+  const stagger = Math.cos(t * 2.8);
+  const pose = baseGroundedPose('dizzy');
+  // Staggering circular torso sway, orbiting head tilt, one hand on forehead & other out for balance
+  pose.pelvisY -= 0.04 + Math.abs(sway) * 0.025;
+  pose.bodyTiltX = 0.08 + stagger * 0.12;
+  pose.bodyTiltZ = sway * 0.18;
+  pose.bodyYaw = sway * 0.22;
+  pose.headNodX = 0.10 + stagger * 0.16;
+  pose.headTurnY = sway * 0.28;
+  pose.headTiltZ = sway * 0.24;
+  pose.leftShoulderRotX = -0.35 + stagger * 0.25;
+  pose.leftShoulderRotZ = 0.78 + sway * 0.22;
+  pose.leftElbowBend = 0.35;
+  pose.rightShoulderRotX = -1.55 + stagger * 0.12;
+  pose.rightShoulderRotZ = 0.24;
+  pose.rightElbowBend = 1.68;
+  pose.leftHipRotX = sway * 0.14;
+  pose.rightHipRotX = -sway * 0.14;
+  pose.leftKneeBend = 0.22 + Math.max(0, sway) * 0.18;
+  pose.rightKneeBend = 0.22 + Math.max(0, -sway) * 0.18;
+  pose.leftHandPose = 'open';
+  pose.rightHandPose = 'open';
   return pose;
 };
 
@@ -907,6 +948,7 @@ export const ACTION_REGISTRY: Record<ActionType, ActionFn> = {
   laugh_bounce: laughBounceAction,
   point: pointAction,
   cry: cryAction,
+  dizzy: dizzyAction,
   neutral: neutralAction,
   hold: holdAction,
   carry: carryAction,
@@ -951,6 +993,7 @@ export const ACTION_METADATA: Record<ActionType, ActionMetadata> = {
   laugh_bounce: { id: 'laugh_bounce', loopMode: 'continuous', posture: 'standing', hasAnticipation: false, category: 'expressive' },
   point: { id: 'point', loopMode: 'continuous', posture: 'standing', hasAnticipation: true, category: 'social' },
   cry: { id: 'cry', loopMode: 'continuous', posture: 'standing', hasAnticipation: false, category: 'expressive' },
+  dizzy: { id: 'dizzy', loopMode: 'continuous', posture: 'standing', hasAnticipation: false, category: 'expressive' },
   neutral: { id: 'neutral', loopMode: 'continuous', posture: 'standing', hasAnticipation: false, category: 'posture' },
   hold: { id: 'hold', loopMode: 'continuous', posture: 'interacting', hasAnticipation: false, category: 'prop' },
   carry: { id: 'carry', loopMode: 'continuous', posture: 'moving', hasAnticipation: false, category: 'prop' },

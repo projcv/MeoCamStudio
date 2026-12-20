@@ -451,6 +451,7 @@ const STAGE_ACTION_LABEL: Readonly<Record<ActionType, string>> = {
   write: 'Viết ghi chép',
   photograph: 'Giơ máy chụp ảnh',
   play: 'Chơi đùa năng động',
+  dizzy: 'Xây xẩm choáng váng',
 };
 
 const WORKSHOP_ACTION_ITEMS: readonly {
@@ -464,6 +465,8 @@ const WORKSHOP_ACTION_ITEMS: readonly {
   { id: 'drink_cup', labelVi: 'Xưởng: Cầm cốc uống', hintVi: 'Kiểm tra tay cong uống trà không xuyên đầu/bụng' },
   { id: 'sit_drink', labelVi: 'Xưởng: Ngồi ghế uống trà', hintVi: 'Kiểm tra ghế đẩu tự khớp hông & động tác nhấp trà' },
   { id: 'wave', labelVi: 'Xưởng: Vẫy tay chào', hintVi: 'Kiểm tra biên độ khớp vai và khuỷu tay' },
+  { id: 'cry', labelVi: 'Xưởng: Khóc nức nở', hintVi: 'Kiểm tra biểu cảm nước mắt 3D và cử chỉ dụi mắt' },
+  { id: 'dizzy', labelVi: 'Xưởng: Xây xẩm', hintVi: 'Kiểm tra mắt xoáy ốc và dáng lảo đảo ôm đầu' },
 ];
 
 const PROP_KIND_VI: Readonly<Record<InteractivePropMeta['kind'], string>> = {

@@ -468,6 +468,28 @@ export const INTERACTIVE_PROP_CATALOG: readonly InteractivePropMeta[] = [
     tableLiftOffset: 0.08,
     hintVi: 'Đàn mộc cho cảnh lửa trại, quán cà phê & du ca',
   },
+  {
+    id: 'wooden_club',
+    labelVi: 'Chùy gỗ gai tiền sử',
+    theme: 'adventure_outdoor',
+    kind: 'handheld',
+    supportedVerbs: ['pick_up', 'hold', 'carry', 'put_down', 'hand_over'],
+    gripStyle: 'grip_handle',
+    handOffset: [0.02, -0.01, 0.09],
+    tableLiftOffset: 0.05,
+    hintVi: 'Chùy gỗ đính gai đá cầm tay cho cảnh tiền sử khủng long',
+  },
+  {
+    id: 'stone_spear',
+    labelVi: 'Giáo đá buộc dây tiền sử',
+    theme: 'adventure_outdoor',
+    kind: 'handheld',
+    supportedVerbs: ['pick_up', 'hold', 'carry', 'put_down', 'hand_over'],
+    gripStyle: 'grip_handle',
+    handOffset: [0.03, -0.02, 0.08],
+    tableLiftOffset: 0.06,
+    hintVi: 'Giáo săn thời tiền sử mũi đá sắc buộc dây thừng',
+  },
 ];
 
 const PROP_CATALOG_MAP = new Map<string, InteractivePropMeta>(

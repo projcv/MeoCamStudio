@@ -22,8 +22,10 @@ export const ExpressionSchema = z.enum([
   'happy',
   'laugh',
   'sad',
+  'crying',
   'angry',
   'surprised',
+  'shocked',
   'scared',
   'thinking',
   'smug',
@@ -35,6 +37,8 @@ export const ExpressionSchema = z.enum([
   'proud',
   'tired',
   'sleepy',
+  'dizzy',
+  'love',
 ]);
 
 export const ActionSchema = z.enum([
@@ -48,6 +52,7 @@ export const ActionSchema = z.enum([
   'laugh_bounce',
   'point',
   'cry',
+  'dizzy',
   'neutral',
   'hold',
   'carry',
@@ -135,11 +140,19 @@ export const SceneTransitionSchema = z.enum(['cut', 'fade', 'wipe']);
 export const WeatherTypeSchema = z.enum([
   'clear',
   'cloudy',
+  'sunny_rays',
+  'drizzle',
   'rain',
   'storm',
   'fog',
   'snow',
+  'blizzard',
   'wind',
+  'autumn_leaves',
+  'cherry_blossom',
+  'fireflies',
+  'sandstorm',
+  'ash_embers',
 ]);
 
 export const WeatherDirectiveSchema = z.object({

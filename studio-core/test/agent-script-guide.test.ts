@@ -59,7 +59,7 @@ describe('Agent Script Guide, Runtime Manifest & Script-to-Plan Pipeline', () =>
       bgmCatalog: BGM_CATALOG,
       voiceProfiles: voiceProfilesJson,
     });
-    expect(data.props.length).toBe(36);
+    expect(data.props.length).toBe(38);
     expect(data.verbs.length).toBe(44);
     expect(data.cameras.length).toBe(9);
     expect(data.objects3d.length).toBeGreaterThanOrEqual(118);

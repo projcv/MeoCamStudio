@@ -378,6 +378,108 @@ function synthesizePatternPixels(
           if (v < 0.16) col = sec;
           break;
         }
+
+        case 'prehistoric_leopard': {
+          // Warm ochre sabretooth/leopard hide with iconic bold dark brown rosettes & ragged bone-lace hem
+          const basePelt: [number, number, number, number] = [214, 140, 56, 255];
+          const spotDark: [number, number, number, number] = [66, 36, 18, 255];
+          col = shadeRgb(mixRgb(basePelt, main, 0.28), weave);
+          const gx = ((u * 8 + Math.floor(v * 7) * 0.42) % 1) - 0.5;
+          const gy = ((v * 7) % 1) - 0.5;
+          const d = Math.hypot(gx, gy);
+          if (d < 0.24) col = spotDark;
+          else if (d < 0.30) col = shadeRgb(col, 0.84);
+          // Diagonal one-shoulder strap seam & rugged vine-rope waist belt
+          if (v > 0.72 && u > 0.54 && u < 0.74) col = mixRgb(col, cream, 0.22);
+          if (v < 0.14 && ((Math.floor(u * 16) + (v < 0.07 ? 1 : 0)) % 2 === 0)) {
+            col = spotDark;
+          }
+          break;
+        }
+
+        case 'military_camo': {
+          // Classic multi-tone woodland camouflage with olive, dark moss, and tan organic blotches
+          const olive: [number, number, number, number] = [84, 102, 62, 255];
+          const moss: [number, number, number, number] = [52, 66, 40, 255];
+          const sand: [number, number, number, number] = [148, 134, 96, 255];
+          const wave1 = Math.sin(u * 18 + Math.cos(v * 14) * 2.2) + Math.cos(v * 16 - u * 9);
+          const wave2 = Math.cos(u * 11 - v * 21) + Math.sin(u * 23 + v * 12);
+          if (wave1 > 0.65) col = moss;
+          else if (wave2 > 0.85) col = sand;
+          else col = mixRgb(olive, main, 0.25);
+          // Center tactical button placket & twin chest flap pockets
+          if (du < 0.014) col = shadeRgb(moss, 0.75);
+          if (v > 0.56 && v < 0.74 && Math.abs(du - 0.13) < 0.055) {
+            col = shadeRgb(col, 0.86);
+            if (v > 0.71) col = ink;
+          }
+          break;
+        }
+
+        case 'island_tropical': {
+          // Vibrant tropical turquoise/coral Hawaiian shirt with palm-frond & hibiscus silhouettes
+          const aqua: [number, number, number, number] = [24, 168, 184, 255];
+          const coral: [number, number, number, number] = [244, 92, 92, 255];
+          const leaf: [number, number, number, number] = [34, 148, 82, 255];
+          col = mixRgb(aqua, main, 0.32);
+          const fx = ((u * 6) % 1) - 0.5;
+          const fy = ((v * 6) % 1) - 0.5;
+          const ang = Math.atan2(fy, fx);
+          const r = Math.hypot(fx, fy);
+          const petals = 0.22 + 0.09 * Math.cos(ang * 5);
+          if (r < 0.07) col = gold;
+          else if (r < petals) col = coral;
+          else if (Math.abs(Math.sin((u * 10 + v * 8) * Math.PI)) < 0.16 && r > 0.26) col = leaf;
+          // Crisp button placket down front center
+          if (du < 0.018) col = mixRgb(col, cream, 0.35);
+          if (du < 0.005) col = shadeRgb(col, 0.75);
+          break;
+        }
+
+        case 'diver_neoprene': {
+          // Sleek dark scuba wetsuit with aqua side panels, chest zipper & neon safety accents
+          const suitDark: [number, number, number, number] = [24, 34, 48, 255];
+          const neonAqua: [number, number, number, number] = [14, 186, 224, 255];
+          col = mixRgb(suitDark, main, 0.2);
+          if (Math.abs(du - 0.24) < 0.055) col = neonAqua;
+          if (v > 0.68 && du < 0.16) col = mixRgb(suitDark, acc, 0.55);
+          if (du < 0.012) col = gold;
+          break;
+        }
+
+        case 'pirate_coat': {
+          // Deep crimson/navy captain's longcoat open over cream ruffled shirt & gold trim buttons
+          const coatBase: [number, number, number, number] = [138, 28, 36, 255];
+          col = shadeRgb(mixRgb(coatBase, main, 0.35), weave);
+          if (du < 0.085) {
+            col = cream;
+            // Criss-cross lace lines on pirate shirt
+            if (Math.abs(((v * 14) % 1) - 0.5) < 0.09 && du < 0.045) col = ink;
+          } else if (du < 0.115) {
+            col = gold;
+          }
+          // Double row of brass captain buttons
+          for (const by of [0.28, 0.44, 0.60, 0.76]) {
+            if (Math.hypot((du - 0.14) * 1.5, v - by) < 0.022) col = gold;
+          }
+          break;
+        }
+
+        case 'mechanic_denim': {
+          // Blue denim work overalls over bright tee with front bib pocket & brass rivets
+          const denim: [number, number, number, number] = [48, 86, 138, 255];
+          const tee: [number, number, number, number] = [234, 179, 8, 255];
+          col = v > 0.74 && du > 0.14 ? mixRgb(tee, acc, 0.35) : shadeRgb(mixRgb(denim, main, 0.25), weave);
+          // Overall shoulder straps on upper front
+          if (v > 0.72 && Math.abs(du - 0.105) < 0.032) col = denim;
+          // Bib chest pocket + brass rivet studs
+          if (v > 0.50 && v < 0.68 && du < 0.11) {
+            col = shadeRgb(denim, 0.85);
+            if (v > 0.65) col = gold;
+          }
+          if (Math.abs(du - 0.105) < 0.022 && Math.abs(v - 0.72) < 0.024) col = gold;
+          break;
+        }
       }
 
       const n = noiseRow[(x + y * 3) % size]!;

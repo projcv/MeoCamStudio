@@ -203,6 +203,7 @@ const ACTION_DEFINITIONS: Readonly<
   write: { meaningVi: 'Cúi nhẹ cầm bút viết/ghi chép đều tay', moods: ['neutral', 'warm', 'mysterious', 'dramatic'] },
   photograph: { meaningVi: 'Nâng máy ảnh ngang mắt căn khung chụp', moods: ['happy', 'witty', 'neutral', 'mysterious'] },
   play: { meaningVi: 'Tương tác vui chơi năng động nhịp nhàng', moods: ['happy', 'witty', 'warm'] },
+  dizzy: { meaningVi: 'Xây xẩm choáng váng, lảo đảo ôm đầu kèm sao quay quanh đầu', moods: ['witty', 'dramatic', 'intense', 'scared', 'surprised', 'sad'] },
 };
 
 const MOOD_FX_CAMERA_GUIDE: ReadonlyArray<{
@@ -219,13 +220,13 @@ const MOOD_FX_CAMERA_GUIDE: ReadonlyArray<{
   },
   {
     mood: 'witty',
-    recommendedFx: ['sparkle', 'sweat_drop', 'heart', 'question'],
+    recommendedFx: ['sparkle', 'sweat_drop', 'dizzy_stars', 'lightbulb', 'question'],
     recommendedCams: ['reaction', 'ots', 'readable_action'],
     noteVi: 'Tình huống hóm hỉnh, bất ngờ dễ thương, pha trò',
   },
   {
     mood: 'dramatic',
-    recommendedFx: ['exclaim', 'sparkle', 'speed_lines'],
+    recommendedFx: ['exclaim', 'sparkle', 'speed_lines', 'dizzy_stars'],
     recommendedCams: ['low_angle', 'reveal_pullback', 'orbit', 'insert'],
     noteVi: 'Hé lộ bí mật, ngoặt cốt truyện, nhấn mạnh chủ đề',
   },
@@ -237,19 +238,19 @@ const MOOD_FX_CAMERA_GUIDE: ReadonlyArray<{
   },
   {
     mood: 'sad',
-    recommendedFx: ['sweat_drop', 'zzz'],
+    recommendedFx: ['tear_stream', 'gloom_cloud', 'broken_heart', 'sweat_drop'],
     recommendedCams: ['reaction', 'reveal_pullback', 'high_angle'],
     noteVi: 'Trầm lắng, chia ly, hoài niệm, đồng cảm sâu sắc',
   },
   {
     mood: 'happy',
-    recommendedFx: ['sparkle', 'heart'],
+    recommendedFx: ['sparkle', 'heart', 'music_note'],
     recommendedCams: ['reaction', 'readable_action', 'orbit'],
     noteVi: 'Vui vẻ, hân hoan, chúc mừng, năng lượng tích cực',
   },
   {
     mood: 'scared',
-    recommendedFx: ['sweat_drop', 'exclaim', 'speed_lines'],
+    recommendedFx: ['sweat_drop', 'exclaim', 'dizzy_stars', 'speed_lines'],
     recommendedCams: ['low_angle', 'reaction', 'high_angle'],
     noteVi: 'Lo sợ, hoảng hốt, tránh né nguy hiểm',
   },
@@ -261,19 +262,19 @@ const MOOD_FX_CAMERA_GUIDE: ReadonlyArray<{
   },
   {
     mood: 'warm',
-    recommendedFx: ['heart', 'smoke_curl', 'sparkle'],
+    recommendedFx: ['heart', 'smoke_curl', 'sparkle', 'music_note'],
     recommendedCams: ['reaction', 'ots', 'readable_action'],
     noteVi: 'Ấm áp, thân tình, gia đình, quan tâm chăm sóc',
   },
   {
     mood: 'mysterious',
-    recommendedFx: ['question', 'smoke_curl'],
+    recommendedFx: ['question', 'smoke_curl', 'lightbulb'],
     recommendedCams: ['reveal_pullback', 'insert', 'low_angle'],
     noteVi: 'Bí ẩn, điều tra, rình mò, hé mở manh mối',
   },
   {
     mood: 'surprised',
-    recommendedFx: ['exclaim', 'question', 'impact_star'],
+    recommendedFx: ['exclaim', 'question', 'impact_star', 'dizzy_stars'],
     recommendedCams: ['reaction', 'insert', 'orbit'],
     noteVi: 'Ngỡ ngàng, phát hiện đột ngột, bước ngoặt bất ngờ',
   },
@@ -771,6 +772,12 @@ const FX2D_LABELS_VI: Readonly<Record<Fx2dType, string>> = {
   exclaim: 'Dấu chấm than bất ngờ',
   sparkle: 'Lấp lánh ý tưởng / tỏa sáng',
   zzz: 'Chữ Zzz buồn ngủ',
+  dizzy_stars: 'Vòng sao 3D quay quanh đầu (xây xẩm choáng váng)',
+  tear_stream: 'Dòng nước mắt rơi (khóc xúc động)',
+  lightbulb: 'Bóng đèn sáng ý tưởng',
+  music_note: 'Nốt nhạc vui tươi / ngân nga',
+  broken_heart: 'Trái tim tan vỡ / hụt hẫng',
+  gloom_cloud: 'Đám mây u ám trên đầu',
 };
 
 const PROP_THEME_LABELS = new Map<string, string>(
@@ -1156,7 +1163,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     lines.push('');
   }
   lines.push(
-    `> **Vai trò của AI**: Bạn là Đạo diễn & Biên kịch hoạt hình 3D. Dựa vào toàn bộ thư viện **${guide.characters.length} nhân vật**, **${guide.scenes.length} bối cảnh 3D**, **${guide.cameras.length} góc quay (+ tham số camera nâng cao)**, **${guide.objects3d.length} vật thể 3D (10 chế độ \`interact=\`)**, **${guide.props.length} đạo cụ cầm tay**, **41 hành động cơ thể (\`action=\`)**, **${guide.verbs.length} động từ tương tác IK (\`act=\`)**, **11 mood & 17 biểu cảm (\`expression=\`)**, **@weather & @lighting động**, **quần chúng (\`extras_action=\`)**, **${guide.sfxIds.length} SFX** và **${guide.bgmIds.length} BGM** dưới đây, hãy viết file kịch bản \`script.md\` chuẩn 0 lỗi để Studio 3D render thành video hoạt hình 3D hoàn chỉnh.`
+    `> **Vai trò của AI**: Bạn là Đạo diễn & Biên kịch hoạt hình 3D. Dựa vào toàn bộ thư viện **${guide.characters.length} nhân vật**, **${guide.scenes.length} bối cảnh 3D**, **${guide.cameras.length} góc quay (+ tham số camera nâng cao)**, **${guide.objects3d.length} vật thể 3D (10 chế độ \`interact=\`, hỗ trợ ô \`open/close\` và thú cưng \`bark/pant/roll_over/sit/eat/sleep\`)**, **${guide.props.length} đạo cụ cầm tay**, **42 hành động cơ thể (\`action=\`)**, **${guide.verbs.length} động từ tương tác IK (\`act=\`)**, **11 mood & 21 biểu cảm (\`expression=\`, gồm \`crying\`, \`dizzy\`, \`love\`, \`shocked\`)**, **17 FX2D/3D (gồm \`dizzy_stars\` sao quay quanh đầu)**, **15 trạng thái \`@weather\` & 10 \`@lighting\` động**, **quần chúng (\`extras_action=\`)**, **${guide.sfxIds.length} SFX** và **${guide.bgmIds.length} BGM** dưới đây, hãy viết file kịch bản \`script.md\` chuẩn 0 lỗi để Studio 3D render thành video hoạt hình 3D hoàn chỉnh.`
   );
   lines.push('');
 
@@ -1177,7 +1184,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     `- **Chuyển bối cảnh**: \`## @scene <scene_id> time=day|dusk|night\` — chỉ dùng \`scene_id\` trong Mục 3; tự động reset \`@object\`, \`@weather\`, \`@lighting\`, tư thế ngồi/quỳ/nằm/cưỡi và đạo cụ cầm tay.`
   );
   lines.push(
-    `- **Thời tiết 3D động [SUPPORTED]**: \`@weather <clear|rain|storm|fog|snow|wind|cloudy> intensity=<0..1> wind=<0..1> fog=<0..1> cloud=<0..1> duration=<giây>\` (mưa, sấm chớp bão, tuyết rơi, gió lá, sương mù chạy trực tiếp bằng InstancedMesh 3D).`
+    `- **Thời tiết 3D động [SUPPORTED]**: \`@weather <clear|cloudy|sunny_rays|drizzle|rain|storm|fog|snow|blizzard|wind|autumn_leaves|cherry_blossom|fireflies|sandstorm|ash_embers> intensity=<0..1> wind=<0..1> wind_dir=<0..360> fog=<0..1> cloud=<0..1> duration=<giây>\` (15 trạng thái thời tiết 3D tối ưu hóa InstancedMesh: nắng tia sáng, mưa phùn/mưa rào/giông sét, sương mù, tuyết/bão tuyết, gió, lá thu, hoa anh đào, đom đóm đêm, bão cát, tro núi lửa).`
   );
   lines.push(
     `- **Ánh sáng 3D động [SUPPORTED]**: \`@lighting <daylight|sunset|sunrise|night|moonlight|warm_indoor|cool_indoor|dramatic|neon|storm_dark> intensity=<0.2..2.5> temp=<2000..10000> color=<#hex> duration=<giây>\` (chuyển màu & nhiệt độ màu Kelvin mượt theo thời lượng).`
@@ -1203,7 +1210,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     `- Mẫu chuẩn: \`{#L001 mood=<mood> expression=<expr> speaker=<char_id|narrator> partner=<char_id> extras=<c3,c4> extras_action=<crowd_act> extras_formation=<arc|line|cluster|scatter> cam=<camera_intent> dolly=<in|out|số> pan=<left|right|số> tilt=<up|down|số> cam_target=<id> cam_duration=<giây> cam_shake=<0..1> dutch_angle=<-25..25> framing=<close_up|two_shot|...> visual=<id1+id2|host> action=<action> act=<bước1;bước2> fx=<fx1,fx2> sfx=<sfx1,sfx2> pause=<giây>} Nội dung thoại...\``
   );
   lines.push(
-    `- **Biểu cảm tách riêng (\`expression=\`) [SUPPORTED]**: 17 biểu cảm (\`neutral\`, \`happy\`, \`laugh\`, \`sad\`, \`angry\`, \`surprised\`, \`scared\`, \`thinking\`, \`smug\`, \`suspicious\`, \`embarrassed\`, \`confused\`, \`suffering\`, \`confident\`, \`proud\`, \`tired\`, \`sleepy\`) cho phép ghi đè nét mặt độc lập với \`mood=\`.`
+    `- **Biểu cảm tách riêng (\`expression=\`) [SUPPORTED]**: 21 biểu cảm (\`neutral\`, \`happy\`, \`laugh\`, \`sad\`, \`crying\`, \`angry\`, \`surprised\`, \`shocked\`, \`scared\`, \`dizzy\`, \`love\`, \`thinking\`, \`smug\`, \`suspicious\`, \`embarrassed\`, \`confused\`, \`suffering\`, \`confident\`, \`proud\`, \`tired\`, \`sleepy\`) cho phép ghi đè nét mặt độc lập với \`mood=\` (hỗ trợ nước mắt 3D động khi \`crying\`, mắt xoáy ốc khi \`dizzy\`, mắt trái tim khi \`love\`).`
   );
   lines.push(
     `- **Quần chúng nhiều nhân vật (\`extras_action=\` / \`extras_stagger=\` / \`extras_delay=\` / \`extras_formation=\`) [SUPPORTED]**: Hỗ trợ tối đa **12 nhân vật phụ** diễn tự nhiên lệch pha (không đồng bộ máy móc) với 19 hành vi: \`idle\`, \`walk\`, \`run\`, \`clap\`, \`cheer\`, \`raise_hand\`, \`look_at\`, \`react\`, \`panic\`, \`flee\`, \`gather\`, \`chat\`, \`march\`, \`sit\`, \`wave\`, \`bow\`, \`dance\`, \`celebrate\`, \`clean_up\`.`
@@ -1484,9 +1491,9 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push(`## 12. TRẠNG THÁI TÍNH NĂNG ENGINE (v3.1 — HOÀN THIỆN PHASE 1 & PHASE 2)`);
   lines.push(`### 12.1. Tất cả tính năng đã hỗ trợ đầy đủ (\`SUPPORTED\`)`);
   lines.push(`- \`SUPPORTED\` **27 bối cảnh 3D chuẩn mét thực** (bao gồm trọn bộ 10 bối cảnh Phase 2: \`kitchen_home\`, \`living_room_modern\`, \`rice_field_farm\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`underwater_reef\`, \`city_street_day\`, \`park_garden\`, \`mountain_pass\`).`);
-  lines.push(`- \`SUPPORTED\` **41 hành động 3D (\`action=\`)**, **44 động từ IK (\`act=\`)** (bao gồm \`throw\` / \`catch\` với vật lý ném parabol, nảy mặt sàn/bàn có giảm chấn, xoay trên không và bắt tay tự động \`ThrowPhysics3D\`), **10 chế độ \`interact=\`** (\`none\`, \`hold_in_hand\`, \`sit_on\`, \`walk_and_interact\`, \`look_at\`, \`follow_character\`, \`ride_on\`, \`drive\`, \`pet\`, \`feed\`).`);
-  lines.push(`- \`SUPPORTED\` **11 Mood** & **17 biểu cảm khuôn mặt (\`expression=\`)** điều khiển trực tiếp \`FaceRig3D\` và tốc độ diễn xuất.`);
-  lines.push(`- \`SUPPORTED\` **\`@weather\`** (7 loại thời tiết InstancedMesh 3D + sấm chớp + sương mù) & **\`@lighting\`** (10 preset + Kelvin \`temp=\` + chuyển mượt \`duration=\`).`);
+  lines.push(`- \`SUPPORTED\` **42 hành động 3D (\`action=\`, gồm \`dizzy\` xây xẩm)**, **44 động từ IK (\`act=\`)** (bao gồm \`throw\` / \`catch\` với vật lý ném parabol, nảy mặt sàn/bàn có giảm chấn, xoay trên không và bắt tay tự động \`ThrowPhysics3D\`), **10 chế độ \`interact=\`** và hành động vật thể/thú cưng chuyên sâu (\`open\`, \`close\`, \`bark\`, \`pant\`, \`roll_over\`, \`sit\`, \`eat\`, \`sleep\`).`);
+  lines.push(`- \`SUPPORTED\` **11 Mood**, **21 biểu cảm khuôn mặt (\`expression=\`, gồm \`crying\` nước mắt 3D, \`dizzy\` mắt xoáy ốc, \`love\`, \`shocked\`)** & **17 hiệu ứng FX2D/3D** (gồm vòng sao 3D quay quanh đầu \`dizzy_stars\`, \`tear_stream\`, \`lightbulb\`, \`music_note\`, \`broken_heart\`, \`gloom_cloud\`).`);
+  lines.push(`- \`SUPPORTED\` **\`@weather\`** (15 loại thời tiết InstancedMesh 3D: nắng tia sáng, mưa phùn/mưa/bão sấm chớp, sương mù, tuyết/bão tuyết, gió, lá thu, hoa anh đào, đom đóm, bão cát, tro núi lửa) & **\`@lighting\`** (10 preset + Kelvin \`temp=\` + chuyển mượt \`duration=\`).`);
   lines.push(`- \`SUPPORTED\` **Camera nâng cao**: \`cam_target=\`, \`cam_duration=\`, \`cam_shake=\`, \`dolly=\`, \`pan=\`, \`tilt=\`, \`track=\`, \`dutch_angle=\`, \`close_up\`, \`two_shot\`, \`framing=\` với chống xuyên tường và bố cục riêng 16:9 / 9:16.`);
   lines.push(`- \`SUPPORTED\` **Quần chúng thông minh**: \`extras_action=\` (19 hành vi), \`extras_formation=\` (\`arc|line|cluster|scatter\`), \`extras_delay=\`, \`extras_stagger=\`, tối đa 12 diễn viên phụ lệch pha tự nhiên.`);
   lines.push(`### 12.2. 7 Gói Chủ Đề 3D (Theme Packs) gợi ý phối cảnh`);

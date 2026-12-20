@@ -22,7 +22,9 @@ export type CharacterActionMode =
   | 'walk'
   | 'drink_cup'
   | 'wave'
-  | 'sit_drink';
+  | 'sit_drink'
+  | 'cry'
+  | 'dizzy';
 
 export interface CharacterAnimParts {
   readonly root: THREE.Group;
@@ -617,6 +619,39 @@ export function applyCharacterSecondaryAnim(
 
     parts.applyFaceViseme?.(activeViseme);
     bodySpeed = 0.22;
+  } else if (action === 'cry') {
+    // Expressive sobbing heave + alternating hands wiping tears + shoulder shiver
+    const sob = Math.abs(Math.sin(t * 7.2));
+    const wipe = Math.sin(t * 3.8);
+    const shiver = Math.sin(t * 24) * 0.012;
+    parts.hipPivot.position.y = pelvisY - 0.03 + sob * 0.018;
+    parts.hipPivot.rotation.set(baseLean + 0.16 + sob * 0.06, 0, Math.sin(t * 3.6) * 0.04 + shiver);
+    parts.headPivot.rotation.set(0.24 + sob * 0.09, Math.sin(t * 4.2) * 0.12, headTiltRad + Math.sin(t * 3.6) * 0.08);
+
+    // Hands raised near face wiping eyes alternately
+    parts.armPivotL.rotation.set(-1.25 - Math.max(0, wipe) * 0.16, 0, 0.42);
+    parts.armPivotR.rotation.set(-1.25 - Math.max(0, -wipe) * 0.16, 0, -0.42);
+    if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -1.32 - Math.max(0, wipe) * 0.18;
+    if (parts.elbowPivotR) parts.elbowPivotR.rotation.x = -1.32 - Math.max(0, -wipe) * 0.18;
+    bodySpeed = 0.25;
+  } else if (action === 'dizzy') {
+    // Wobbling circular torso sway, drooping dizzy head orbit & flailing balance arms
+    const swayX = Math.sin(t * 2.8);
+    const swayZ = Math.cos(t * 2.8);
+    const wobble = Math.sin(t * 6.2);
+    parts.hipPivot.position.y = pelvisY - 0.025 + Math.abs(swayX) * 0.014;
+    parts.hipPivot.rotation.set(baseLean + swayZ * 0.14, wobble * 0.10, swayX * 0.17);
+    parts.headPivot.rotation.set(
+      0.06 + Math.cos(t * 3.6) * 0.16,
+      Math.sin(t * 3.6) * 0.24,
+      headTiltRad + Math.sin(t * 2.8) * 0.26
+    );
+
+    parts.armPivotL.rotation.set(-0.22 + swayZ * 0.28, 0, -0.45 - swayX * 0.24);
+    parts.armPivotR.rotation.set(-0.22 - swayZ * 0.28, 0, 0.45 - swayX * 0.24);
+    if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -0.36 - Math.abs(swayX) * 0.22;
+    if (parts.elbowPivotR) parts.elbowPivotR.rotation.x = -0.36 - Math.abs(swayZ) * 0.22;
+    bodySpeed = 0.4;
   }
 
   // Deterministic scared tremble (Section 6.5 — zero Math.random!)

@@ -785,6 +785,8 @@ export function CharacterCreatorDrawer({
                     ['drink_cup', 'Cầm cốc uống'],
                     ['sit_drink', 'Ngồi uống trà'],
                     ['wave', 'Vẫy tay'],
+                    ['cry', 'Khóc nức nở'],
+                    ['dizzy', 'Xây xẩm'],
                   ] as const
                 ).map(([m, label]) => (
                   <button

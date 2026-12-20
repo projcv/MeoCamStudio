@@ -702,6 +702,7 @@ export class Actor3DRig {
       gazeYawDeg: options?.gazeYawDeg,
       gazePitchDeg: options?.gazePitchDeg,
       headYawRelativeToCameraDeg: options?.headYawRelativeToCameraDeg,
+      frame: options?.frame ?? 0,
     });
   }
 

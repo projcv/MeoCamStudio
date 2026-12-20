@@ -106,6 +106,10 @@ export function createStorytellingProp(
       return createCompassPocketProp(tier);
     case 'acoustic_guitar':
       return createAcousticGuitarProp(tier);
+    case 'wooden_club':
+      return createWoodenClubProp(tier);
+    case 'stone_spear':
+      return createStoneSpearProp(tier);
 
     default:
       return null;
@@ -2029,4 +2033,106 @@ function createAcousticGuitarProp(tier: QualityTier): THREE.Group {
   group.rotation.set(-0.12, 0.18, -0.45);
   return group;
 }
+
+function createWoodenClubProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_wooden_club';
+
+  // Tapered gnarled caveman club body (grip at y = 0, bulbous studded head upward)
+  const shaft = createToonMesh(new THREE.CylinderGeometry(0.068, 0.024, 0.56, 10), {
+    color: '#6b4226',
+    qualityTier: tier,
+    name: 'club_shaft',
+  });
+  shaft.group.position.set(0, 0.24, 0);
+  group.add(shaft.group);
+
+  // Leather grip wrap near hand origin
+  const grip = createToonMesh(new THREE.CylinderGeometry(0.031, 0.029, 0.14, 10), {
+    color: '#3f2614',
+    qualityTier: tier,
+    outline: false,
+  });
+  grip.group.position.set(0, 0.01, 0);
+  group.add(grip.group);
+
+  // Heavy knotted cap at the top
+  const cap = createToonMesh(new THREE.SphereGeometry(0.072, 10, 8), {
+    color: '#5a351d',
+    qualityTier: tier,
+    name: 'club_head',
+  });
+  cap.group.position.set(0, 0.51, 0);
+  cap.group.scale.set(1.05, 0.9, 1.05);
+  group.add(cap.group);
+
+  // Prehistoric bone / stone spikes around the head
+  const spikeCoords: Array<[number, number, number, number, number, number]> = [
+    [0.068, 0.46, 0, 0, 0, -Math.PI / 2],
+    [-0.068, 0.42, 0.02, 0, 0, Math.PI / 2],
+    [0, 0.48, 0.068, Math.PI / 2, 0, 0],
+    [0.02, 0.39, -0.066, -Math.PI / 2, 0, 0],
+    [0.048, 0.54, 0.048, 0.55, 0, -0.55],
+  ];
+  for (const [x, y, z, rx, ry, rz] of spikeCoords) {
+    const spike = createToonMesh(new THREE.ConeGeometry(0.016, 0.055, 6), {
+      color: '#f4ebd0',
+      qualityTier: tier,
+      outline: false,
+    });
+    spike.group.position.set(x, y, z);
+    spike.group.rotation.set(rx, ry, rz);
+    group.add(spike.group);
+  }
+
+  group.rotation.set(0.25, 0, -0.15);
+  return group;
+}
+
+function createStoneSpearProp(tier: QualityTier): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'prop_stone_spear';
+
+  // Long rustic hardwood pole (hand grip at y = 0)
+  const pole = createToonMesh(new THREE.CylinderGeometry(0.018, 0.021, 1.38, 10), {
+    color: '#6b4226',
+    qualityTier: tier,
+    name: 'spear_pole',
+  });
+  pole.group.position.set(0, 0.14, 0);
+  group.add(pole.group);
+
+  // Rawhide cord lashing below the flint head
+  const lash = createToonMesh(new THREE.CylinderGeometry(0.027, 0.025, 0.09, 10), {
+    color: '#a16207',
+    qualityTier: tier,
+    outline: false,
+  });
+  lash.group.position.set(0, 0.80, 0);
+  group.add(lash.group);
+
+  // Chipped flint spearhead
+  const blade = createToonMesh(new THREE.ConeGeometry(0.052, 0.22, 4), {
+    color: '#cbd5e1',
+    qualityTier: tier,
+    name: 'spear_blade',
+  });
+  blade.group.position.set(0, 0.94, 0);
+  blade.group.scale.set(1.0, 1.0, 0.42);
+  group.add(blade.group);
+
+  // Red tribal feather tuft tied below spearhead
+  const feather = createToonMesh(new THREE.ConeGeometry(0.022, 0.11, 5), {
+    color: '#dc2626',
+    qualityTier: tier,
+    outline: false,
+  });
+  feather.group.position.set(0.036, 0.73, 0);
+  feather.group.rotation.z = 2.45;
+  group.add(feather.group);
+
+  group.rotation.set(0.18, 0, -0.08);
+  return group;
+}
+
 

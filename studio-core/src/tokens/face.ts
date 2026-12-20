@@ -15,7 +15,7 @@ export type ExpressionId =
   | 'scared'
   | 'thinking'
   | 'smug'
-  // Phase 1 expanded 9 nuanced expressions (17 total)
+  // Phase 1 expanded 9 nuanced expressions
   | 'laugh'
   | 'suspicious'
   | 'embarrassed'
@@ -24,7 +24,12 @@ export type ExpressionId =
   | 'confident'
   | 'proud'
   | 'tired'
-  | 'sleepy';
+  | 'sleepy'
+  // Phase 2+ animated cartoon expressions (21 total)
+  | 'crying'
+  | 'dizzy'
+  | 'love'
+  | 'shocked';
 
 export type MouthShapeId =
   | 'closed'
@@ -47,16 +52,40 @@ export interface ExpressionPreset {
   readonly browAsymmetryDeg?: number;
   readonly browLiftH: number;
   readonly eyeScaleY: number;
-  readonly eyeMode: 'normal' | 'happy_arc' | 'angry_slant' | 'wide' | 'squint';
+  readonly eyeMode:
+    | 'normal'
+    | 'happy_arc'
+    | 'angry_slant'
+    | 'wide'
+    | 'squint'
+    | 'cry_stream'
+    | 'spiral_dizzy'
+    | 'heart_love';
   readonly mouthDefault: MouthShapeId;
   readonly headTiltDeg: number;
   readonly posturePitchDeg: number;
   readonly shoulderDrop: number;
-  /** Optional blush boost (0..1) for embarrassed / warm / happy */
+  /** Optional blush boost (0..1) for embarrassed / warm / happy / love */
   readonly blushBoost?: number;
+  /** Enables animated 3D teardrops streaming from lower eyelids */
+  readonly tearFlow?: boolean;
   /** Optional motion speed multiplier for acting layer */
   readonly motionSpeedMul?: number;
-  readonly defaultFx2d?: 'sweat_drop' | 'anger_vein' | 'exclaim' | 'question' | 'sparkle' | 'heart' | 'zzz' | null;
+  readonly defaultFx2d?:
+    | 'sweat_drop'
+    | 'anger_vein'
+    | 'exclaim'
+    | 'question'
+    | 'sparkle'
+    | 'heart'
+    | 'zzz'
+    | 'dizzy_stars'
+    | 'tear_stream'
+    | 'lightbulb'
+    | 'music_note'
+    | 'broken_heart'
+    | 'gloom_cloud'
+    | null;
 }
 
 export const ALL_EXPRESSIONS: readonly ExpressionId[] = [
@@ -64,8 +93,10 @@ export const ALL_EXPRESSIONS: readonly ExpressionId[] = [
   'happy',
   'laugh',
   'sad',
+  'crying',
   'angry',
   'surprised',
+  'shocked',
   'scared',
   'thinking',
   'smug',
@@ -77,6 +108,8 @@ export const ALL_EXPRESSIONS: readonly ExpressionId[] = [
   'proud',
   'tired',
   'sleepy',
+  'dizzy',
+  'love',
 ];
 
 export const FACE_TOKENS = {
@@ -118,7 +151,7 @@ export const FACE_TOKENS = {
     happy: {
       browTiltDeg: -6,
       browLiftH: 0.025,
-      eyeScaleY: 0.92,
+      eyeScaleY: 1.0,
       eyeMode: 'happy_arc',
       mouthDefault: 'smile',
       headTiltDeg: 5,
@@ -131,7 +164,7 @@ export const FACE_TOKENS = {
     laugh: {
       browTiltDeg: -10,
       browLiftH: 0.04,
-      eyeScaleY: 0.62,
+      eyeScaleY: 0.82,
       eyeMode: 'happy_arc',
       mouthDefault: 'laugh_open',
       headTiltDeg: 6,
@@ -144,7 +177,7 @@ export const FACE_TOKENS = {
     sad: {
       browTiltDeg: -16,
       browLiftH: 0.01,
-      eyeScaleY: 0.88,
+      eyeScaleY: 0.94,
       eyeMode: 'normal',
       mouthDefault: 'frown',
       headTiltDeg: -6,
@@ -156,7 +189,7 @@ export const FACE_TOKENS = {
     angry: {
       browTiltDeg: 22,
       browLiftH: -0.03,
-      eyeScaleY: 0.78,
+      eyeScaleY: 0.92,
       eyeMode: 'angry_slant',
       mouthDefault: 'frown',
       headTiltDeg: -4,
@@ -193,7 +226,7 @@ export const FACE_TOKENS = {
       browTiltDeg: 10,
       browAsymmetryDeg: 8,
       browLiftH: 0.02,
-      eyeScaleY: 0.84,
+      eyeScaleY: 0.96,
       eyeMode: 'squint',
       mouthDefault: 'closed',
       headTiltDeg: 8,
@@ -206,7 +239,7 @@ export const FACE_TOKENS = {
       browTiltDeg: 8,
       browAsymmetryDeg: 6,
       browLiftH: 0.02,
-      eyeScaleY: 0.76,
+      eyeScaleY: 0.92,
       eyeMode: 'squint',
       mouthDefault: 'smile',
       headTiltDeg: -7,
@@ -219,7 +252,7 @@ export const FACE_TOKENS = {
       browTiltDeg: 14,
       browAsymmetryDeg: 14,
       browLiftH: -0.012,
-      eyeScaleY: 0.68,
+      eyeScaleY: 0.86,
       eyeMode: 'squint',
       mouthDefault: 'closed',
       headTiltDeg: -5,
@@ -231,7 +264,7 @@ export const FACE_TOKENS = {
     embarrassed: {
       browTiltDeg: -12,
       browLiftH: 0.022,
-      eyeScaleY: 0.86,
+      eyeScaleY: 0.96,
       eyeMode: 'normal',
       mouthDefault: 'smile',
       headTiltDeg: 9,
@@ -257,7 +290,7 @@ export const FACE_TOKENS = {
     suffering: {
       browTiltDeg: -22,
       browLiftH: 0.02,
-      eyeScaleY: 0.54,
+      eyeScaleY: 0.78,
       eyeMode: 'squint',
       mouthDefault: 'frown',
       headTiltDeg: -8,
@@ -269,7 +302,7 @@ export const FACE_TOKENS = {
     confident: {
       browTiltDeg: 6,
       browLiftH: 0.012,
-      eyeScaleY: 0.92,
+      eyeScaleY: 0.98,
       eyeMode: 'normal',
       mouthDefault: 'smile',
       headTiltDeg: -3,
@@ -281,7 +314,7 @@ export const FACE_TOKENS = {
     proud: {
       browTiltDeg: 4,
       browLiftH: 0.028,
-      eyeScaleY: 0.82,
+      eyeScaleY: 0.95,
       eyeMode: 'happy_arc',
       mouthDefault: 'smile',
       headTiltDeg: -5,
@@ -293,7 +326,7 @@ export const FACE_TOKENS = {
     tired: {
       browTiltDeg: -8,
       browLiftH: -0.01,
-      eyeScaleY: 0.64,
+      eyeScaleY: 0.82,
       eyeMode: 'squint',
       mouthDefault: 'closed',
       headTiltDeg: 5,
@@ -305,7 +338,7 @@ export const FACE_TOKENS = {
     sleepy: {
       browTiltDeg: -5,
       browLiftH: -0.018,
-      eyeScaleY: 0.36,
+      eyeScaleY: 0.58,
       eyeMode: 'squint',
       mouthDefault: 'OU',
       headTiltDeg: 10,
@@ -313,6 +346,58 @@ export const FACE_TOKENS = {
       shoulderDrop: 0.065,
       motionSpeedMul: 0.55,
       defaultFx2d: 'zzz',
+    },
+    crying: {
+      browTiltDeg: -24,
+      browLiftH: 0.025,
+      eyeScaleY: 0.84,
+      eyeMode: 'cry_stream',
+      mouthDefault: 'open_big',
+      headTiltDeg: -7,
+      posturePitchDeg: 12,
+      shoulderDrop: 0.06,
+      blushBoost: 0.45,
+      tearFlow: true,
+      motionSpeedMul: 0.72,
+      defaultFx2d: 'tear_stream',
+    },
+    dizzy: {
+      browTiltDeg: -10,
+      browAsymmetryDeg: 18,
+      browLiftH: 0.02,
+      eyeScaleY: 1.06,
+      eyeMode: 'spiral_dizzy',
+      mouthDefault: 'OU',
+      headTiltDeg: 14,
+      posturePitchDeg: 6,
+      shoulderDrop: 0.04,
+      motionSpeedMul: 0.65,
+      defaultFx2d: 'dizzy_stars',
+    },
+    love: {
+      browTiltDeg: -8,
+      browLiftH: 0.032,
+      eyeScaleY: 1.08,
+      eyeMode: 'heart_love',
+      mouthDefault: 'smile',
+      headTiltDeg: 8,
+      posturePitchDeg: -4,
+      shoulderDrop: -0.015,
+      blushBoost: 0.92,
+      motionSpeedMul: 1.1,
+      defaultFx2d: 'heart',
+    },
+    shocked: {
+      browTiltDeg: -10,
+      browLiftH: 0.068,
+      eyeScaleY: 1.32,
+      eyeMode: 'wide',
+      mouthDefault: 'open_big',
+      headTiltDeg: 2,
+      posturePitchDeg: -8,
+      shoulderDrop: -0.045,
+      motionSpeedMul: 1.38,
+      defaultFx2d: 'exclaim',
     },
   } as const satisfies Record<ExpressionId, ExpressionPreset>,
 

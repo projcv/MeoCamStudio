@@ -32,6 +32,7 @@ export type ActionType =
   | 'laugh_bounce'
   | 'point'
   | 'cry'
+  | 'dizzy'
   | 'neutral'
   | 'hold'
   | 'carry'
@@ -399,30 +400,30 @@ export const TOKENS = {
   /** Mood -> allowed ActionType whitelist (v2.0 + Phase 1 Engine Upgrade) */
   moodActions: {
     dramatic: [
-      'walk', 'hold', 'point', 'talk', 'neutral', 'carry', 'shock_jump', 'idle',
+      'walk', 'hold', 'point', 'talk', 'neutral', 'carry', 'shock_jump', 'idle', 'dizzy',
       'run', 'jump', 'kneel', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'push', 'pull', 'throw', 'catch', 'cut', 'write', 'photograph', 'walk_back', 'crouch',
     ],
     intense: [
-      'shock_jump', 'point', 'walk', 'push_cart', 'talk', 'carry', 'hold',
+      'shock_jump', 'point', 'walk', 'push_cart', 'talk', 'carry', 'hold', 'dizzy',
       'run', 'jump', 'crouch', 'crawl', 'walk_back', 'kneel', 'stand', 'push', 'pull', 'throw', 'catch', 'dig', 'cut', 'sweep',
     ],
     sad: [
-      'cry', 'neutral', 'idle', 'hold', 'walk', 'talk',
+      'cry', 'dizzy', 'neutral', 'idle', 'hold', 'walk', 'talk',
       'kneel', 'lie_down', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'hug', 'shrug', 'crouch', 'walk_back', 'write',
     ],
     witty: [
-      'wave', 'laugh_bounce', 'point', 'talk', 'eat', 'idle', 'walk', 'hold',
+      'wave', 'laugh_bounce', 'point', 'talk', 'eat', 'idle', 'walk', 'hold', 'dizzy',
       'run', 'jump', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'clap', 'laugh', 'dance', 'celebrate', 'shrug', 'play', 'photograph', 'throw', 'catch',
     ],
     neutral: [
-      'idle', 'talk', 'walk', 'neutral', 'hold', 'carry', 'eat', 'point', 'wave',
+      'idle', 'talk', 'walk', 'neutral', 'hold', 'carry', 'eat', 'point', 'wave', 'dizzy',
       'run', 'jump', 'crouch', 'crawl', 'walk_back', 'kneel', 'lie_down', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'clap', 'hug', 'shrug', 'push', 'pull', 'throw', 'catch', 'sweep', 'dig', 'cut', 'write', 'photograph', 'play', 'push_cart',
     ],
     happy: [
       'idle', 'talk', 'walk', 'wave', 'laugh_bounce', 'laugh', 'clap', 'dance', 'celebrate', 'hug', 'jump', 'run', 'nod', 'bow', 'eat', 'play', 'hold', 'carry', 'sit', 'stand', 'stand_up', 'photograph', 'point', 'throw', 'catch',
     ],
     scared: [
-      'shock_jump', 'run', 'crouch', 'crawl', 'walk_back', 'kneel', 'cry', 'idle', 'talk', 'walk', 'hold', 'shrug', 'jump', 'sit', 'stand', 'stand_up',
+      'shock_jump', 'run', 'crouch', 'crawl', 'walk_back', 'kneel', 'cry', 'dizzy', 'idle', 'talk', 'walk', 'hold', 'shrug', 'jump', 'sit', 'stand', 'stand_up',
     ],
     angry: [
       'point', 'talk', 'walk', 'run', 'push', 'pull', 'throw', 'shock_jump', 'push_cart', 'stand', 'stand_up', 'shrug', 'cut', 'dig', 'idle', 'hold', 'carry', 'jump',
@@ -431,10 +432,10 @@ export const TOKENS = {
       'idle', 'talk', 'walk', 'wave', 'hug', 'nod', 'bow', 'clap', 'laugh', 'eat', 'hold', 'carry', 'sit', 'stand', 'stand_up', 'play', 'write', 'sweep', 'photograph', 'neutral', 'point',
     ],
     mysterious: [
-      'idle', 'talk', 'walk', 'neutral', 'hold', 'point', 'crouch', 'walk_back', 'sit', 'stand', 'stand_up', 'nod', 'bow', 'write', 'photograph', 'shrug', 'carry',
+      'idle', 'talk', 'walk', 'neutral', 'hold', 'point', 'crouch', 'walk_back', 'sit', 'stand', 'stand_up', 'nod', 'bow', 'write', 'photograph', 'shrug', 'carry', 'dizzy',
     ],
     surprised: [
-      'shock_jump', 'jump', 'talk', 'idle', 'walk_back', 'point', 'wave', 'clap', 'shrug', 'stand', 'stand_up', 'sit', 'hold', 'catch', 'crouch',
+      'shock_jump', 'jump', 'talk', 'idle', 'walk_back', 'point', 'wave', 'clap', 'shrug', 'stand', 'stand_up', 'sit', 'hold', 'catch', 'crouch', 'dizzy',
     ],
   } as const satisfies Record<MoodType, readonly ActionType[]>,
 } as const;
@@ -450,6 +451,7 @@ export const ALL_ACTIONS: readonly ActionType[] = [
   'laugh_bounce',
   'point',
   'cry',
+  'dizzy',
   'neutral',
   'hold',
   'carry',

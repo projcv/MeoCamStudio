@@ -567,6 +567,44 @@ function buildOutfitLayers(
       };
       secDetailParts.push(placePatch(0.68, -0.38, 0.10, 0.095, 0.10));
       accDetailParts.push(placePatch(0.74, 0.42, 0.09, 0.09, -0.14));
+    } else if (ov === 'fur_shoulder_pelt') {
+      // Rugged prehistoric fur wrap draped diagonally across left shoulder & chest
+      const shR = torsoR(0.86) + 0.035;
+      const pelt = new THREE.SphereGeometry(0.16, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65);
+      pelt.scale(1.22, 0.65, 1.15);
+      pelt.rotateZ(0.28);
+      pelt.translate(-shR * 0.82, torsoH * 0.88, 0.02);
+      accDetailParts.push(pelt);
+      const sashStrip = new THREE.BoxGeometry(0.09, torsoH * 0.68, 0.036);
+      sashStrip.rotateZ(-0.54);
+      sashStrip.translate(-0.04, torsoH * 0.66, chestZ64 + 0.014);
+      darkDetailParts.push(sashStrip);
+    } else if (ov === 'ammo_pouches') {
+      // Tactical war belt ammo pouches on front left & right waist
+      const beltZ = torsoFrontZ(0.38) + 0.036;
+      for (const side of [-1, 1]) {
+        const pouch = new THREE.BoxGeometry(0.105, 0.115, 0.056);
+        pouch.rotateY(side * 0.28);
+        pouch.translate(side * 0.155, torsoH * 0.37, beltZ);
+        darkDetailParts.push(pouch);
+      }
+    } else if (ov === 'captain_epaulets') {
+      // Ornate gold fringed shoulder epaulets for pirate captain
+      const shR = torsoR(resolved.body.params.shoulderT) + 0.028;
+      for (const side of [-1, 1]) {
+        const ep = new THREE.BoxGeometry(0.16, 0.042, 0.11);
+        ep.rotateZ(-side * 0.16);
+        ep.translate(side * shR, torsoH * 0.90, 0);
+        accDetailParts.push(ep);
+      }
+    } else if (ov === 'overall_straps') {
+      // Raised overall bib & twin shoulder straps with brass buttons
+      const bibZ = torsoFrontZ(0.68) + 0.016;
+      for (const side of [-1, 1]) {
+        const strap = new THREE.BoxGeometry(0.052, torsoH * 0.36, 0.024);
+        strap.translate(side * 0.11, torsoH * 0.82, bibZ);
+        secDetailParts.push(strap);
+      }
     }
   }
 
@@ -888,6 +926,133 @@ function buildHeadwearGroup(
         opacity: 0.34,
       });
       innerGroup.add(new THREE.Mesh(visorGeo, visorMat));
+      break;
+    }
+
+    case 'prehistoric_bone_hair': {
+      // Wild caveman hair mane + iconic white cartoon bone tucked on top!
+      addContouredCap(0.042, 0.46, -0.34);
+      for (let i = 0; i < 8; i++) {
+        const phi = (i / 8) * Math.PI * 2;
+        const p = evaluateDeformedHeadPoint(
+          Math.cos(0.45) * Math.sin(phi),
+          Math.sin(0.45),
+          Math.cos(0.45) * Math.cos(phi),
+          headParams,
+          headRadius
+        );
+        const spike = new THREE.ConeGeometry(0.11, 0.24, 6);
+        spike.rotateZ(-Math.sin(phi) * 0.65);
+        spike.rotateX(Math.cos(phi) * 0.52);
+        spike.translate(p.x * 1.04, p.y + 0.08, p.z * 1.04);
+        mainParts.push(spike);
+      }
+      // Large white caveman bone tucked across crown
+      const boneY = crownTop.y + clr + 0.12;
+      const boneShaft = new THREE.CylinderGeometry(0.042, 0.042, 0.56, 8);
+      boneShaft.rotateZ(Math.PI * 0.46);
+      boneShaft.translate(0, boneY, -0.02);
+      secParts.push(boneShaft);
+      for (const side of [-1, 1]) {
+        for (const dy of [-0.036, 0.036]) {
+          const knob = new THREE.SphereGeometry(0.056, 8, 6);
+          knob.translate(side * 0.27, boneY + dy + side * 0.035, -0.02);
+          secParts.push(knob);
+        }
+      }
+      break;
+    }
+
+    case 'steel_helmet_war': {
+      // Heavy rounded steel combat helmet + flared lower rim + netting band & camo leaf sprig
+      const { rimPoints } = addContouredCap(0.056, 0.44, -0.06);
+      mainParts.push(buildRimCuffTube(rimPoints, 0.044));
+      const band = new THREE.TorusGeometry((rx + clr) * 1.06, 0.024, 6, 22);
+      band.rotateX(Math.PI * 0.5);
+      band.scale(1, 1, rz / Math.max(0.1, rx));
+      band.translate(0, ry * 0.54, -0.01);
+      secParts.push(band);
+      // Leaf sprig tucked into helmet band
+      const leaf = new THREE.ConeGeometry(0.065, 0.18, 5);
+      leaf.scale(1.0, 1.0, 0.28);
+      leaf.rotateZ(-0.48);
+      leaf.translate(rx * 0.88, ry * 0.68, rz * 0.42);
+      innerGroup.add(new THREE.Mesh(leaf, createCharacterToonMat('#4d7c0f')));
+      break;
+    }
+
+    case 'diving_goggles': {
+      // Aqua diving mask perched cleanly on upper forehead + curved yellow snorkel tube on right
+      const foreP = evaluateDeformedHeadPoint(0, Math.sin(0.56), Math.cos(0.56), headParams, headRadius);
+      const maskFrame = new THREE.BoxGeometry(rx * 1.18, 0.19, 0.09);
+      maskFrame.translate(0, foreP.y + 0.04, foreP.z + clr + 0.045);
+      mainParts.push(maskFrame);
+      const strap = new THREE.TorusGeometry(rx + clr + 0.025, 0.024, 6, 22);
+      strap.rotateX(Math.PI * 0.5);
+      strap.scale(1, 1, rz / Math.max(0.1, rx));
+      strap.translate(0, foreP.y + 0.04, 0);
+      mainParts.push(strap);
+      // Clear cyan glass pane inside mask
+      const glass = new THREE.Mesh(
+        new THREE.BoxGeometry(rx * 1.02, 0.13, 0.025),
+        createCharacterToonMat('#7dd3fc')
+      );
+      glass.position.set(0, foreP.y + 0.04, foreP.z + clr + 0.088);
+      innerGroup.add(glass);
+      // Curved bright yellow snorkel tube on right temple
+      const snorkelPts = [
+        new THREE.Vector3(rx + clr + 0.08, ry * 0.05, rz * 0.12),
+        new THREE.Vector3(rx + clr + 0.10, ry * 0.55, 0),
+        new THREE.Vector3(rx + clr + 0.08, crownTop.y + 0.24, -0.05),
+      ];
+      secParts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(snorkelPts), 12, 0.032, 8, false));
+      break;
+    }
+
+    case 'pirate_tricorn': {
+      // Iconic three-cornered captain hat with gold trim & crimson plume feather
+      const baseY = ry * 0.52;
+      const crown = new THREE.CylinderGeometry((rx + clr) * 0.88, (rx + clr) * 1.04, 0.34, 16);
+      crown.scale(1, 1, rz / Math.max(0.1, rx));
+      crown.translate(0, baseY + 0.16, -0.01);
+      mainParts.push(crown);
+      // Three turned-up brim flaps
+      for (const ang of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
+        const flap = new THREE.BoxGeometry(rx * 1.55, 0.24, 0.055);
+        flap.rotateX(0.28);
+        flap.rotateY(ang);
+        flap.translate(Math.sin(ang) * (rx * 0.82), baseY + 0.12, Math.cos(ang) * (rz * 0.82));
+        mainParts.push(flap);
+      }
+      // Gold emblem skull medallion on front flap
+      const badge = new THREE.SphereGeometry(0.082, 10, 8);
+      badge.scale(1, 1, 0.45);
+      badge.translate(0, baseY + 0.15, rz * 0.92 + 0.04);
+      secParts.push(badge);
+      // Red plume feather sweeping off right side
+      const plume = new THREE.ConeGeometry(0.075, 0.42, 7);
+      plume.scale(0.65, 1, 1.3);
+      plume.rotateZ(-0.55);
+      plume.translate(rx * 0.95, baseY + 0.34, -0.06);
+      innerGroup.add(new THREE.Mesh(plume, createCharacterToonMat('#dc2626')));
+      break;
+    }
+
+    case 'straw_sunhat': {
+      // Wide woven tropical sunhat with flat rounded crown & bright red ribbon band
+      const baseY = ry * 0.52;
+      const brim = new THREE.CylinderGeometry((rx + clr) * 1.72, (rx + clr) * 1.78, 0.036, 24);
+      brim.scale(1, 1, (rz / Math.max(0.1, rx)) * 1.05);
+      brim.translate(0, baseY + 0.02, -0.01);
+      const crown = new THREE.CylinderGeometry((rx + clr) * 0.88, (rx + clr) * 1.02, 0.28, 20);
+      crown.scale(1, 1, rz / Math.max(0.1, rx));
+      crown.translate(0, baseY + 0.17, -0.01);
+      mainParts.push(brim, crown);
+      const ribbon = new THREE.TorusGeometry((rx + clr) * 1.02, 0.032, 6, 22);
+      ribbon.rotateX(Math.PI * 0.5);
+      ribbon.scale(1, 1, rz / Math.max(0.1, rx));
+      ribbon.translate(0, baseY + 0.07, -0.01);
+      secParts.push(ribbon);
       break;
     }
 
@@ -1450,6 +1615,181 @@ function attachAccessories(
         body.scale.set(0.95, 1.05, 0.95);
         body.position.set(0.03, -0.14, 0.41);
         g.add(body);
+        targets.handR.add(g);
+        break;
+      }
+
+      case 'bone_necklace': {
+        // Leather cord around neck + 5 curved prehistoric white fangs fanning across upper chest
+        const neckR = torsoR(0.92) + 0.026;
+        const cord = new THREE.TorusGeometry(neckR * 0.88, 0.018, 6, 20);
+        cord.rotateX(Math.PI * 0.52);
+        cord.scale(1, 1, depthRatio);
+        cord.translate(0, torsoH - 0.01, 0.01);
+        g.add(new THREE.Mesh(cord, woodMat));
+
+        const fangParts: THREE.BufferGeometry[] = [];
+        const chestZ = torsoFrontZ(0.86) + 0.038;
+        for (let i = -2; i <= 2; i++) {
+          const fang = new THREE.ConeGeometry(0.024, 0.105 - Math.abs(i) * 0.012, 7);
+          fang.rotateZ(Math.PI + i * 0.18);
+          fang.translate(i * 0.056, torsoH - 0.075 - (2 - Math.abs(i)) * 0.014, chestZ - Math.abs(i) * 0.012);
+          fangParts.push(fang);
+        }
+        g.add(new THREE.Mesh(mergeParts(fangParts), silverMat));
+        targets.hipPivot.add(g);
+        break;
+      }
+
+      case 'oxygen_tank': {
+        // Yellow scuba diving cylinder strapped to back + silver regulator valve
+        let maxBackZ = torsoFrontZ(0.55);
+        for (let sampleT = 0.30; sampleT <= 0.85; sampleT += 0.11) {
+          maxBackZ = Math.max(maxBackZ, torsoFrontZ(sampleT));
+        }
+        const backZ = -(maxBackZ + 0.13);
+        const tankMat = createCharacterToonMat('#facc15');
+        const tankBody = new THREE.CylinderGeometry(0.115, 0.115, 0.52, 14);
+        tankBody.translate(0, torsoH * 0.56, backZ);
+        const dome = new THREE.SphereGeometry(0.115, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
+        dome.translate(0, torsoH * 0.56 + 0.26, backZ);
+        const tankMesh = new THREE.Mesh(mergeParts([tankBody, dome]), tankMat);
+        tankMesh.castShadow = true;
+
+        const valveParts: THREE.BufferGeometry[] = [];
+        const neck = new THREE.CylinderGeometry(0.032, 0.038, 0.09, 8);
+        neck.translate(0, torsoH * 0.56 + 0.40, backZ);
+        const knob = new THREE.BoxGeometry(0.11, 0.036, 0.036);
+        knob.translate(0, torsoH * 0.56 + 0.43, backZ);
+        const band1 = new THREE.TorusGeometry(0.12, 0.016, 6, 16);
+        band1.rotateX(Math.PI * 0.5);
+        band1.translate(0, torsoH * 0.70, backZ);
+        const band2 = new THREE.TorusGeometry(0.12, 0.016, 6, 16);
+        band2.rotateX(Math.PI * 0.5);
+        band2.translate(0, torsoH * 0.42, backZ);
+        valveParts.push(neck, knob, band1, band2);
+        g.add(tankMesh, new THREE.Mesh(mergeParts(valveParts), darkMat));
+        targets.hipPivot.add(g);
+        break;
+      }
+
+      case 'life_buoy': {
+        // Iconic orange-and-white marine life preserver ring slung on back
+        let maxBackZ = torsoFrontZ(0.55);
+        for (let sampleT = 0.30; sampleT <= 0.85; sampleT += 0.11) {
+          maxBackZ = Math.max(maxBackZ, torsoFrontZ(sampleT));
+        }
+        const backZ = -(maxBackZ + 0.115);
+        const buoyRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.24, 0.072, 10, 20),
+          createCharacterToonMat('#f97316')
+        );
+        buoyRing.position.set(0, torsoH * 0.56, backZ);
+        buoyRing.castShadow = true;
+        const stripeParts: THREE.BufferGeometry[] = [];
+        for (let i = 0; i < 4; i++) {
+          const ang = (i / 4) * Math.PI * 2;
+          const stripe = new THREE.BoxGeometry(0.08, 0.155, 0.155);
+          stripe.rotateZ(ang);
+          stripe.translate(Math.cos(ang) * 0.24, torsoH * 0.56 + Math.sin(ang) * 0.24, backZ);
+          stripeParts.push(stripe);
+        }
+        g.add(buoyRing, new THREE.Mesh(mergeParts(stripeParts), silverMat));
+        targets.hipPivot.add(g);
+        break;
+      }
+
+      case 'prehistoric_club': {
+        // Chunky caveman wooden club with stone spikes held cleanly in right hand!
+        g.position.set(0.03, 0.0, 0.08);
+        g.rotation.set(0.55, 0.0, -0.18);
+        const clubParts: THREE.BufferGeometry[] = [];
+        const grip = new THREE.CylinderGeometry(0.030, 0.026, 0.26, 8);
+        grip.translate(0, 0.08, 0);
+        const head = new THREE.CylinderGeometry(0.115, 0.042, 0.48, 10);
+        head.translate(0, 0.42, 0);
+        const cap = new THREE.SphereGeometry(0.115, 10, 8);
+        cap.scale(1.0, 0.72, 1.0);
+        cap.translate(0, 0.66, 0);
+        clubParts.push(grip, head, cap);
+        const clubMesh = new THREE.Mesh(mergeParts(clubParts), woodMat);
+        clubMesh.castShadow = true;
+
+        // Sharp pale bone/stone spikes protruding from club head
+        const spikeParts: THREE.BufferGeometry[] = [];
+        for (let i = 0; i < 5; i++) {
+          const ang = (i / 5) * Math.PI * 2;
+          const yOff = 0.42 + (i % 2) * 0.14;
+          const sp = new THREE.ConeGeometry(0.028, 0.10, 6);
+          sp.rotateZ(-Math.PI * 0.5);
+          sp.rotateY(ang);
+          sp.translate(Math.cos(ang) * 0.105, yOff, Math.sin(ang) * 0.105);
+          spikeParts.push(sp);
+        }
+        g.add(clubMesh, new THREE.Mesh(mergeParts(spikeParts), silverMat));
+        targets.handR.add(g);
+        break;
+      }
+
+      case 'stone_spear': {
+        // Long prehistoric wooden spear with lashed flint arrowhead held in right hand
+        g.position.set(0.04, 0.0, 0.07);
+        g.rotation.set(0.14, 0.0, -0.14);
+        const shaft = new THREE.CylinderGeometry(0.022, 0.020, 1.85, 8);
+        shaft.translate(0, 0.48, 0);
+        const lash = new THREE.CylinderGeometry(0.032, 0.032, 0.12, 8);
+        lash.translate(0, 1.38, 0);
+        const spearShaft = new THREE.Mesh(mergeParts([shaft, lash]), woodMat);
+        spearShaft.castShadow = true;
+
+        const blade = new THREE.ConeGeometry(0.072, 0.30, 4);
+        blade.scale(0.95, 1.0, 0.36);
+        blade.translate(0, 1.56, 0);
+        const bladeMesh = new THREE.Mesh(blade, createCharacterToonMat('#94a3b8'));
+        g.add(spearShaft, bladeMesh);
+        targets.handR.add(g);
+        break;
+      }
+
+      case 'war_shield': {
+        // Round wooden war shield with riveted iron rim & central boss on left arm/hand
+        g.position.set(-0.12, 0.02, 0.10);
+        g.rotation.set(0.12, -0.35, 0.0);
+        const disk = new THREE.CylinderGeometry(0.32, 0.32, 0.045, 16);
+        disk.rotateX(Math.PI * 0.5);
+        const diskMesh = new THREE.Mesh(disk, woodMat);
+        diskMesh.castShadow = true;
+
+        const rim = new THREE.TorusGeometry(0.32, 0.026, 8, 20);
+        const boss = new THREE.SphereGeometry(0.092, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
+        boss.rotateX(Math.PI * 0.5);
+        boss.translate(0, 0, 0.02);
+        const metalMesh = new THREE.Mesh(mergeParts([rim, boss]), createCharacterToonMat('#64748b'));
+        g.add(diskMesh, metalMesh);
+        targets.handL.add(g);
+        break;
+      }
+
+      case 'wrench_tool': {
+        // Heavy steel mechanic wrench held in right hand
+        g.position.set(0.03, 0.0, 0.08);
+        g.rotation.set(0.62, 0.0, -0.12);
+        const wrenchParts: THREE.BufferGeometry[] = [];
+        const bar = new THREE.BoxGeometry(0.048, 0.44, 0.024);
+        bar.translate(0, 0.18, 0);
+        const jawL = new THREE.BoxGeometry(0.036, 0.12, 0.028);
+        jawL.rotateZ(0.24);
+        jawL.translate(-0.048, 0.44, 0);
+        const jawR = new THREE.BoxGeometry(0.036, 0.12, 0.028);
+        jawR.rotateZ(-0.24);
+        jawR.translate(0.048, 0.44, 0);
+        const neck = new THREE.CylinderGeometry(0.068, 0.056, 0.06, 10);
+        neck.rotateX(Math.PI * 0.5);
+        neck.translate(0, 0.38, 0);
+        wrenchParts.push(bar, jawL, jawR, neck);
+        const wrenchMesh = new THREE.Mesh(mergeParts(wrenchParts), createCharacterToonMat('#94a3b8'));
+        wrenchMesh.castShadow = true;
+        g.add(wrenchMesh);
         targets.handR.add(g);
         break;
       }

@@ -852,6 +852,16 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
 
           const activeAnimFrame = wp.actionMode === 'idle' ? 0 : workshopAnimFrame;
           customWorkshopBuilt.applyAction(activeAnimFrame, wp.actionMode, 0.25);
+          const workshopExpr =
+            wp.actionMode === 'cry'
+              ? 'crying'
+              : wp.actionMode === 'dizzy'
+                ? 'dizzy'
+                : wp.spec.expression;
+          customWorkshopBuilt.applyFaceState({
+            expression: workshopExpr,
+            frame: workshopAnimFrame,
+          });
 
           // Align studio wooden stool directly beneath character hips when sitting in Studio mode
           if (isStudioStage && wp.actionMode === 'sit_drink') {
@@ -1814,6 +1824,14 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               'interact',
               'activate',
               'deactivate',
+              'open',
+              'close',
+              'bark',
+              'pant',
+              'roll_over',
+              'sit',
+              'eat',
+              'sleep',
               'custom',
             ] as const
           ).includes(obj.anim as AssetAnimationState)
@@ -2658,13 +2676,20 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         );
         const mouthOpen =
           interactionState?.mouthOverride === 'sip' ? 0 : lipSync.mouthOpen;
+        const autoActionExpr =
+          shot.expression ??
+          (shot.action === 'cry'
+            ? 'crying'
+            : shot.action === 'dizzy'
+              ? 'dizzy'
+              : undefined);
         primaryActor.updateFaceExpression(
           shot.mood,
           isActorBlinking(primaryActor.characterId, actorFrame),
           mouthOpen,
           {
             frame: actorFrame,
-            expressionOverride: shot.expression,
+            expressionOverride: autoActionExpr,
             gazeYawDeg: speaker3D.gazeYawDeg ?? interactionState?.gazeYawDeg,
             gazePitchDeg: interactionState?.gazePitchDeg,
             mouthOverride: interactionState?.mouthOverride ?? null,
@@ -2930,13 +2955,20 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           );
         }
 
-        // Procedural 2D FX Billboards (explicit shot.fx + verb triggeredFx)
+        // Procedural 2D/3D FX Billboards (explicit shot.fx + verb triggeredFx + auto dizzy_stars/tear_stream)
         const fxRequests: ActiveFx2dRequest[] = [];
         if (p.lookDev.fx2d) {
+          const autoFx: Fx2dType[] = [];
+          if (shot.action === 'dizzy' || shot.expression === 'dizzy') {
+            autoFx.push('dizzy_stars');
+          } else if (shot.action === 'cry' || shot.expression === 'crying') {
+            autoFx.push('tear_stream');
+          }
           const combinedFx = Array.from(
             new Set<Fx2dType>([
               ...(shot.fx ?? []),
               ...(interactionState?.triggeredFx ?? []),
+              ...autoFx,
             ])
           )
             .filter((fxType) => String(fxType) !== 'dust_puff')
@@ -2945,6 +2977,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           const fxScaleFactor = primaryActor.root.scale.y || 1;
           combinedFx.forEach((fxType, idx) => {
             const isGroundFx = fxType === 'dust_puff';
+            const isCrownCenteredFx =
+              fxType === 'dizzy_stars' || fxType === 'gloom_cloud' || fxType === 'lightbulb';
             const sideSign = idx % 2 === 0 ? 1 : -1;
             const anchor = isGroundFx
               ? new THREE.Vector3(
@@ -2952,15 +2986,28 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
                   0.22 * fxScaleFactor,
                   primaryActor.root.position.z + 0.12 * fxScaleFactor
                 )
-              : new THREE.Vector3(
-                  tempHeadTop.x + sideSign * 0.42 * fxScaleFactor,
-                  tempHeadTop.y - 0.06 * fxScaleFactor,
-                  tempHeadTop.z
-                );
+              : isCrownCenteredFx
+                ? new THREE.Vector3(
+                    tempHeadTop.x,
+                    tempHeadTop.y + (fxType === 'dizzy_stars' ? 0.09 : 0.18) * fxScaleFactor,
+                    tempHeadTop.z
+                  )
+                : new THREE.Vector3(
+                    tempHeadTop.x + sideSign * 0.42 * fxScaleFactor,
+                    tempHeadTop.y - 0.06 * fxScaleFactor,
+                    tempHeadTop.z
+                  );
             fxRequests.push({
               type: fxType,
               anchorWorldPos: anchor,
-              scale: (isGroundFx ? 0.52 : 0.42) * fxScaleFactor,
+              scale:
+                (isGroundFx
+                  ? 0.52
+                  : fxType === 'dizzy_stars'
+                    ? 0.54
+                    : fxType === 'gloom_cloud'
+                      ? 0.50
+                      : 0.42) * fxScaleFactor,
             });
           });
         }

@@ -3,7 +3,12 @@ import type { GraphicStyle } from '../assetLibrary';
 
 export interface Asset3DRigParts {
   bodyGroup: THREE.Group;
+  bodyPivot?: THREE.Object3D;
   head?: THREE.Object3D;
+  jaw?: THREE.Object3D;
+  tongue?: THREE.Object3D;
+  ears?: THREE.Object3D[];
+  barkWave?: THREE.Object3D;
   tail?: THREE.Object3D;
   legs: THREE.Object3D[];
   wings: THREE.Object3D[];
@@ -11,6 +16,8 @@ export interface Asset3DRigParts {
   rotors: THREE.Object3D[];
   swayParts: THREE.Object3D[];
   doors: THREE.Object3D[];
+  umbrellaPanels?: THREE.Object3D[];
+  umbrellaSlider?: THREE.Object3D;
   emissiveMaterials: THREE.MeshStandardMaterial[];
   lights: THREE.Object3D[];
 }

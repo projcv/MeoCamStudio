@@ -304,20 +304,66 @@ export function buildPlantPropFurnEnv3D(
     }
 
     if (shape === 'prop_umbrella') {
-      // 8-panel alternating-color scalloped umbrella dome + pointed ferrule tip + shaft + classic J-hook wooden handle!
-      addMesh(bodyGroup, new THREE.CylinderGeometry(0.018, 0.018, 0.72, 10), mats.chrome, [0, 0.44, 0]);
-      addMesh(bodyGroup, new THREE.ConeGeometry(0.024, 0.12, 8), mats.chrome, [0, 0.85, 0]);
+      // Articulated 8-panel alternating-color umbrella with hinged ribs, sliding runner collar, ferrule & J-hook handle!
+      // Bottom of J-hook rests cleanly near y = 0.01; crown hub sits at y = 0.84.
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.017, 0.017, 0.78, 10), mats.chrome, [0, 0.47, 0]);
+      // Pointed top ferrule tip + crown hub cap
+      addMesh(bodyGroup, new THREE.ConeGeometry(0.024, 0.13, 8), mats.chrome, [0, 0.91, 0]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.032, 0.036, 0.035, 10), mats.dark, [0, 0.84, 0]);
       // Curved J-hook wooden handle at bottom
-      addMesh(bodyGroup, new THREE.TorusGeometry(0.065, 0.02, 8, 14, Math.PI), mats.wood, [0.065, 0.09, 0], [0, 0, Math.PI]);
-      // 8 alternating color canopy segments!
+      addMesh(bodyGroup, new THREE.TorusGeometry(0.062, 0.02, 8, 14, Math.PI), mats.wood, [0.062, 0.085, 0], [0, 0, Math.PI]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.022, 0.022, 0.08, 8), mats.wood, [0, 0.12, 0]);
+
+      // Sliding runner collar along shaft (slides up when open, down when folded)
+      const slider = new THREE.Group();
+      slider.position.set(0, 0.68, 0);
+      bodyGroup.add(slider);
+      addMesh(slider, new THREE.CylinderGeometry(0.034, 0.034, 0.055, 10), mats.dark, [0, 0, 0]);
+      parts.umbrellaSlider = slider;
+
+      // Double-sided gore materials so inside & outside of canopy render crisply from every camera angle
+      const gorePrimary = ctx.makeMat(ctx.primaryHex, { roughness: 0.48, side: THREE.DoubleSide });
+      const goreAlt = ctx.makeMat('#f8fafc', { roughness: 0.48, side: THREE.DoubleSide });
+
+      // Build 8 individually hinged rib + arched fabric gore wedges pivoted at crown y = 0.84
+      parts.umbrellaPanels = parts.umbrellaPanels ?? [];
       for (let i = 0; i < 8; i++) {
-        const a = (i * Math.PI * 2) / 8;
-        addMesh(
-          bodyGroup,
-          new THREE.SphereGeometry(0.45, 6, 8, a, Math.PI / 4 + 0.02, 0, Math.PI * 0.42),
-          i % 2 === 0 ? mats.primary : mats.white,
-          [0, 0.36, 0]
-        );
+        const yaw = (i * Math.PI * 2) / 8;
+        const ribYaw = new THREE.Group();
+        ribYaw.position.set(0, 0.84, 0);
+        ribYaw.rotation.y = yaw;
+        bodyGroup.add(ribYaw);
+
+        const panelPivot = new THREE.Group();
+        // Default open angle (-1.14 rad rotates -Y ribs outward along +Z into full dome!)
+        panelPivot.rotation.x = -1.14;
+        ribYaw.add(panelPivot);
+
+        // Curved fabric gore triangle-strip (apex at crown, arched mid-bow, scalloped outer rim)
+        const goreGeo = new THREE.BufferGeometry();
+        const verts = new Float32Array([
+          // Upper triangle (crown apex -> mid left & mid right, bowed outward in +Z)
+          0, 0, 0.008,
+          -0.115, -0.26, 0.055,
+          0.115, -0.26, 0.055,
+          // Lower quad left triangle
+          -0.115, -0.26, 0.055,
+          -0.215, -0.51, 0.015,
+          0.115, -0.26, 0.055,
+          // Lower quad right triangle
+          0.115, -0.26, 0.055,
+          -0.215, -0.51, 0.015,
+          0.215, -0.51, 0.015,
+        ]);
+        goreGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+        goreGeo.computeVertexNormals();
+        addMesh(panelPivot, goreGeo, i % 2 === 0 ? gorePrimary : goreAlt);
+
+        // Slender chrome rib spine + decorative outer tip bead
+        addMesh(panelPivot, new THREE.CylinderGeometry(0.006, 0.006, 0.52, 6), mats.chrome, [0, -0.26, 0.01]);
+        addMesh(panelPivot, new THREE.SphereGeometry(0.014, 6, 6), mats.chrome, [0, -0.52, 0.015]);
+
+        parts.umbrellaPanels.push(panelPivot);
       }
       return { interactHeight: 0.55, handHoldScale: 0.52 };
     }

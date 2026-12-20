@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import storytellingManifestJson from '../src/packs/storytelling/manifest.json';
 import voiceProfilesJson from '../../voice-engine/profiles.json';
-import { PackManifestSchema } from '../src/schemas';
+import { PackManifestSchema, WeatherTypeSchema } from '../src/schemas';
+import { Fx2dTypeSchema } from '../src/schemas/v2';
 import { ALL_ACTIONS, ALL_CAMERA_INTENTS, ALL_MOODS, type ActionType } from '../src/tokens/tokens';
 import { ALL_EXPRESSIONS, FACE_TOKENS } from '../src/tokens/face';
 import { evaluateActionPose, getActionMetadata } from '../src/engine/actions';
 import { assertGrounded, blendActorPoses } from '../src/engine/actions/types';
 import { FaceRig3D } from '../src/engine/face/FaceRig3D';
+import { Fx2dLayer } from '../src/engine/fx2d';
+import { buildCharacter, DEFAULT_CHARACTER_SPEC } from '../src/character';
 import { evaluateActingModifiers } from '../src/engine/rig/acting';
 import { evaluateInteractionSequence } from '../src/engine/interaction/verbs';
 import { EngineStateManager } from '../src/engine/core/StateManager';
@@ -37,6 +40,7 @@ import {
   createPrehistoricOceanSampleScript,
 } from '../../src/studio/agentScriptGuide';
 import { mergeAssetCatalog } from '../../src/studio/assetLibrary';
+import { animateAssetMesh3D, buildAssetMesh3D } from '../../src/studio/assetMesh3D';
 
 const BASE_MANIFEST = PackManifestSchema.parse(storytellingManifestJson);
 const RUNTIME_MANIFEST = buildRuntimePackManifest(BASE_MANIFEST, createDefaultProjectWorkspace());
@@ -44,10 +48,10 @@ const KNOWN_OBJECT_IDS = new Set<string>(mergeAssetCatalog([]).map((a) => a.asse
 
 describe('Studio 3D Engine — Phase 1 Upgrade (10 Mandatory Verification Scenarios)', () => {
   // =========================================================================
-  // TEST 1: ANIMATION SYSTEM (41 Actions, Blending, Grounding, Fallback)
+  // TEST 1: ANIMATION SYSTEM (42 Actions, Blending, Grounding, Fallback)
   // =========================================================================
-  it('Test 1 (Animation): evaluates all 41 3D actions cleanly, supports smooth blending & safe fallback', () => {
-    expect(ALL_ACTIONS.length).toBe(41);
+  it('Test 1 (Animation): evaluates all 42 3D actions cleanly, supports smooth blending & safe fallback', () => {
+    expect(ALL_ACTIONS.length).toBe(42);
 
     const signatures = new Set<string>();
     for (const action of ALL_ACTIONS) {
@@ -325,11 +329,11 @@ highlights:
   });
 
   // =========================================================================
-  // TEST 5: MOOD & EMOTION (11 Moods, 17 Expressions, FaceRig3D, Acting Speed)
+  // TEST 5: MOOD & EMOTION (11 Moods, 21 Expressions, FaceRig3D, Acting Speed)
   // =========================================================================
-  it('Test 5 (Mood & Emotion): supports all 11 moods and 17 expressions with distinct FaceRig3D and acting speed modulation', () => {
+  it('Test 5 (Mood & Emotion): supports all 11 moods and 21 expressions with distinct FaceRig3D and acting speed modulation', () => {
     expect(ALL_MOODS.length).toBe(11);
-    expect(ALL_EXPRESSIONS.length).toBe(17);
+    expect(ALL_EXPRESSIONS.length).toBe(21);
 
     // Every mood maps to a valid expression
     for (const m of ALL_MOODS) {
@@ -609,5 +613,92 @@ highlights:
       const fovDelta = Math.abs(cam16.fov - cam9.fov);
       expect(posDelta + fovDelta, `Intent ${intent} must differentiate 16:9 vs 9:16`).toBeGreaterThan(0.05);
     }
+  });
+
+  // =========================================================================
+  // TEST 11: WEATHER (15), DIZZY/CRYING FX, THEMED COSTUMES, UMBRELLA & PETS
+  // =========================================================================
+  it('Test 11 (Polish Upgrade): verifies 15 weathers, dizzy_stars 3D halo, prehistoric costume, umbrella open/close & dog actions', () => {
+    // 1. All 15 weather states run cleanly
+    expect(WeatherTypeSchema.options.length).toBe(15);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#223344');
+    const wc = new WeatherController3D('mid');
+    wc.captureBaseSceneAtmosphere(scene);
+    for (const wType of WeatherTypeSchema.options) {
+      expect(() =>
+        wc.update({
+          scene,
+          weather: { type: wType, intensity: 0.85, wind: 0.5, wind_dir_deg: 35, duration_sec: 1 },
+          timeSec: 1.2,
+        })
+      ).not.toThrow();
+    }
+    wc.dispose();
+
+    // 2. Fx2dLayer supports all 17 FX types including 3D orbiting dizzy_stars
+    expect(Fx2dTypeSchema.options.length).toBe(17);
+    const fx = new Fx2dLayer();
+    const anchor = new THREE.Vector3(0, 1.8, 0);
+    for (const t of Fx2dTypeSchema.options) {
+      expect(() => fx.update([{ type: t, anchorWorldPos: anchor }], 18, 'high', 'test')).not.toThrow();
+    }
+    fx.update([{ type: 'dizzy_stars', anchorWorldPos: anchor }], 18, 'high', 'test');
+    const dizzyHalo = fx.group.getObjectByName('fx2d_dizzy_orbit_halo');
+    expect(dizzyHalo?.visible).toBe(true);
+
+    // 3. Themed prehistoric / war / ocean character specs build, animate cry/dizzy & dispose cleanly
+    const prehistoricBuilt = buildCharacter({
+      ...DEFAULT_CHARACTER_SPEC,
+      id: 'caveman_test',
+      outfit: 'prehistoric_fur',
+      headwear: 'prehistoric_bone_hair',
+      accessories: ['bone_necklace', 'prehistoric_club'],
+      expression: 'dizzy',
+    });
+    expect(() => prehistoricBuilt.applyAction(24, 'dizzy', 0.3)).not.toThrow();
+    expect(() => prehistoricBuilt.applyFaceState({ expression: 'crying', frame: 30 })).not.toThrow();
+    prehistoricBuilt.dispose();
+
+    // 4. Articulated umbrella opens wide & folds tight
+    const catalog = mergeAssetCatalog([]);
+    const umbrellaAsset = catalog.find((a) => a.assetId === 'prop_umbrella');
+    expect(umbrellaAsset).toBeDefined();
+    const umbrellaBuilt = buildAssetMesh3D(umbrellaAsset!);
+    expect(umbrellaBuilt.parts.umbrellaPanels?.length).toBe(8);
+    animateAssetMesh3D(umbrellaBuilt, 'open', 10, 30);
+    const openAngle = umbrellaBuilt.parts.umbrellaPanels![0]!.rotation.x;
+    const openSliderY = umbrellaBuilt.parts.umbrellaSlider!.position.y;
+    animateAssetMesh3D(umbrellaBuilt, 'close', 10, 30);
+    const closeAngle = umbrellaBuilt.parts.umbrellaPanels![0]!.rotation.x;
+    const closeSliderY = umbrellaBuilt.parts.umbrellaSlider!.position.y;
+    expect(Math.abs(openAngle - closeAngle)).toBeGreaterThan(0.8);
+    expect(openSliderY).toBeGreaterThan(closeSliderY + 0.2);
+    umbrellaBuilt.dispose();
+
+    // 5. Corgi dog executes bark, pant, roll_over, sit, eat, sleep cleanly & resets on idle
+    const dogAsset = catalog.find((a) => a.assetId === 'animal_corgi_dog');
+    expect(dogAsset).toBeDefined();
+    const dogBuilt = buildAssetMesh3D(dogAsset!);
+    expect(dogBuilt.parts.bodyPivot).toBeDefined();
+    expect(dogBuilt.parts.jaw).toBeDefined();
+    expect(dogBuilt.parts.tongue).toBeDefined();
+    expect(dogBuilt.parts.barkWave).toBeDefined();
+
+    animateAssetMesh3D(dogBuilt, 'bark', 5, 30);
+    expect(dogBuilt.parts.jaw!.rotation.x).toBeGreaterThan(0.2);
+    expect(dogBuilt.parts.barkWave!.visible).toBe(true);
+
+    animateAssetMesh3D(dogBuilt, 'pant', 8, 30);
+    expect(dogBuilt.parts.tongue!.scale.y).toBeGreaterThan(1.2);
+    expect(dogBuilt.parts.barkWave!.visible).toBe(false);
+
+    animateAssetMesh3D(dogBuilt, 'roll_over', 16, 30);
+    expect(Math.abs(dogBuilt.parts.bodyPivot!.rotation.z)).toBeGreaterThan(0.5);
+
+    animateAssetMesh3D(dogBuilt, 'idle', 0, 30);
+    expect(dogBuilt.parts.bodyPivot!.rotation.z).toBe(0);
+    expect(dogBuilt.parts.barkWave!.visible).toBe(false);
+    dogBuilt.dispose();
   });
 });

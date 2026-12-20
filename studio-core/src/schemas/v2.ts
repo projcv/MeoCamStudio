@@ -238,6 +238,12 @@ export const Fx2dTypeSchema = z.enum([
   'exclaim',
   'sparkle',
   'zzz',
+  'dizzy_stars',
+  'tear_stream',
+  'lightbulb',
+  'music_note',
+  'broken_heart',
+  'gloom_cloud',
 ]);
 
 export type CharacterSpec = z.infer<typeof CharacterSpecSchema>;
