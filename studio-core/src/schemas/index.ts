@@ -3,9 +3,12 @@ import {
   ACTION_IDS,
   CAMERA_INTENT_IDS,
   CROWD_ACTION_IDS,
+  DIAGRAM_POSITIONS,
+  DIAGRAM_TYPES,
   EXPRESSION_IDS,
   LIGHTING_PRESETS,
   MOOD_IDS,
+  ORBIT_DIAGRAM_PRESETS,
   SCENE_TRANSITION_IDS,
   SHOT_FRAMING_IDS,
   WEATHER_PRESETS,
@@ -135,6 +138,29 @@ export const ScriptSceneObjectSchema = z.object({
   speed: z.number().positive().optional(),
 });
 
+export const DiagramTypeSchema = z.enum(DIAGRAM_TYPES);
+export const DiagramPositionSchema = z.enum(DIAGRAM_POSITIONS);
+export const OrbitDiagramPresetSchema = z.enum(ORBIT_DIAGRAM_PRESETS);
+
+export const DiagramItemSchema = z.object({
+  label: z.string().min(1),
+  value: z.number().optional(),
+  detail: z.string().optional(),
+  color: z.string().optional(),
+});
+
+export const ExplainerDiagramSchema = z.object({
+  type: DiagramTypeSchema,
+  title: z.string().min(1).default('Minh họa nguyên lý'),
+  subtitle: z.string().optional(),
+  items: z.array(DiagramItemSchema).default([]),
+  value: z.string().optional(),
+  unit: z.string().optional(),
+  preset: OrbitDiagramPresetSchema.optional(),
+  position: DiagramPositionSchema.default('top_right'),
+  accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+});
+
 export const ScriptLineSchema = z.object({
   id: z.string().regex(/^L\d{3,}$/),
   scene: z.string().min(1),
@@ -152,6 +178,7 @@ export const ScriptLineSchema = z.object({
   extras: z.array(z.string().min(1)).default([]),
   crowd: CrowdDirectiveSchema.optional(),
   scene_objects: z.array(ScriptSceneObjectSchema).default([]),
+  diagram: ExplainerDiagramSchema.optional(),
   time_of_day: TimeOfDaySchema.optional(),
   weather: WeatherDirectiveSchema.optional(),
   lighting: LightingDirectiveSchema.optional(),
@@ -234,6 +261,7 @@ export const ShotSchema = z.object({
   extras: z.array(z.string().min(1)).default([]),
   crowd: CrowdDirectiveSchema.optional(),
   scene_objects: z.array(ScriptSceneObjectSchema).default([]),
+  diagram: ExplainerDiagramSchema.optional(),
   holding_prop: z.string().nullable().default(null),
   act: z.array(InteractionStepSchema).default([]),
   fx: z.array(Fx2dTypeSchema).default([]),
@@ -409,6 +437,11 @@ export type CameraParams = z.infer<typeof CameraParamsSchema>;
 export type CrowdAction = z.infer<typeof CrowdActionSchema>;
 export type CrowdDirective = z.infer<typeof CrowdDirectiveSchema>;
 export type ScriptSceneObject = z.infer<typeof ScriptSceneObjectSchema>;
+export type DiagramType = z.infer<typeof DiagramTypeSchema>;
+export type DiagramPosition = z.infer<typeof DiagramPositionSchema>;
+export type OrbitDiagramPreset = z.infer<typeof OrbitDiagramPresetSchema>;
+export type DiagramItem = z.infer<typeof DiagramItemSchema>;
+export type ExplainerDiagram = z.infer<typeof ExplainerDiagramSchema>;
 export type ParsedScript = z.infer<typeof ParsedScriptSchema>;
 export type ScriptLine = z.infer<typeof ScriptLineSchema>;
 export type ScriptFrontmatter = z.infer<typeof ScriptFrontmatterSchema>;

@@ -117,6 +117,8 @@ function buildShotRangePlan(
       JSON.stringify(line.lighting ?? null) !== JSON.stringify(first.lighting ?? null);
     const objectsChanged =
       JSON.stringify(line.scene_objects ?? []) !== JSON.stringify(first.scene_objects ?? []);
+    const diagramChanged =
+      JSON.stringify(line.diagram ?? null) !== JSON.stringify(first.diagram ?? null);
     const hasDistinctAct = (line.act?.length ?? 0) > 0 && (first.act?.length ?? 0) > 0;
     const exceedsMax = candidateDuration > 3.8;
 
@@ -132,6 +134,7 @@ function buildShotRangePlan(
       weatherChanged ||
       lightingChanged ||
       objectsChanged ||
+      diagramChanged ||
       hasDistinctAct ||
       exceedsMax
     ) {
@@ -224,6 +227,7 @@ function buildShotRangePlan(
       }
     }
     const sceneObjects = Array.from(sceneObjectsMap.values());
+    const diagram = groupLines.find((l) => l.diagram)?.diagram;
     const lookAt = groupLines.find((l) => l.look_at)?.look_at ?? null;
     const timeOfDay = groupLines.find((l) => l.time_of_day)?.time_of_day;
     const expression = groupLines.find((l) => l.expression)?.expression;
@@ -259,6 +263,7 @@ function buildShotRangePlan(
       extras,
       crowd,
       scene_objects: sceneObjects,
+      diagram,
       holding_prop: holdingProp,
       act: actSteps,
       fx: fxList,
@@ -490,6 +495,7 @@ export function computeShotChunkHash(
     extras: shot.extras,
     crowd: shot.crowd,
     scene_objects: shot.scene_objects,
+    diagram: shot.diagram,
     time_of_day: shot.time_of_day,
     weather: shot.weather,
     lighting: shot.lighting,

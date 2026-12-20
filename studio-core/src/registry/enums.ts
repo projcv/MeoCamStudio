@@ -280,3 +280,30 @@ export const FX_IDS = [
   'broken_heart',
   'gloom_cloud',
 ] as const;
+
+export const DIAGRAM_TYPES = [
+  'bar',
+  'line',
+  'pie',
+  'compare',
+  'flow',
+  'stat',
+  'orbit',
+] as const;
+
+export type DiagramTypeId = (typeof DIAGRAM_TYPES)[number];
+
+export const DIAGRAM_POSITIONS = ['top_right', 'top_left', 'top'] as const;
+
+export type DiagramPositionId = (typeof DIAGRAM_POSITIONS)[number];
+
+export const ORBIT_DIAGRAM_PRESETS = [
+  'earth_moon_tide',
+  'axis_tilt',
+  'eclipse',
+  'greenhouse',
+  'supply_demand',
+] as const;
+
+export type OrbitDiagramPresetId = (typeof ORBIT_DIAGRAM_PRESETS)[number];
+

@@ -1197,6 +1197,13 @@ export function ScriptPlannerDrawer({
                             .join(' · ')}
                         </div>
                       )}
+                      {shot.diagram && (
+                        <div className="mt-1 text-[11px] font-mono text-sky-400">
+                          Biểu đồ [{shot.diagram.type}
+                          {shot.diagram.preset ? `:${shot.diagram.preset}` : ''}]:{' '}
+                          {shot.diagram.title}
+                        </div>
+                      )}
                       <div className="mt-1 text-[11px] font-mono text-[var(--ui-text-muted)] tabular-nums">
                         Câu: {shot.line_ids.join(', ')} · Chunk hash: {chunkHash.slice(0, 10)}
                       </div>

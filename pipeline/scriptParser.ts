@@ -4,10 +4,13 @@ import {
   CameraParamsSchema,
   CrowdActionSchema,
   CrowdDirectiveSchema,
+  DiagramPositionSchema,
+  DiagramTypeSchema,
   ExpressionSchema,
   LightingDirectiveSchema,
   LightingPresetSchema,
   MoodSchema,
+  OrbitDiagramPresetSchema,
   ParsedScriptSchema,
   SceneTransitionSchema,
   ScriptObjectInteractionSchema,
@@ -17,6 +20,8 @@ import {
   WeatherTypeSchema,
   type CameraParams,
   type CrowdDirective,
+  type DiagramItem,
+  type ExplainerDiagram,
   type LightingDirective,
   type PackManifest,
   type ParsedScript,
@@ -36,7 +41,10 @@ import { EngineStateManager } from '../studio-core/src/engine/core/StateManager'
 import { INTERACTIVE_PROP_CATALOG } from '../studio-core/src/packs/storytelling/propCatalog';
 import {
   BGM_ID_SET,
+  DIAGRAM_POSITIONS,
+  DIAGRAM_TYPES,
   LIGHTING_PRESETS,
+  ORBIT_DIAGRAM_PRESETS,
   SFX_ID_SET,
   WEATHER_PRESETS,
   resolveLightingPreset,
@@ -583,6 +591,7 @@ export function parseAndValidateScript(
   let currentLighting: LightingDirective | undefined;
   let pendingTransition: 'cut' | 'fade' | 'wipe' | undefined;
   let currentSceneObjects: ScriptSceneObject[] = [];
+  let currentDiagram: ExplainerDiagram | undefined;
 
   // Stateful per-scene continuity tracking (resets on every ## @scene)
   const stateManager = new EngineStateManager();
@@ -612,6 +621,7 @@ export function parseAndValidateScript(
       currentWeather = undefined;
       currentLighting = undefined;
       currentSceneObjects = [];
+      currentDiagram = undefined;
       lowPostureActors.clear();
       heldPropsByActor.clear();
       recentSceneCams = [];
@@ -893,6 +903,144 @@ export function parseAndValidateScript(
 
     if (/^@clear_objects\b/i.test(trimmed)) {
       currentSceneObjects = [];
+      continue;
+    }
+
+    if (/^@clear_diagram\b/i.test(trimmed)) {
+      currentDiagram = undefined;
+      continue;
+    }
+
+    // Explainer diagram directive:
+    // @diagram bar title="Lực thủy triều" data="Có Mặt Trăng:100|Mất Mặt Trăng:30" unit="%" pos=top_right
+    // @diagram orbit preset=earth_moon_tide title="Cơ chế thủy triều"
+    const diagramMatch = trimmed.match(/^@diagram\s+([a-z0-9_-]+)(?:\s+(.*))?$/i);
+    if (diagramMatch?.[1]) {
+      const rawType = diagramMatch[1].toLowerCase();
+      const typeCheck = DiagramTypeSchema.safeParse(rawType);
+      if (!typeCheck.success) {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_DIAGRAM',
+          lineNumber: lineNo,
+          message: `Loại biểu đồ @diagram "${rawType}" không hợp lệ (chỉ nhận ${DIAGRAM_TYPES.join('|')}).`,
+        });
+        continue;
+      }
+
+      const rest = (diagramMatch[2] ?? '').trim();
+      const dAttrs: Record<string, string> = {};
+      const attrRegex = /([a-zA-Z0-9_]+)=(?:"([^"]*)"|'([^']*)'|(\S+))/g;
+      let am: RegExpExecArray | null;
+      while ((am = attrRegex.exec(rest)) !== null) {
+        const key = am[1]!.toLowerCase();
+        const val = am[2] ?? am[3] ?? am[4] ?? '';
+        dAttrs[key] = val.trim();
+      }
+
+      const dType = typeCheck.data;
+      let validDiagram = true;
+      let preset: ExplainerDiagram['preset'] = undefined;
+      if (dAttrs.preset) {
+        const pCheck = OrbitDiagramPresetSchema.safeParse(dAttrs.preset.toLowerCase());
+        if (!pCheck.success) {
+          issues.push({
+            severity: 'error',
+            code: 'INVALID_DIAGRAM',
+            lineNumber: lineNo,
+            message: `Preset mô phỏng @diagram orbit "${dAttrs.preset}" không hợp lệ (chỉ nhận ${ORBIT_DIAGRAM_PRESETS.join('|')}).`,
+          });
+          validDiagram = false;
+        } else {
+          preset = pCheck.data;
+        }
+      } else if (dType === 'orbit') {
+        preset = 'earth_moon_tide';
+      }
+
+      let position: ExplainerDiagram['position'] = 'top_right';
+      const rawPos = dAttrs.pos ?? dAttrs.position;
+      if (rawPos) {
+        const posCheck = DiagramPositionSchema.safeParse(rawPos.toLowerCase());
+        if (!posCheck.success) {
+          issues.push({
+            severity: 'error',
+            code: 'INVALID_DIAGRAM',
+            lineNumber: lineNo,
+            message: `Vị trí @diagram pos="${rawPos}" không hợp lệ (chỉ nhận ${DIAGRAM_POSITIONS.join('|')}).`,
+          });
+          validDiagram = false;
+        } else {
+          position = posCheck.data;
+        }
+      }
+
+      let accent: string | undefined;
+      if (dAttrs.accent) {
+        if (/^#[0-9a-fA-F]{6}$/.test(dAttrs.accent)) {
+          accent = dAttrs.accent;
+        } else {
+          issues.push({
+            severity: 'warning',
+            code: 'INVALID_DIAGRAM',
+            lineNumber: lineNo,
+            message: `Màu accent="${dAttrs.accent}" của @diagram cần dạng mã hex 6 ký tự (vd: #38bdf8).`,
+          });
+        }
+      }
+
+      const items: DiagramItem[] = [];
+      const rawData = dAttrs.data ?? '';
+      if (rawData) {
+        const chunks =
+          dType === 'flow' && !rawData.includes('|') && rawData.includes('->')
+            ? rawData.split('->')
+            : rawData.split('|');
+        for (const chunk of chunks) {
+          const entry = chunk.trim();
+          if (!entry) continue;
+          if (dType === 'bar' || dType === 'line' || dType === 'pie') {
+            const colonIdx = entry.indexOf(':');
+            if (colonIdx > 0) {
+              const label = entry.slice(0, colonIdx).trim();
+              const numStr = entry.slice(colonIdx + 1).trim().replace(/[^\d.+-]/g, '');
+              const numVal = Number(numStr);
+              items.push({
+                label: label || entry,
+                value: Number.isFinite(numVal) ? numVal : 0,
+              });
+            } else {
+              items.push({ label: entry, value: 0 });
+            }
+          } else if (dType === 'compare') {
+            const colonIdx = entry.indexOf(':');
+            if (colonIdx > 0) {
+              items.push({
+                label: entry.slice(0, colonIdx).trim() || entry,
+                detail: entry.slice(colonIdx + 1).trim(),
+              });
+            } else {
+              items.push({ label: entry });
+            }
+          } else {
+            items.push({ label: entry });
+          }
+        }
+      }
+
+      if (validDiagram) {
+        currentDiagram = {
+          type: dType,
+          title: dAttrs.title || 'Minh họa nguyên lý',
+          subtitle: dAttrs.subtitle || undefined,
+          items,
+          value: dAttrs.value || undefined,
+          unit: dAttrs.unit || undefined,
+          preset,
+          position,
+          accent,
+        };
+      }
       continue;
     }
 
@@ -1509,6 +1657,9 @@ export function parseAndValidateScript(
       extras,
       crowd: crowdDirective,
       scene_objects: mergedSceneObjects,
+      diagram: currentDiagram
+        ? { ...currentDiagram, items: currentDiagram.items.map((it) => ({ ...it })) }
+        : undefined,
       time_of_day: lineTimeOfDay,
       weather: currentWeather ? { ...currentWeather } : undefined,
       lighting: currentLighting ? { ...currentLighting } : undefined,

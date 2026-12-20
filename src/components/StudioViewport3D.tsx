@@ -22,6 +22,7 @@ import {
   getActiveKaraokeDisplay,
   type CaptionStyleId,
 } from '../studio/karaokeCaption';
+import { drawExplainerDiagramOnCanvas } from '../studio/explainerDiagram';
 import {
   checkFfmpegServerAvailable,
   exportFfmpegMp4,
@@ -3671,6 +3672,22 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             ctx.restore();
           }
 
+          // Live Animated Explainer Diagram / Chart / Mechanism Overlay (@diagram)
+          if (shot.diagram) {
+            const shotElapsedSec = Math.max(
+              0,
+              (frame - shot.time.start_frame) / Math.max(1, targetPlan.fps)
+            );
+            drawExplainerDiagramOnCanvas(
+              ctx,
+              shot.diagram,
+              shotElapsedSec,
+              width,
+              height,
+              isPortrait
+            );
+          }
+
           // Burned-in Vietnamese Karaoke Captions using exact unified timeline absTimeSec (0ms drift with audio)
           if (effectiveCaptionStyle !== 'none') {
             drawKaraokeCaptionOnCanvas(
@@ -3889,6 +3906,22 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               ctx.restore();
             }
 
+            // Live Animated Explainer Diagram / Chart / Mechanism Overlay (@diagram)
+            if (shot.diagram) {
+              const shotElapsedSec = Math.max(
+                0,
+                (frame - shot.time.start_frame) / Math.max(1, targetPlan.fps)
+              );
+              drawExplainerDiagramOnCanvas(
+                ctx,
+                shot.diagram,
+                shotElapsedSec,
+                width,
+                height,
+                isPortrait
+              );
+            }
+
             // Burned-in Vietnamese Karaoke Captions using selected style
             if (effectiveCaptionStyle !== 'none') {
               const absTimeSec = (frame + baseOffsetFrames) / targetPlan.fps;
@@ -3990,6 +4023,64 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         ? getActiveKaraokeDisplay(props.timings, liveAbsTimeSec, props.aspect === '9x16')
         : null;
 
+    const diagramCanvasRef = useRef<HTMLCanvasElement | null>(null);
+    const activeStageShot = useMemo(() => {
+      if (props.inspectorMode !== 'stage') return null;
+      return (
+        props.plan.shots.find(
+          (s) => props.currentFrame >= s.time.start_frame && props.currentFrame < s.time.end_frame
+        ) ??
+        props.plan.shots[props.plan.shots.length - 1] ??
+        null
+      );
+    }, [props.inspectorMode, props.plan.shots, props.currentFrame]);
+
+    useEffect(() => {
+      const canvas = diagramCanvasRef.current;
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const redraw = () => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cssW = Math.max(1, canvas.clientWidth);
+        const cssH = Math.max(1, canvas.clientHeight);
+        const targetW = Math.round(cssW * dpr);
+        const targetH = Math.round(cssH * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, cssW, cssH);
+
+        if (props.inspectorMode !== 'stage' || !activeStageShot?.diagram) return;
+        const elapsedSec = Math.max(
+          0,
+          (props.currentFrame - activeStageShot.time.start_frame) / Math.max(1, props.plan.fps)
+        );
+        drawExplainerDiagramOnCanvas(
+          ctx,
+          activeStageShot.diagram,
+          elapsedSec,
+          cssW,
+          cssH,
+          props.aspect === '9x16'
+        );
+      };
+
+      redraw();
+      const ro = new ResizeObserver(redraw);
+      ro.observe(canvas);
+      return () => ro.disconnect();
+    }, [
+      props.inspectorMode,
+      props.currentFrame,
+      props.plan.fps,
+      props.aspect,
+      activeStageShot,
+    ]);
+
     const isPortraitFrame =
       (props.aspect === '9x16' && props.inspectorMode === 'stage') ||
       (props.inspectorMode === 'scene' && props.scenePreview.aspect === '9:16');
@@ -4008,6 +4099,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         >
           {/* Isolated WebGL Mount Container (renders 3D Stage, Characters, and interactive 3D Shared Assets) */}
           <div ref={mountRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+
+          {/* Live Explainer Diagram / Chart / Mechanism Overlay (1:1 synced with MP4 export) */}
+          <canvas
+            ref={diagramCanvasRef}
+            className="pointer-events-none absolute inset-0 z-[9] w-full h-full"
+          />
 
           {/* Deterministic Painterly Paper Grain Layer (disabled in pure Studio Workshop mode) */}
           {!(props.inspectorMode === 'character' && props.characterPreview.workshopMode === 'studio') &&
