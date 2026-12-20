@@ -124,7 +124,7 @@ export function buildHead(resolved: ResolvedCharacterSpec): BuiltHead {
   const params = resolved.head.params;
 
   // Build base sphere and deform EVERY vertex deterministically
-  const geom = new THREE.SphereGeometry(1, 22, 16);
+  const geom = new THREE.SphereGeometry(1, 28, 20);
   const pos = geom.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
     const ux = pos.getX(i);

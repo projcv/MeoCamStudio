@@ -76,6 +76,11 @@ import { QaContactSheetDrawer } from './components/QaContactSheetDrawer';
 import { ExportPackageDrawer } from './components/ExportPackageDrawer';
 import { VoiceStudioDrawer } from './components/VoiceStudioDrawer';
 import { applyTtsDurationsToTimings, type TtsAudioMap, type TtsLineAudioEntry } from './studio/lipSync';
+import {
+  loadSavedCaptionStyle,
+  saveCaptionStyle,
+  type CaptionStyleId,
+} from './studio/karaokeCaption';
 import { autoAssignVoicesByGender, type VoiceCatalogItem } from './studio/voiceAssigner';
 import {
   CharacterCreatorDrawer,
@@ -213,6 +218,12 @@ export default function App() {
   const [videoProgress, setVideoProgress] = useState<VideoRenderProgress | null>(null);
   const [videoError, setVideoError] = useState<string | null>(null);
   const [renderedVideo, setRenderedVideo] = useState<RenderedEpisodeVideo | null>(null);
+  const [captionStyle, setCaptionStyle] = useState<CaptionStyleId>(() => loadSavedCaptionStyle());
+
+  const handleChangeCaptionStyle = useCallback((next: CaptionStyleId) => {
+    setCaptionStyle(next);
+    saveCaptionStyle(next);
+  }, []);
 
   const [layerBarOpen, setLayerBarOpen] = useState(false);
   const [selectedPlacedAssetId, setSelectedPlacedAssetId] = useState<string | null>(null);
@@ -847,11 +858,13 @@ export default function App() {
           env: finalRenderPlan.shots[0]?.env ?? '',
         });
 
+        const effectiveCaptionStyle = req.captionStyle ?? captionStyle;
         const result = await handle.renderEpisodeVideo({
           plan: finalRenderPlan,
           timings: renderTimings,
           ttsAudioMap: mergedTtsMap,
-          includeCaptions: req.includeCaptions,
+          includeCaptions: req.includeCaptions && effectiveCaptionStyle !== 'none',
+          captionStyle: effectiveCaptionStyle,
           fps: req.fps,
           resolution: req.resolution,
           channelWatermark: req.includeWatermark === true ? CHANNEL_CONFIG.channelName : undefined,
@@ -876,7 +889,17 @@ export default function App() {
         videoAbortRef.current = null;
       }
     },
-    [activeScript, fullPlan, lineMetaForTts, lockedShotIds, mutedApproved, runtimeManifest, shortPlans, ttsAudioMap]
+    [
+      activeScript,
+      captionStyle,
+      fullPlan,
+      lineMetaForTts,
+      lockedShotIds,
+      mutedApproved,
+      runtimeManifest,
+      shortPlans,
+      ttsAudioMap,
+    ]
   );
 
   const handleLoadStarterScript = useCallback(() => {
@@ -1279,6 +1302,7 @@ export default function App() {
           aspect={aspect}
           qualityTier={qualityTier}
           showSafeArea={showSafeArea}
+          captionStyle={captionStyle}
           overrideAction={overrideAction}
           overrideCamera={overrideCamera}
           lookDev={lookDev}
@@ -1717,6 +1741,8 @@ export default function App() {
           videoProgress={videoProgress}
           videoError={videoError}
           renderedVideo={renderedVideo}
+          captionStyle={captionStyle}
+          onChangeCaptionStyle={handleChangeCaptionStyle}
           onStartRenderVideo={handleStartRenderVideo}
           onCancelRenderVideo={handleCancelRenderVideo}
           onDownloadTextFile={downloadTextFile}
@@ -1764,11 +1790,14 @@ export default function App() {
           renderedVideo={renderedVideo}
           isRenderingVideo={isRenderingVideo}
           videoProgress={videoProgress}
+          captionStyle={captionStyle}
+          onChangeCaptionStyle={handleChangeCaptionStyle}
           onGenerateThumbnail={handleGenerateThumbnail}
           onRenderFullVideo={() =>
             handleStartRenderVideo({
               planKey: 'full_9x16',
-              includeCaptions: true,
+              includeCaptions: captionStyle !== 'none',
+              captionStyle,
               fps: 24,
               resolution: 'hd',
             })

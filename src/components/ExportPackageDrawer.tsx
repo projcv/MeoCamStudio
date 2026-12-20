@@ -12,6 +12,8 @@ import {
 import type { ReleasePackageBundle } from '../../pipeline/packager';
 import { formatQaReportMarkdown } from '../../pipeline/qaEngine';
 import type { QaReport } from '../../studio-core/src/schemas';
+import type { CaptionStyleId } from '../studio/karaokeCaption';
+import { CaptionStylePicker } from './CaptionStylePicker';
 import type { RenderedEpisodeVideo, VideoRenderProgress } from './StudioViewport3D';
 
 interface ExportPackageDrawerProps {
@@ -21,6 +23,8 @@ interface ExportPackageDrawerProps {
   renderedVideo: RenderedEpisodeVideo | null;
   isRenderingVideo: boolean;
   videoProgress: VideoRenderProgress | null;
+  captionStyle: CaptionStyleId;
+  onChangeCaptionStyle: (next: CaptionStyleId) => void;
   onGenerateThumbnail: () => void;
   onRenderFullVideo: () => void;
   onCancelRenderVideo: () => void;
@@ -36,6 +40,8 @@ export function ExportPackageDrawer({
   renderedVideo,
   isRenderingVideo,
   videoProgress,
+  captionStyle,
+  onChangeCaptionStyle,
   onGenerateThumbnail,
   onRenderFullVideo,
   onCancelRenderVideo,
@@ -136,6 +142,15 @@ export function ExportPackageDrawer({
                   </button>
                 )}
               </div>
+            </div>
+
+            <div className="pt-2 border-t border-[var(--ui-border)]">
+              <CaptionStylePicker
+                value={captionStyle}
+                onChange={onChangeCaptionStyle}
+                disabled={isRenderingVideo}
+                compact
+              />
             </div>
 
             {isRenderingVideo && videoProgress && (

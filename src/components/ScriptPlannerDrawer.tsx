@@ -24,6 +24,8 @@ import { computeShotChunkHash } from '../../pipeline/planner';
 import type { PackManifest, ParsedScript, ShotPlan } from '../../studio-core/src/schemas';
 import type { QualityTier } from '../../studio-core/src/tokens/tokens';
 import type { AgentGuideData } from '../studio/agentScriptGuide';
+import type { CaptionStyleId } from '../studio/karaokeCaption';
+import { CaptionStylePicker } from './CaptionStylePicker';
 import type { RenderedEpisodeVideo, VideoRenderProgress } from './StudioViewport3D';
 
 type RightPanelTab = 'guide' | 'video' | 'plan';
@@ -41,6 +43,7 @@ type GuideSectionFilter =
 export interface ScriptVideoGenerationRequest {
   planKey: string;
   includeCaptions: boolean;
+  captionStyle?: CaptionStyleId;
   includeWatermark?: boolean;
   fps: 24 | 30;
   resolution: 'hd' | 'preview';
@@ -66,6 +69,8 @@ interface ScriptPlannerDrawerProps {
   videoProgress: VideoRenderProgress | null;
   videoError: string | null;
   renderedVideo: RenderedEpisodeVideo | null;
+  captionStyle: CaptionStyleId;
+  onChangeCaptionStyle: (next: CaptionStyleId) => void;
   onStartRenderVideo: (req: ScriptVideoGenerationRequest) => void;
   onCancelRenderVideo: () => void;
   onDownloadTextFile: (filename: string, content: string) => void;
@@ -96,6 +101,8 @@ export function ScriptPlannerDrawer({
   videoProgress,
   videoError,
   renderedVideo,
+  captionStyle,
+  onChangeCaptionStyle,
   onStartRenderVideo,
   onCancelRenderVideo,
   onDownloadTextFile,
@@ -113,7 +120,6 @@ export function ScriptPlannerDrawer({
   const [pasteNotice, setPasteNotice] = useState<string | null>(null);
 
   const [videoPlanKey, setVideoPlanKey] = useState<string>('full_9x16');
-  const [includeCaptions, setIncludeCaptions] = useState<boolean>(true);
   const [includeWatermark, setIncludeWatermark] = useState<boolean>(false);
   const [videoFps, setVideoFps] = useState<24 | 30>(30);
   const [videoResolution, setVideoResolution] = useState<'hd' | 'preview'>('hd');
@@ -235,7 +241,8 @@ export function ScriptPlannerDrawer({
     if (!canGenerateVideo || isRenderingVideo) return;
     onStartRenderVideo({
       planKey: videoPlanKey,
-      includeCaptions,
+      includeCaptions: captionStyle !== 'none',
+      captionStyle,
       includeWatermark,
       fps: videoFps,
       resolution: videoResolution,
@@ -942,18 +949,16 @@ export function ScriptPlannerDrawer({
                   </label>
                 </div>
 
+                <div className="pt-1 border-t border-[var(--ui-border)]">
+                  <CaptionStylePicker
+                    value={captionStyle}
+                    onChange={onChangeCaptionStyle}
+                    disabled={isRenderingVideo}
+                  />
+                </div>
+
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
                   <div className="flex flex-wrap items-center gap-4">
-                    <label className="flex items-center gap-2 text-xs text-[var(--ui-text-secondary)] cursor-pointer select-none">
-                      <input
-                        type="checkbox"
-                        checked={includeCaptions}
-                        disabled={isRenderingVideo}
-                        onChange={(e) => setIncludeCaptions(e.target.checked)}
-                        className="accent-[var(--ui-accent)] rounded"
-                      />
-                      Phụ đề Karaoke TikTok
-                    </label>
                     <label className="flex items-center gap-2 text-xs text-[var(--ui-text-secondary)] cursor-pointer select-none">
                       <input
                         type="checkbox"

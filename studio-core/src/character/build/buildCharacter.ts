@@ -394,7 +394,7 @@ function buildOutfitLayers(
 
   if (hemDrop > 0.05) {
     const baseR = torsoR(0.05);
-    const segCount = 2;
+    const segCount = o.length === 'floor' ? 2 : 1;
     const segH = hemDrop / segCount;
     let parentObj: THREE.Object3D = group;
 
@@ -972,12 +972,12 @@ function buildHeadwearGroup(
       band.scale(1, 1, rz / Math.max(0.1, rx));
       band.translate(0, ry * 0.54, -0.01);
       secParts.push(band);
-      // Leaf sprig tucked into helmet band
+      // Leaf sprig tucked into helmet band (merged into secParts to save 1 draw call)
       const leaf = new THREE.ConeGeometry(0.065, 0.18, 5);
       leaf.scale(1.0, 1.0, 0.28);
       leaf.rotateZ(-0.48);
       leaf.translate(rx * 0.88, ry * 0.68, rz * 0.42);
-      innerGroup.add(new THREE.Mesh(leaf, createCharacterToonMat('#4d7c0f')));
+      secParts.push(leaf);
       break;
     }
 
@@ -999,13 +999,13 @@ function buildHeadwearGroup(
       );
       glass.position.set(0, foreP.y + 0.04, foreP.z + clr + 0.088);
       innerGroup.add(glass);
-      // Curved bright yellow snorkel tube on right temple
+      // Curved snorkel tube on right temple (merged into mainParts to stay within draw-call budget)
       const snorkelPts = [
         new THREE.Vector3(rx + clr + 0.08, ry * 0.05, rz * 0.12),
         new THREE.Vector3(rx + clr + 0.10, ry * 0.55, 0),
         new THREE.Vector3(rx + clr + 0.08, crownTop.y + 0.24, -0.05),
       ];
-      secParts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(snorkelPts), 12, 0.032, 8, false));
+      mainParts.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(snorkelPts), 12, 0.032, 8, false));
       break;
     }
 
@@ -1029,12 +1029,12 @@ function buildHeadwearGroup(
       badge.scale(1, 1, 0.45);
       badge.translate(0, baseY + 0.15, rz * 0.92 + 0.04);
       secParts.push(badge);
-      // Red plume feather sweeping off right side
+      // Sweeping plume feather off right side (merged into secParts to stay within draw-call budget)
       const plume = new THREE.ConeGeometry(0.075, 0.42, 7);
       plume.scale(0.65, 1, 1.3);
       plume.rotateZ(-0.55);
       plume.translate(rx * 0.95, baseY + 0.34, -0.06);
-      innerGroup.add(new THREE.Mesh(plume, createCharacterToonMat('#dc2626')));
+      secParts.push(plume);
       break;
     }
 
@@ -1102,20 +1102,15 @@ function buildHeadwearGroup(
       ponytailChain = new THREE.Group();
       ponytailChain.name = 'char_ponytail_root';
       ponytailChain.position.set(0, backAnchor.y, backAnchor.z - clr - 0.045);
-      let curParent: THREE.Object3D = ponytailChain;
-      for (let s = 0; s < 2; s++) {
-        const seg = new THREE.Group();
-        seg.name = `char_ponytail_seg_${s}`;
-        seg.position.set(0, s === 0 ? 0 : -0.24, s === 0 ? -0.05 : -0.03);
-        const tuft = new THREE.Mesh(
-          new THREE.CapsuleGeometry(0.11 - s * 0.028, 0.22, 5, 8),
-          mainMat
-        );
-        tuft.position.y = -0.115;
-        seg.add(tuft);
-        curParent.add(seg);
-        curParent = seg;
-      }
+      const seg = new THREE.Group();
+      seg.name = 'char_ponytail_seg_0';
+      seg.position.set(0, 0, -0.05);
+      const upperTuft = new THREE.CapsuleGeometry(0.11, 0.22, 5, 8);
+      upperTuft.translate(0, -0.115, 0);
+      const lowerTuft = new THREE.CapsuleGeometry(0.082, 0.22, 5, 8);
+      lowerTuft.translate(0, -0.355, -0.03);
+      seg.add(new THREE.Mesh(mergeParts([upperTuft, lowerTuft]), mainMat));
+      ponytailChain.add(seg);
       innerGroup.add(ponytailChain);
       break;
     }
@@ -1505,10 +1500,9 @@ function attachAccessories(
           basket.translate(poleX + 0.04, shY - 0.64, sz);
           basketParts.push(basket);
         }
-        const poleMesh = new THREE.Mesh(mergeParts(poleAndRopeParts), woodMat);
+        const poleMesh = new THREE.Mesh(mergeParts([...poleAndRopeParts, ...basketParts]), woodMat);
         poleMesh.castShadow = true;
         g.add(poleMesh);
-        g.add(new THREE.Mesh(mergeParts(basketParts), accMat));
         targets.hipPivot.add(g);
         break;
       }
@@ -1620,20 +1614,20 @@ function attachAccessories(
       }
 
       case 'bone_necklace': {
-        // Leather cord around neck + 5 curved prehistoric white fangs fanning across upper chest
-        const neckR = torsoR(0.92) + 0.026;
-        const cord = new THREE.TorusGeometry(neckR * 0.88, 0.018, 6, 20);
+        // Leather cord around neck + 5 curved prehistoric white fangs fanning clearly across upper chest & collar
+        const neckR = torsoR(0.92) + 0.034;
+        const cord = new THREE.TorusGeometry(neckR * 0.96, 0.024, 6, 20);
         cord.rotateX(Math.PI * 0.52);
         cord.scale(1, 1, depthRatio);
-        cord.translate(0, torsoH - 0.01, 0.01);
+        cord.translate(0, torsoH - 0.005, 0.015);
         g.add(new THREE.Mesh(cord, woodMat));
 
         const fangParts: THREE.BufferGeometry[] = [];
-        const chestZ = torsoFrontZ(0.86) + 0.038;
+        const chestZ = torsoFrontZ(0.86) + 0.056;
         for (let i = -2; i <= 2; i++) {
-          const fang = new THREE.ConeGeometry(0.024, 0.105 - Math.abs(i) * 0.012, 7);
-          fang.rotateZ(Math.PI + i * 0.18);
-          fang.translate(i * 0.056, torsoH - 0.075 - (2 - Math.abs(i)) * 0.014, chestZ - Math.abs(i) * 0.012);
+          const fang = new THREE.ConeGeometry(0.032, 0.145 - Math.abs(i) * 0.014, 7);
+          fang.rotateZ(Math.PI + i * 0.22);
+          fang.translate(i * 0.072, torsoH - 0.075 - (2 - Math.abs(i)) * 0.016, chestZ - Math.abs(i) * 0.012);
           fangParts.push(fang);
         }
         g.add(new THREE.Mesh(mergeParts(fangParts), silverMat));
@@ -1942,15 +1936,22 @@ export function buildCharacter(
 
   root.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
-      const isActionOnlyProp =
-        obj.parent?.name === 'action_prop_cup' || obj.parent?.parent?.name === 'action_prop_cup';
-      if (!isActionOnlyProp) {
+      let isVisibleInHierarchy = true;
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (!cur.visible) {
+          isVisibleInHierarchy = false;
+          break;
+        }
+        cur = cur.parent;
+      }
+      if (isVisibleInHierarchy) {
         meshCount++;
       }
       if (obj.geometry) {
         trackedGeoms.add(obj.geometry);
         const pos = obj.geometry.getAttribute('position');
-        if (pos && !isActionOnlyProp) vertexCount += pos.count;
+        if (pos && isVisibleInHierarchy) vertexCount += pos.count;
       }
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const m of mats) {
@@ -1984,7 +1985,7 @@ export function buildCharacter(
     applyFaceState(opts) {
       return builtFace.applyState({
         expression: opts.expression ?? resolved.spec.expression,
-        viseme: opts.viseme ?? resolved.spec.viseme,
+        viseme: opts.viseme ?? lastAnimViseme ?? resolved.spec.viseme,
         headYawRelativeToCameraDeg: opts.headYawRelativeToCameraDeg ?? 0,
         frame: opts.frame ?? 0,
         blinkClosed: opts.blinkClosed ?? false,
@@ -1993,6 +1994,11 @@ export function buildCharacter(
     dispose() {
       if (disposed) return;
       disposed = true;
+      root.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.geometry && !trackedGeoms.has(obj.geometry)) {
+          obj.geometry.dispose();
+        }
+      });
       for (const g of trackedGeoms) g.dispose();
       for (const m of trackedMats) m.dispose();
       for (const t of ownedTextures) t.dispose();

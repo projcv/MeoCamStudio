@@ -30,9 +30,20 @@ export interface BuiltFace {
   };
 }
 
+const _localLookMat = new THREE.Matrix4();
+const _localOrigin = new THREE.Vector3(0, 0, 0);
+const _localUpY = new THREE.Vector3(0, 1, 0);
+const _localUpZ = new THREE.Vector3(0, 0, 1);
+
+/**
+ * Pure local-space surface-normal orientation (aligns local +Z strictly with `normal`).
+ * NEVER uses Object3D.lookAt(), which interprets targets in WORLD space and rotates
+ * eyes/brows/mouth sideways into the skull whenever headPivot or character root moves/rotates.
+ */
 function orientToNormal(obj: THREE.Object3D, normal: THREE.Vector3): void {
-  const target = obj.position.clone().add(normal);
-  obj.lookAt(target);
+  const up = Math.abs(normal.y) > 0.98 ? _localUpZ : _localUpY;
+  _localLookMat.lookAt(normal, _localOrigin, up);
+  obj.quaternion.setFromRotationMatrix(_localLookMat);
 }
 
 function makeFlatMat(color: string, side: THREE.Side = THREE.FrontSide): THREE.MeshBasicMaterial {
@@ -40,8 +51,8 @@ function makeFlatMat(color: string, side: THREE.Side = THREE.FrontSide): THREE.M
     color: new THREE.Color(color),
     side,
     polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
   });
 }
 
@@ -323,40 +334,60 @@ export function buildFace(resolved: ResolvedCharacterSpec, builtHead: BuiltHead)
   }
   group.add(whiskersGroup);
 
-  // Helper to rebuild mouth meshes for any viseme + expression curve
+  // Helper to rebuild mouth meshes for any viseme + expression curve (cached so 60fps applyState never thrashes GPU buffers)
+  let lastMouthKey = '';
   const rebuildMouth = (visemeId: VisemeId, curveAmt: number, wavy: boolean) => {
+    const mouthKey = `${visemeId}|${curveAmt.toFixed(3)}|${wavy ? 1 : 0}`;
+    if (mouthKey === lastMouthKey && mouthGroup.children.length > 0) return;
+    lastMouthKey = mouthKey;
+
     while (mouthGroup.children.length > 0) {
       const ch = mouthGroup.children.pop()!;
       if (ch instanceof THREE.Mesh) ch.geometry.dispose();
     }
-    const vp = VISEMES_REGISTRY.getOrThrow(visemeId).params;
+    const rec = VISEMES_REGISTRY.has(visemeId)
+      ? VISEMES_REGISTRY.getOrThrow(visemeId)
+      : VISEMES_REGISTRY.getOrThrow('rest');
+    const vp = rec.params;
     const w = vp.width * headScaleMul;
     const openH = vp.open * 0.16 * headScaleMul;
 
     if (vp.open <= 0.05) {
-      // Closed / pressed / curved mouth line
+      // Closed / pressed / curved mouth line — sleek thin stroke hugging curved chin
       const pts: THREE.Vector3[] = [];
-      const segs = wavy ? 8 : 6;
+      const segs = wavy ? 10 : 8;
+      const halfSpan = w * (vp.lipPinch > 0.5 ? 0.94 : 0.64);
       for (let i = 0; i <= segs; i++) {
         const u = (i / segs) * 2 - 1;
-        const smileY = curveAmt * 0.055 * headScaleMul * (u * u - 0.5);
-        const waveY = wavy ? Math.sin(u * Math.PI * 2.5) * 0.014 * headScaleMul : 0;
-        pts.push(new THREE.Vector3(u * w * (vp.lipPinch > 0.5 ? 0.72 : 0.62), smileY + waveY, 0));
+        const smileY = curveAmt * 0.052 * headScaleMul * (u * u - 0.5);
+        const waveY = wavy ? Math.sin(u * Math.PI * 2.5) * 0.013 * headScaleMul : 0;
+        const hugZ = -0.014 * headScaleMul * (u * u);
+        pts.push(new THREE.Vector3(u * halfSpan, smileY + waveY, hugZ));
       }
       const lineCurve = new THREE.CatmullRomCurve3(pts);
-      const thick = (vp.lipPinch > 0.5 ? 0.032 : 0.014) * headScaleMul;
-      mouthGroup.add(new THREE.Mesh(new THREE.TubeGeometry(lineCurve, 12, thick, 6, false), inkMat));
+      const thick = (vp.lipPinch > 0.5 ? 0.014 : 0.0082) * headScaleMul;
+      mouthGroup.add(new THREE.Mesh(new THREE.TubeGeometry(lineCurve, 14, thick, 6, false), inkMat));
+
+      // Subtle rose-tinted pressed-lip pad + corner dimples for MBP (slim ink line, readable M/B/P!)
+      if (vp.lipPinch > 0.5) {
+        const padGeom = new THREE.CircleGeometry(1, 18);
+        padGeom.scale(halfSpan * 0.96, 0.034 * headScaleMul, 1);
+        const pad = new THREE.Mesh(padGeom, tongueMat);
+        pad.position.set(0, -0.002 * headScaleMul, -0.003);
+        mouthGroup.add(pad);
+      }
     } else {
-      // Open viseme cavity (AH, EH, IH, OH, UW, FV, LTH)
+      // Open viseme cavity (AH, EH, IH, OH, UW, FV, LTH) with crisp thin lip rim
       const rx = Math.max(0.068 * headScaleMul, w * (0.56 + (1 - vp.round) * 0.24));
       const ry = Math.max(0.032 * headScaleMul, openH * (0.68 + vp.round * 0.38));
 
-      const cavityGeom = new THREE.CircleGeometry(1, 16);
+      const cavityGeom = new THREE.CircleGeometry(1, 22);
       cavityGeom.scale(rx, ry, 1);
       const cavity = new THREE.Mesh(cavityGeom, mouthInsideMat);
       mouthGroup.add(cavity);
 
-      const borderGeom = new THREE.RingGeometry(0.88, 1.08, 16);
+      // Thin refined lip outline (reduced from 0.88..1.08 to 0.945..1.045)
+      const borderGeom = new THREE.RingGeometry(0.945, 1.045, 22);
       borderGeom.scale(rx, ry, 1);
       const border = new THREE.Mesh(borderGeom, inkMat);
       border.position.z = 0.002;
@@ -364,19 +395,20 @@ export function buildFace(resolved: ResolvedCharacterSpec, builtHead: BuiltHead)
 
       if (vp.teeth > 0.2) {
         const teethH = ry * 0.42 * vp.teeth;
-        const teeth = new THREE.Mesh(new THREE.PlaneGeometry(rx * 1.48, teethH), whiteMat);
+        const teeth = new THREE.Mesh(new THREE.PlaneGeometry(rx * 1.44, teethH), whiteMat);
         teeth.position.set(0, ry * 0.52 - teethH * 0.3, 0.004);
         mouthGroup.add(teeth);
       }
 
       if (vp.tongue > 0.2) {
-        const tongueGeom = new THREE.CircleGeometry(1, 12);
-        tongueGeom.scale(rx * 0.68, ry * 0.46 * vp.tongue, 1);
+        const tongueGeom = new THREE.CircleGeometry(1, 14);
+        tongueGeom.scale(rx * 0.66, ry * 0.45 * vp.tongue, 1);
         const tongue = new THREE.Mesh(tongueGeom, tongueMat);
         tongue.position.set(0, -ry * 0.44, 0.004);
         mouthGroup.add(tongue);
       }
     }
+    mouthGroup.visible = true;
   };
 
   const applyState = (opts: {
@@ -386,7 +418,11 @@ export function buildFace(resolved: ResolvedCharacterSpec, builtHead: BuiltHead)
     frame?: number;
     blinkClosed?: boolean;
   }) => {
-    const exp = EXPRESSIONS_REGISTRY.getOrThrow(opts.expression).params;
+    const exp = (
+      EXPRESSIONS_REGISTRY.has(opts.expression)
+        ? EXPRESSIONS_REGISTRY.getOrThrow(opts.expression)
+        : EXPRESSIONS_REGISTRY.getOrThrow('neutral')
+    ).params;
     const yawDeg = opts.headYawRelativeToCameraDeg ?? 0;
     const absYaw = Math.abs(yawDeg);
     const frame = opts.frame ?? 0;
@@ -430,7 +466,7 @@ export function buildFace(resolved: ResolvedCharacterSpec, builtHead: BuiltHead)
           ? 1 - FACE_TOKENS.faceCheat.farEyeShrinkRatio
           : 1;
 
-      const proj = builtHead.projectSurface(side * eyeAz + slideRad + trembleX, eyeEl + trembleY, 0.020);
+      const proj = builtHead.projectSurface(side * eyeAz + slideRad + trembleX, eyeEl + trembleY, 0.022);
       eyeObj.eyeGroup.position.copy(proj.position);
       orientToNormal(eyeObj.eyeGroup, proj.normal);
       eyeObj.eyeGroup.rotateZ(eyeObj.baseTiltRad);
@@ -469,7 +505,7 @@ export function buildFace(resolved: ResolvedCharacterSpec, builtHead: BuiltHead)
         const tearProj = builtHead.projectSurface(
           side * (eyeAz * 1.04) + slideRad + trembleX,
           eyeEl - 0.12 + trembleY,
-          0.024
+          0.025
         );
         ov.tearGrp.position.copy(tearProj.position);
         orientToNormal(ov.tearGrp, tearProj.normal);
@@ -485,7 +521,7 @@ export function buildFace(resolved: ResolvedCharacterSpec, builtHead: BuiltHead)
         const blushProj = builtHead.projectSurface(
           side * (eyeAz * 1.28) + slideRad + trembleX,
           eyeEl - 0.24 + trembleY,
-          0.018
+          0.020
         );
         ov.blushMesh.position.copy(blushProj.position);
         orientToNormal(ov.blushMesh, blushProj.normal);
@@ -504,21 +540,21 @@ export function buildFace(resolved: ResolvedCharacterSpec, builtHead: BuiltHead)
       const proj = builtHead.projectSurface(
         side * eyeAz + slideRad + trembleX,
         browBaseEl + bY * 0.18 + trembleY,
-        0.025
+        0.026
       );
       browObj.position.copy(proj.position);
       orientToNormal(browObj, proj.normal);
       browObj.rotateZ(THREE.MathUtils.degToRad(side * (browParams.baseAngleDeg * angleBoost + bAng)));
     }
 
-    // Position Mouth on deformed head surface
+    // Position Mouth on deformed head surface with safe clearance so lips never slice into chin
     const effectiveViseme: VisemeId =
       opts.viseme !== 'rest' ? opts.viseme : exp.defaultViseme;
     rebuildMouth(effectiveViseme, exp.mouthCurve, exp.wavyMouth);
     const mouthProj = builtHead.projectSurface(
       slideRad + exp.mouthOffsetX * 1.4 + trembleX,
       -0.42 + trembleY,
-      0.022
+      0.026
     );
     mouthGroup.position.copy(mouthProj.position);
     orientToNormal(mouthGroup, mouthProj.normal);

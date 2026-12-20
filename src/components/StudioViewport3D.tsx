@@ -16,7 +16,12 @@ import {
   isActorBlinking,
 } from '../../studio-core/src/engine/actions/types';
 import { evaluateLipSyncAtTime, type TtsAudioMap } from '../studio/lipSync';
-import { drawKaraokeCaptionOnCanvas } from '../studio/karaokeCaption';
+import {
+  DEFAULT_CAPTION_STYLE,
+  drawKaraokeCaptionOnCanvas,
+  getActiveKaraokeDisplay,
+  type CaptionStyleId,
+} from '../studio/karaokeCaption';
 import {
   checkFfmpegServerAvailable,
   exportFfmpegMp4,
@@ -52,11 +57,6 @@ import {
   getPaperGrainDataUrl,
 } from '../../studio-core/src/engine/style/post';
 import { resolveActorSampleFrame } from '../../studio-core/src/engine/style/quantize';
-import {
-  buildCaptionGroups,
-  getActiveCaptionAtFrame,
-  type CaptionGroup,
-} from '../../studio-core/src/engine/WordPopCaptions';
 import {
   CHARACTER_PRESETS,
   getCharacterSpecById,
@@ -165,6 +165,7 @@ export interface RenderEpisodeVideoOptions {
   timings: Timings;
   ttsAudioMap?: TtsAudioMap;
   includeCaptions?: boolean;
+  captionStyle?: CaptionStyleId;
   fps?: number;
   resolution?: 'hd' | 'preview';
   channelWatermark?: string;
@@ -200,6 +201,7 @@ export interface StudioViewportProps {
   aspect: AspectMode;
   qualityTier: QualityTier;
   showSafeArea: boolean;
+  captionStyle?: CaptionStyleId;
   overrideAction: ActionType | null;
   overrideCamera: CameraIntent | null;
   lookDev: LookDevSettings;
@@ -363,9 +365,6 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
 
     const propsRef = useRef(props);
     propsRef.current = props;
-
-    const captionGroupsRef = useRef<CaptionGroup[]>([]);
-    captionGroupsRef.current = buildCaptionGroups(props.timings, props.plan.fps);
 
     const orbitRef = useRef({
       azimuth: 0,
@@ -3470,12 +3469,16 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           plan: targetPlan,
           timings: targetTimings,
           includeCaptions = true,
+          captionStyle: requestedCaptionStyle,
           fps: requestedFps,
           resolution = 'hd',
           channelWatermark,
           onProgress,
           signal,
         } = options;
+        const effectiveCaptionStyle: CaptionStyleId = includeCaptions
+          ? requestedCaptionStyle ?? propsRef.current.captionStyle ?? DEFAULT_CAPTION_STYLE
+          : 'none';
 
         const isPortrait = targetPlan.format === 'short_9x16';
         const targetAspect: AspectMode = isPortrait ? '9x16' : '16x9';
@@ -3508,7 +3511,6 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           throw new Error('Không thể khởi tạo canvas 2D để ghép video.');
         }
 
-        const captionGroups = buildCaptionGroups(targetTimings, targetPlan.fps);
         const baseOffsetFrames =
           isPortrait && targetPlan.shots[0]
             ? Math.round(
@@ -3554,10 +3556,18 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             ctx.restore();
           }
 
-          // Burned-in Vietnamese TikTok Karaoke Captions
-          if (includeCaptions) {
+          // Burned-in Vietnamese Karaoke Captions using selected style
+          if (effectiveCaptionStyle !== 'none') {
             const absTimeSec = (frame + baseOffsetFrames) / targetPlan.fps;
-            drawKaraokeCaptionOnCanvas(ctx, targetTimings, absTimeSec, width, height, isPortrait);
+            drawKaraokeCaptionOnCanvas(
+              ctx,
+              targetTimings,
+              absTimeSec,
+              width,
+              height,
+              isPortrait,
+              effectiveCaptionStyle
+            );
           }
           return shot;
         };
@@ -3769,10 +3779,18 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               ctx.restore();
             }
 
-            // Burned-in Vietnamese TikTok Karaoke Captions
-            if (includeCaptions) {
+            // Burned-in Vietnamese Karaoke Captions using selected style
+            if (effectiveCaptionStyle !== 'none') {
               const absTimeSec = (frame + baseOffsetFrames) / targetPlan.fps;
-              drawKaraokeCaptionOnCanvas(ctx, targetTimings, absTimeSec, width, height, isPortrait);
+              drawKaraokeCaptionOnCanvas(
+                ctx,
+                targetTimings,
+                absTimeSec,
+                width,
+                height,
+                isPortrait,
+                effectiveCaptionStyle
+              );
             }
 
             recordedCount += 1;
@@ -3855,9 +3873,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               0) * props.plan.fps
           )
         : 0;
+    const liveCaptionStyle: CaptionStyleId = props.captionStyle ?? DEFAULT_CAPTION_STYLE;
+    const liveAbsTimeSec = (props.currentFrame + baseOffsetFrames) / Math.max(1, props.plan.fps);
     const activeCaption =
-      props.inspectorMode === 'stage'
-        ? getActiveCaptionAtFrame(captionGroupsRef.current, props.currentFrame + baseOffsetFrames)
+      props.inspectorMode === 'stage' && liveCaptionStyle !== 'none'
+        ? getActiveKaraokeDisplay(props.timings, liveAbsTimeSec, props.aspect === '9x16')
         : null;
 
     const isPortraitFrame =
@@ -4138,39 +4158,91 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             </div>
           )}
 
-          {/* WordPopCaptions Overlay positioned via TOKENS.caption.yRatio */}
-          {activeCaption && (
+          {/* Live Karaoke Caption Overlay synced 1:1 with video export captionStyle */}
+          {activeCaption && liveCaptionStyle !== 'none' && (
             <div
               className="pointer-events-none absolute left-0 right-0 z-10 flex justify-center px-6"
               style={{
                 top: `${
                   props.aspect === '9x16'
-                    ? Math.min(TOKENS.caption.yRatio, 0.66) * 100
+                    ? Math.min(TOKENS.caption.yRatio, 0.7) * 100
                     : TOKENS.caption.yRatio * 100
                 }%`,
-                paddingRight: props.aspect === '9x16' ? '16%' : undefined,
+                paddingRight: props.aspect === '9x16' ? '14%' : undefined,
               }}
             >
-              <div className="text-center font-display font-bold tracking-tight leading-none">
-                {activeCaption.text.split(' ').map((word, idx) => (
-                  <span
-                    key={`${activeCaption.lineId}-${idx}`}
-                    className={`inline-block mx-1 ${
-                      props.aspect === '9x16' ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
-                    }`}
-                    style={{
-                      color:
-                        idx === activeCaption.accentWordIndex
-                          ? TOKENS.colors.captionAccent
-                          : TOKENS.colors.captionPrimary,
-                      textShadow:
-                        '-3px -3px 0 #120f0d, 3px -3px 0 #120f0d, -3px 3px 0 #120f0d, 3px 3px 0 #120f0d, 0 5px 12px rgba(0,0,0,0.65)',
-                    }}
-                  >
-                    {word}
-                  </span>
-                ))}
-              </div>
+              {liveCaptionStyle === 'tiktok_pill' ? (
+                <div className="inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 px-4 py-2 rounded-xl bg-[#0b0e14]/75 border border-white/15 font-display font-extrabold tracking-tight leading-snug max-w-[92%]">
+                  {activeCaption.words.map((item) => (
+                    <span
+                      key={`${activeCaption.lineId}-${item.globalIdx}`}
+                      className={`inline-block transition-transform duration-75 ${
+                        props.aspect === '9x16' ? 'text-xl sm:text-2xl' : 'text-2xl sm:text-3xl'
+                      } ${
+                        item.isActive
+                          ? 'px-2 py-0.5 rounded-lg bg-[#FFD84A] text-[#0B0E14]'
+                          : item.isSpoken
+                            ? 'text-white'
+                            : 'text-white/70'
+                      }`}
+                      style={
+                        item.isActive
+                          ? undefined
+                          : {
+                              textShadow:
+                                '-2px -2px 0 rgba(11,14,20,0.92), 2px -2px 0 rgba(11,14,20,0.92), -2px 2px 0 rgba(11,14,20,0.92), 2px 2px 0 rgba(11,14,20,0.92)',
+                            }
+                      }
+                    >
+                      {item.text}
+                    </span>
+                  ))}
+                </div>
+              ) : liveCaptionStyle === 'minimal_clean' ? (
+                <div className="text-center font-display font-bold tracking-tight leading-snug max-w-[92%]">
+                  {activeCaption.words.map((item) => (
+                    <span
+                      key={`${activeCaption.lineId}-${item.globalIdx}`}
+                      className={`inline-block mx-1 ${
+                        props.aspect === '9x16' ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
+                      }`}
+                      style={{
+                        color: item.isActive ? '#FACC15' : '#F8FAFC',
+                        textShadow:
+                          '0 2px 10px rgba(0,0,0,0.88), -1px -1px 0 rgba(10,10,14,0.82), 1px -1px 0 rgba(10,10,14,0.82), -1px 1px 0 rgba(10,10,14,0.82), 1px 1px 0 rgba(10,10,14,0.82)',
+                      }}
+                    >
+                      {item.text}
+                    </span>
+                  ))}
+                </div>
+              ) : (
+                <div className="text-center font-display font-black tracking-tight leading-snug max-w-[92%]">
+                  {activeCaption.words.map((item) => {
+                    const isHighlighted =
+                      liveCaptionStyle === 'outline_progressive'
+                        ? item.isActive || item.isSpoken
+                        : item.isActive;
+                    return (
+                      <span
+                        key={`${activeCaption.lineId}-${item.globalIdx}`}
+                        className={`inline-block mx-1 transition-transform duration-75 ${
+                          props.aspect === '9x16' ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
+                        } ${item.isActive ? 'scale-105' : ''}`}
+                        style={{
+                          color: isHighlighted ? '#FFE135' : '#FFFFFF',
+                          WebkitTextStroke: '3px #09090B',
+                          paintOrder: 'stroke fill',
+                          textShadow:
+                            '-3px -3px 0 #09090B, 3px -3px 0 #09090B, -3px 3px 0 #09090B, 3px 3px 0 #09090B, 0 -3px 0 #09090B, 0 3px 0 #09090B, -3px 0 0 #09090B, 3px 0 0 #09090B, 0 5px 10px rgba(0,0,0,0.58)',
+                        }}
+                      >
+                        {item.text}
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>
