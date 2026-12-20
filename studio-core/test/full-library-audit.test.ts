@@ -36,7 +36,7 @@ describe('Full-Library Audit (CỤM 2 + CỤM 3 + CỤM 6)', () => {
   });
 
   it('enforces strict sit/stand_up state machine: zero walk oscillation, 90° thigh/knee bend, relaxed hands on thighs', () => {
-    const rig = new Actor3DRig({ characterId: 'host_meocam', qualityTier: 'high' });
+    const rig = new Actor3DRig({ characterId: 'host_meocam', outfitId: 'default', variant: 'standard', qualityTier: 'high' });
     const steps = parseActChain('sit(chair_spot);stand_up(chair_approach)');
 
     // Seated midpoint (end of sit step)

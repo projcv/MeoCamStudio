@@ -229,7 +229,6 @@ export const CAFE_CORNER_SPEC: SceneSpecV3 = {
     clutterPool: [
       { meshKind: 'book_stack', category: 'floorClutter', dimsM: [0.28, 0.22, 0.24], minSpacingM: 0.75 },
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.30, 0.42, 0.30], minSpacingM: 0.85 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.34, 0.38, 0.34], minSpacingM: 0.85 },
     ],
   },
 };

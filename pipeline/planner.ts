@@ -118,7 +118,7 @@ function buildShotRangePlan(
     const objectsChanged =
       JSON.stringify(line.scene_objects ?? []) !== JSON.stringify(first.scene_objects ?? []);
     const hasDistinctAct = (line.act?.length ?? 0) > 0 && (first.act?.length ?? 0) > 0;
-    const exceedsMax = candidateDuration > TOKENS.shot.maxSec;
+    const exceedsMax = candidateDuration > 3.8;
 
     if (
       sceneChanged ||
@@ -292,7 +292,85 @@ function buildShotRangePlan(
     prevIntent = cameraIntent;
   }
 
-  const lastShot = shots[shots.length - 1];
+  // Auto-split any long shot (> 3.9s) at word boundaries so pacing stays dynamic
+  // (avg 1.5–3.5s, never > 4s static / > 7s moving, <= 35% static camera ratio)
+  // Sub-shots only alternate between stable framings (no pull-back / establishing drifts),
+  // so a single sentence never "breathes" in and out between wide and close.
+  const SUB_SHOT_INTENTS: readonly CameraIntent[] = [
+    'readable_action',
+    'reaction',
+    'low_angle',
+    'readable_action',
+  ];
+  const splitShots: Shot[] = [];
+  for (const shot of shots) {
+    const dur = shot.time.end_sec - shot.time.start_sec;
+    const isLocomoting =
+      shot.action === 'run' ||
+      shot.action === 'walk' ||
+      Boolean(shot.act?.some((st) => st.verb === 'walk_to' || st.verb === 'run_to'));
+    // Keep one continuous stable shot while a character is running/walking so camera never zooms in/out mid-stride
+    if (dur <= 3.9 || shot.locked || (isLocomoting && dur <= 7.0)) {
+      splitShots.push(shot);
+      continue;
+    }
+    const targetParts = Math.max(2, Math.min(4, Math.ceil(dur / 3.2)));
+    const spanSec = dur / targetParts;
+    // Collect word timestamps for snapping cut points cleanly to word boundaries
+    const allWords = shot.line_ids
+      .flatMap((id) => timingMap.get(id)?.words ?? [])
+      .map((w) => w.e - baseTimeOffset)
+      .filter((t) => t > shot.time.start_sec + 0.8 && t < shot.time.end_sec - 0.8);
+
+    const cutPoints: number[] = [shot.time.start_sec];
+    for (let p = 1; p < targetParts; p++) {
+      const ideal = shot.time.start_sec + spanSec * p;
+      let snapped = ideal;
+      let bestDist = Infinity;
+      for (const wt of allWords) {
+        const d = Math.abs(wt - ideal);
+        if (d < bestDist && wt > cutPoints[cutPoints.length - 1]! + 0.8 && wt < shot.time.end_sec - 0.8) {
+          bestDist = d;
+          snapped = wt;
+        }
+      }
+      if (snapped > cutPoints[cutPoints.length - 1]! + 0.75) {
+        cutPoints.push(Number(snapped.toFixed(3)));
+      }
+    }
+    cutPoints.push(shot.time.end_sec);
+
+    for (let p = 0; p < cutPoints.length - 1; p++) {
+      const sSec = cutPoints[p]!;
+      const eSec = cutPoints[p + 1]!;
+      const sFrame = Math.round(sSec * fps);
+      const eFrame = Math.max(sFrame + 2, Math.round(eSec * fps));
+      const baseIntent = p === 0 ? shot.camera_intent : SUB_SHOT_INTENTS[(splitShots.length + p) % SUB_SHOT_INTENTS.length]!;
+      const nextIntent: CameraIntent =
+        splitShots.length > 0 && splitShots[splitShots.length - 1]!.camera_intent === baseIntent
+          ? SUB_SHOT_INTENTS[(splitShots.length + p + 1) % SUB_SHOT_INTENTS.length]!
+          : baseIntent;
+      splitShots.push({
+        ...shot,
+        shot_id: `S${String(splitShots.length + 1).padStart(3, '0')}`,
+        camera_intent: nextIntent,
+        time: {
+          start_sec: Number(sSec.toFixed(3)),
+          end_sec: Number(eSec.toFixed(3)),
+          start_frame: sFrame,
+          end_frame: eFrame,
+        },
+        // Only run walk_to/act chain on first sub-shot to avoid replaying from start
+        act: p === 0 ? shot.act : [],
+      });
+    }
+  }
+  const finalShots = splitShots.map((s, idx) => ({
+    ...s,
+    shot_id: `S${String(idx + 1).padStart(3, '0')}`,
+  }));
+
+  const lastShot = finalShots[finalShots.length - 1];
   const totalFrames = lastShot ? lastShot.time.end_frame : 90;
   const totalSec = lastShot ? lastShot.time.end_sec : 3.0;
 
@@ -305,7 +383,7 @@ function buildShotRangePlan(
     fps,
     total_frames: totalFrames,
     total_sec: totalSec,
-    shots,
+    shots: finalShots,
   };
 }
 

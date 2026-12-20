@@ -182,7 +182,6 @@ export const WORKSHOP_GARAGE_SPEC: SceneSpecV3 = {
     clutterCount: 4,
     dustMotes: 26,
     clutterPool: [
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.36, 0.42, 0.36], minSpacingM: 0.9 },
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.30, 0.42, 0.30], minSpacingM: 0.9 },
     ],
   },

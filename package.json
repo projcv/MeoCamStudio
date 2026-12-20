@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "clean": "node -e \"import('node:fs').then(fs=>['dist','server.js'].forEach(p=>fs.rmSync(p,{recursive:true,force:true})))\"",
     "lint": "tsc --noEmit",
+    "qa": "tsx scripts/qa-runner.ts",
     "test": "vitest run",
     "validate": "tsx pipeline/cli.ts validate",
     "ep:new": "tsx pipeline/cli.ts ep:new",

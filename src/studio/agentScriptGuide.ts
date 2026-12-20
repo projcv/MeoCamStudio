@@ -1261,7 +1261,9 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push(`### 1.4. Hệ tọa độ 3D & Giới hạn đặt vật thể (\`@object\`)`);
   lines.push(`- **Gốc tọa độ**: \`(0, 0, 0)\` là tâm mặt sàn bối cảnh (đơn vị: **mét**). Trục **+X** sang phải, **+Y** lên trên (sàn \`y=0\`), **+Z** hướng về phía máy quay.`);
   lines.push(`- **Góc xoay \`rot\`**: Tính bằng **độ (degrees)** xoay quanh trục đứng **Y** (\`rot=0\` hướng thẳng về máy quay, \`rot=90\` quay phải, \`rot=-90\` quay trái).`);
-  lines.push(`- **Vùng cấm chồng lấn nhân vật (No-go zone)**: Tránh đặt vật thể tĩnh lớn (\`interact=none\`) đè vào vùng đứng chính \`x ∈ [-0.7, 0.7], z ∈ [-0.5, 0.7]\` (nơi \`speaker\` và \`partner\` đứng thoại).`);
+  lines.push(`- **Vùng cấm chồng lấn nhân vật (No-go zone)**: Tránh đặt vật thể tĩnh lớn (\`interact=none\`) đè vào vùng đứng chính \`x ∈ [-0.7, 0.7], z ∈ [-0.5, 0.7]\` (nơi \`speaker\` và \`partner\` đứng thoại). **Tất cả vật thể treo tường (\`prop_wall_clock\`, tranh, bảng) BẮT BUỘC đặt trên tường sau (\`z ≤ -2.2, y ∈ [1.7, 2.3]\`)** — TUYỆT ĐỐI KHÔNG đặt lơ lửng trước mặt nhân vật (\`z > -1.0\`). Phương tiện/máy móc lớn (\`vehicle_*\`, \`equip_printer\`) đặt lùi hẳn ra hậu cảnh (\`z ≤ -1.1, |x| ≥ 1.8\`).`);
+  lines.push(`- **Chống khựng chuyển động (\`act=\`)**: Tối đa **2 verb/dòng** (KHÔNG nhồi 3–4 verb kiểu \`walk_to;sit;pick_up;read\` trong 1 câu). Không lặp động từ giữa \`action=\` và \`act=\` (vd: nếu đã dùng \`act=stand_up(...)\` thì đặt \`action=talk\` thay vì \`action=stand_up\`).`);
+  lines.push(`- **Chống quay lưng nhân vật**: Khi cảnh chỉ có 1 nhân vật hoặc sau \`sit(chair_spot)\`, ưu tiên góc \`reaction\`, \`readable_action\`, \`establishing_wide\`, \`insert\` (tránh \`cam=ots\` khi không có \`partner\`).`);
   lines.push(`- **Tỷ lệ \`scale\` khuyến nghị**: Động vật nhỏ \`0.7–1.1\` · Khủng long/voi/tàu \`0.9–1.3\` · Phương tiện \`0.85–1.15\` · Nội thất \`0.9–1.1\` · Dụng cụ cầm tay \`0.8–1.1\` · Cây cối/môi trường \`0.9–1.4\`.`);
   lines.push(`- **Giới hạn mật độ**: Tối đa **6 \`@object\`** đồng thời trong một cảnh (dùng \`@remove_object\` hoặc \`@clear_objects\` khi cần dọn bớt).`);
   lines.push('');

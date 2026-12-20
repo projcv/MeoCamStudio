@@ -130,7 +130,6 @@ export const MARKET_DAWN_SPEC: SceneSpecV3 = {
     clutterPool: [
       { meshKind: 'bamboo_basket', category: 'floorClutter', dimsM: [0.44, 0.28, 0.44], minSpacingM: 1.0 },
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.38, 0.50, 0.38], minSpacingM: 1.0 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.34, 0.36, 0.34], minSpacingM: 0.95 },
     ],
   },
 };

@@ -101,7 +101,7 @@ export const RICE_FIELD_FARM_SPEC: SceneSpecV3 = {
   stageMarks: [
     { id: 'center', label: 'Bờ ruộng trung tâm', pos: [0.0, 0.6], yaw: 0, radiusClear: 0.6 },
     { id: 'partner', label: 'Người nông dân đối diện', pos: [1.85, 0.45], yaw: -85, radiusClear: 0.6 },
-    { id: 'chair_spot', label: 'Chõng tre nghỉ trưa', pos: [-3.1, 1.55], yaw: 32, radiusClear: 0.6 },
+    { id: 'chair_spot', label: 'Chõng tre nghỉ trưa', pos: [-2.25, 2.35], yaw: 32, radiusClear: 0.6 },
     { id: 'haystack_spot', label: 'Bên cây rơm vàng', pos: [-2.6, -3.2], yaw: 40, radiusClear: 0.6 },
     { id: 'field_edge', label: 'Đầu bờ ruộng phía nam', pos: [0.0, 4.8], yaw: 180, radiusClear: 0.6 },
   ],

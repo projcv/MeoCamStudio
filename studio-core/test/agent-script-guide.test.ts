@@ -126,17 +126,23 @@ describe('Agent Script Guide, Runtime Manifest & Script-to-Plan Pipeline', () =>
     const fullPlan = buildFullShotPlan(parsed.script!, timings, runtime);
     const shorts = buildShortShotPlans(parsed.script!, timings, runtime);
 
-    expect(fullPlan.shots.length).toBe(4);
-    expect(fullPlan.shots[0]?.camera_intent).toBe('establishing_wide');
-    expect(fullPlan.shots[1]?.camera_intent).toBe('reaction');
-    expect(fullPlan.shots[2]?.camera_intent).toBe('ots');
-    expect(fullPlan.shots[3]?.camera_intent).toBe('readable_action');
-    expect(fullPlan.shots[0]?.extras).toEqual(['ba_lao']);
-    expect(fullPlan.shots[0]?.bgm).toBe('bgm_storytelling_lantern');
-    expect(fullPlan.shots[3]?.bgm).toBe('bgm_modern_lofi');
-    expect(fullPlan.shots[0]?.scene_objects?.some((o) => o.asset_id === 'animal_corgi_dog' && o.interact === 'follow_character')).toBe(true);
-    expect(fullPlan.shots[3]?.scene_objects?.some((o) => o.asset_id === 'vehicle_motorbike')).toBe(true);
-    expect(fullPlan.shots[3]?.scene_objects?.some((o) => o.asset_id === 'animal_corgi_dog')).toBe(false);
+    // The planner may split a long sentence into several consecutive sub-shots (same line_ids);
+    // the FIRST sub-shot of each group keeps the author's original cam= intent.
+    const groupFirst = fullPlan.shots.filter(
+      (s, i, arr) => i === 0 || s.line_ids.join(',') !== arr[i - 1]!.line_ids.join(',')
+    );
+    expect(fullPlan.shots.length).toBeGreaterThanOrEqual(4);
+    expect(groupFirst.length).toBe(4);
+    expect(groupFirst[0]?.camera_intent).toBe('establishing_wide');
+    expect(groupFirst[1]?.camera_intent).toBe('reaction');
+    expect(groupFirst[2]?.camera_intent).toBe('ots');
+    expect(groupFirst[3]?.camera_intent).toBe('readable_action');
+    expect(groupFirst[0]?.extras).toEqual(['ba_lao']);
+    expect(groupFirst[0]?.bgm).toBe('bgm_storytelling_lantern');
+    expect(groupFirst[3]?.bgm).toBe('bgm_modern_lofi');
+    expect(groupFirst[0]?.scene_objects?.some((o) => o.asset_id === 'animal_corgi_dog' && o.interact === 'follow_character')).toBe(true);
+    expect(groupFirst[3]?.scene_objects?.some((o) => o.asset_id === 'vehicle_motorbike')).toBe(true);
+    expect(groupFirst[3]?.scene_objects?.some((o) => o.asset_id === 'animal_corgi_dog')).toBe(false);
     expect(fullPlan.total_frames).toBeGreaterThan(60);
     expect(shorts.length).toBe(1);
   });

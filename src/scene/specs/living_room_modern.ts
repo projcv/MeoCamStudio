@@ -158,7 +158,7 @@ export const LIVING_ROOM_MODERN_SPEC: SceneSpecV3 = {
   stageMarks: [
     { id: 'center', label: 'Giữa phòng khách', pos: [0.10, 0.55], yaw: 0, radiusClear: 0.6 },
     { id: 'partner', label: 'Khách trò chuyện', pos: [1.55, 0.35], yaw: -75, radiusClear: 0.6 },
-    { id: 'chair_spot', label: 'Ghế sofa', pos: [-0.25, -1.75], yaw: 0, radiusClear: 0.6 },
+    { id: 'chair_spot', label: 'Ghế sofa', pos: [-0.25, 0.35], yaw: 0, radiusClear: 0.6 },
     { id: 'tv_front', label: 'Trước kệ tivi', pos: [2.25, -1.05], yaw: 90, radiusClear: 0.6 },
     { id: 'door_entry', label: 'Lối cửa vào', pos: [2.55, 1.65], yaw: -90, radiusClear: 0.6 },
   ],
@@ -185,7 +185,6 @@ export const LIVING_ROOM_MODERN_SPEC: SceneSpecV3 = {
     clutterPool: [
       { meshKind: 'book_stack', category: 'floorClutter', dimsM: [0.28, 0.22, 0.24], minSpacingM: 0.85 },
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.32, 0.44, 0.32], minSpacingM: 0.9 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.36, 0.40, 0.36], minSpacingM: 0.9 },
     ],
   },
 };

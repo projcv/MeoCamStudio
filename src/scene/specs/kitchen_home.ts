@@ -171,7 +171,7 @@ export const KITCHEN_HOME_SPEC: SceneSpecV3 = {
     { id: 'partner', label: 'Cạnh bàn ăn', pos: [1.65, -0.45], yaw: -110, radiusClear: 0.6 },
     { id: 'counter_front', label: 'Trước bếp nấu', pos: [-0.85, -1.45], yaw: 180, radiusClear: 0.6 },
     { id: 'chair_spot', label: 'Ghế bàn ăn', pos: [-0.62, 0.65], yaw: 90, radiusClear: 0.6 },
-    { id: 'door_entry', label: 'Lối cửa vào bếp', pos: [2.25, 1.35], yaw: -90, radiusClear: 0.6 },
+    { id: 'door_entry', label: 'Lối cửa vào bếp', pos: [2.65, 1.75], yaw: -90, radiusClear: 0.6 },
   ],
   camVolume: [
     { id: 'kitchen_main_vol', min: [-3.15, 0.55, -2.50], max: [3.15, 2.75, 2.55] },
@@ -196,7 +196,6 @@ export const KITCHEN_HOME_SPEC: SceneSpecV3 = {
     clutterPool: [
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.30, 0.42, 0.30], minSpacingM: 0.85 },
       { meshKind: 'bamboo_basket', category: 'floorClutter', dimsM: [0.38, 0.28, 0.38], minSpacingM: 0.85 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.34, 0.38, 0.34], minSpacingM: 0.85 },
     ],
   },
 };

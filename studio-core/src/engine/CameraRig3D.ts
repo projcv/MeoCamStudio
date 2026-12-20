@@ -546,6 +546,8 @@ export interface DynamicFramingInput {
   baseFovDeg?: number;
   /** Optional explicit user pan/tilt override flag */
   hasExplicitOrient?: boolean;
+  /** Deterministic normalized shot progress [0..1] for smooth slow push-in motion */
+  pushProgress01?: number;
 }
 
 export interface DynamicFramingSolution {
@@ -638,6 +640,30 @@ export function solveDynamicBoundingBoxFraming(
     visibleHeightM / (2 * Math.tan(halfFovRad))
   );
 
+  // Subtle deterministic slow push-in (3.5%) so shots feel alive without jitter
+  if (typeof input.pushProgress01 === 'number' && input.pushProgress01 >= 0) {
+    const p = THREE.MathUtils.clamp(input.pushProgress01, 0, 1);
+    const easedPush = 0.5 - 0.5 * Math.cos(Math.PI * p); // easeInOutSine
+    desiredDist *= 1.02 - easedPush * 0.045;
+  }
+
+  // Horizontal fit: BOTH characters of a two-person shot must stay inside the (narrow) portrait frame.
+  const isPairShot =
+    Boolean(input.secondarySubjectWorld) &&
+    input.intent !== 'reaction' &&
+    input.intent !== 'insert' &&
+    input.intent !== 'ots';
+  if (isPairShot && input.secondarySubjectWorld) {
+    const pairSep = Math.hypot(
+      input.secondarySubjectWorld[0] - sx,
+      input.secondarySubjectWorld[2] - sz
+    );
+    const pairHalfWidthM = pairSep * 0.5 + 0.45; // half separation + body half-width margin
+    const hFitDist =
+      (pairHalfWidthM * 1.06) / (Math.tan(halfFovRad) * aspectRatio);
+    desiredDist = Math.max(desiredDist, hFitDist);
+  }
+
   // Compute horizontal look anchor & azimuth
   let ax = sx;
   let az = sz;
@@ -677,9 +703,9 @@ export function solveDynamicBoundingBoxFraming(
       input.secondarySubjectWorld &&
       input.intent !== 'reaction' &&
       input.intent !== 'insert'
-        ? input.intent === 'establishing_wide' || input.intent === 'reveal_pullback'
-          ? 0.42
-          : 0.26
+        ? isPortrait
+          ? 0.22 // keep active speaker centered in narrow 9:16 frames with partner beside them
+          : 0.36
         : 0;
     if (partnerBlend > 0 && input.secondarySubjectWorld) {
       ax = sx * (1 - partnerBlend) + input.secondarySubjectWorld[0] * partnerBlend;

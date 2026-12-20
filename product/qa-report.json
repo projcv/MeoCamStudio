@@ -1,0 +1,399 @@
+{
+  "generatedAt": "2026-12-20T07:40:28.902Z",
+  "configPreset": "9:16",
+  "config": {
+    "aspect": "9:16",
+    "width": 1080,
+    "height": 1920,
+    "fps": 30,
+    "framing": {
+      "safeXMin": 0.02,
+      "safeXMax": 0.98,
+      "safeYMin": 0.04,
+      "safeYMax": 0.78,
+      "eyeLineMin": 0.25,
+      "eyeLineMax": 0.4,
+      "minFaceHeightRatio": {
+        "close": 0.22,
+        "medium": 0.1,
+        "wide": 0.04
+      },
+      "defaultVFovDeg": 50,
+      "paddingFactor": 1.15
+    },
+    "pacing": {
+      "targetAvgShotSecMin": 1.5,
+      "targetAvgShotSecMax": 3.5,
+      "minShotSec": 0.7,
+      "maxStaticShotSec": 4,
+      "maxMovingShotSec": 7,
+      "maxShortReactionShots": 2,
+      "maxCutsPer1s": 3,
+      "maxCutsPer5s": 6,
+      "maxStaticCameraRatio": 0.35,
+      "minOutroShots": 2
+    },
+    "audio": {
+      "targetLufs": -14,
+      "lufsTolerance": 1,
+      "maxTruePeakDbtp": -1,
+      "minLraLu": 4,
+      "sampleRate": 48000
+    },
+    "caption": {
+      "maxLines": 2,
+      "topAvoidPct": 0.1,
+      "bottomAvoidPct": 0.2
+    }
+  },
+  "episodes": [
+    {
+      "slug": "demo-30s",
+      "report": {
+        "status": "WARN",
+        "aspect": "9:16",
+        "totalShots": 15,
+        "totalDurationSec": 41.65,
+        "avgShotSec": 2.78,
+        "maxShotSec": 3.37,
+        "minShotSec": 2.4,
+        "staticCameraRatio": 0.486,
+        "maxCutsIn1s": 1,
+        "maxCutsIn5s": 2,
+        "violations": [
+          {
+            "code": "STATIC_CAMERA_RATIO_HIGH",
+            "severity": "warn",
+            "message": "Tỷ lệ camera tĩnh 49% vượt ngưỡng 35%."
+          }
+        ]
+      }
+    },
+    {
+      "slug": "lao-hac-ban-cau-vang-thoi-4-0-full",
+      "report": {
+        "status": "WARN",
+        "aspect": "9:16",
+        "totalShots": 60,
+        "totalDurationSec": 166.25,
+        "avgShotSec": 2.77,
+        "maxShotSec": 6.26,
+        "minShotSec": 1.96,
+        "staticCameraRatio": 0.396,
+        "maxCutsIn1s": 1,
+        "maxCutsIn5s": 3,
+        "violations": [
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S003",
+            "frame": 164,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S003 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S003",
+            "frame": 164,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S003 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S005",
+            "frame": 346,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S005 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S005",
+            "frame": 346,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S005 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S008",
+            "frame": 590,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S008 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S008",
+            "frame": 590,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S008 (low-poly guardrail)."
+          },
+          {
+            "code": "POTENTIAL_JUMP_CUT",
+            "severity": "warn",
+            "shotId": "S011",
+            "frame": 799,
+            "message": "S010 → S011 trùng cỡ/góc máy (readable_action) và cùng nhân vật."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S012",
+            "frame": 886,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S012 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S012",
+            "frame": 886,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S012 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S014",
+            "frame": 1074,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S014 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S014",
+            "frame": 1074,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S014 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S017",
+            "frame": 1356,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S017 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S017",
+            "frame": 1356,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S017 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S021",
+            "frame": 1697,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S021 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S021",
+            "frame": 1697,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S021 (low-poly guardrail)."
+          },
+          {
+            "code": "POTENTIAL_JUMP_CUT",
+            "severity": "warn",
+            "shotId": "S027",
+            "frame": 2135,
+            "message": "S026 → S027 trùng cỡ/góc máy (readable_action) và cùng nhân vật."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S028",
+            "frame": 2220,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S028 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S028",
+            "frame": 2220,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S028 (low-poly guardrail)."
+          },
+          {
+            "code": "POTENTIAL_JUMP_CUT",
+            "severity": "warn",
+            "shotId": "S031",
+            "frame": 2470,
+            "message": "S030 → S031 trùng cỡ/góc máy (readable_action) và cùng nhân vật."
+          },
+          {
+            "code": "POTENTIAL_JUMP_CUT",
+            "severity": "warn",
+            "shotId": "S033",
+            "frame": 2606,
+            "message": "S032 → S033 trùng cỡ/góc máy (reaction) và cùng nhân vật."
+          },
+          {
+            "code": "POTENTIAL_JUMP_CUT",
+            "severity": "warn",
+            "shotId": "S039",
+            "frame": 3106,
+            "message": "S038 → S039 trùng cỡ/góc máy (readable_action) và cùng nhân vật."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S041",
+            "frame": 3387,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S041 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S041",
+            "frame": 3387,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S041 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S045",
+            "frame": 3750,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S045 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S045",
+            "frame": 3750,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S045 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S049",
+            "frame": 4026,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S049 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S049",
+            "frame": 4026,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S049 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S051",
+            "frame": 4165,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S051 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S051",
+            "frame": 4165,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S051 (low-poly guardrail)."
+          },
+          {
+            "code": "POTENTIAL_JUMP_CUT",
+            "severity": "warn",
+            "shotId": "S055",
+            "frame": 4457,
+            "message": "S054 → S055 trùng cỡ/góc máy (readable_action) và cùng nhân vật."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S057",
+            "frame": 4628,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S057 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S057",
+            "frame": 4628,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S057 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S060",
+            "frame": 4897,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S060 (low-poly guardrail)."
+          },
+          {
+            "code": "ASSET_SHOT_SIZE_RESTRICTED",
+            "severity": "warn",
+            "shotId": "S060",
+            "frame": 4897,
+            "message": "Asset \"animal_corgi_dog\" không nên quay cỡ \"close\" ở S060 (low-poly guardrail)."
+          },
+          {
+            "code": "STATIC_CAMERA_RATIO_HIGH",
+            "severity": "warn",
+            "message": "Tỷ lệ camera tĩnh 40% vượt ngưỡng 35%."
+          }
+        ]
+      }
+    },
+    {
+      "slug": "lao-hac-pilot",
+      "report": {
+        "status": "WARN",
+        "aspect": "9:16",
+        "totalShots": 40,
+        "totalDurationSec": 112.47,
+        "avgShotSec": 2.81,
+        "maxShotSec": 3.52,
+        "minShotSec": 2.3,
+        "staticCameraRatio": 0.471,
+        "maxCutsIn1s": 1,
+        "maxCutsIn5s": 3,
+        "violations": [
+          {
+            "code": "STATIC_CAMERA_RATIO_HIGH",
+            "severity": "warn",
+            "message": "Tỷ lệ camera tĩnh 47% vượt ngưỡng 35%."
+          }
+        ]
+      }
+    },
+    {
+      "slug": "mat-thu-nua-dem",
+      "report": {
+        "status": "WARN",
+        "aspect": "9:16",
+        "totalShots": 40,
+        "totalDurationSec": 102.69,
+        "avgShotSec": 2.57,
+        "maxShotSec": 3.16,
+        "minShotSec": 1.97,
+        "staticCameraRatio": 0.516,
+        "maxCutsIn1s": 1,
+        "maxCutsIn5s": 3,
+        "violations": [
+          {
+            "code": "STATIC_CAMERA_RATIO_HIGH",
+            "severity": "warn",
+            "message": "Tỷ lệ camera tĩnh 52% vượt ngưỡng 35%."
+          }
+        ]
+      }
+    },
+    {
+      "slug": "quy-tac-5-phut",
+      "report": {
+        "status": "WARN",
+        "aspect": "9:16",
+        "totalShots": 28,
+        "totalDurationSec": 71.23,
+        "avgShotSec": 2.54,
+        "maxShotSec": 3.25,
+        "minShotSec": 1.96,
+        "staticCameraRatio": 0.518,
+        "maxCutsIn1s": 1,
+        "maxCutsIn5s": 3,
+        "violations": [
+          {
+            "code": "STATIC_CAMERA_RATIO_HIGH",
+            "severity": "warn",
+            "message": "Tỷ lệ camera tĩnh 52% vượt ngưỡng 35%."
+          }
+        ]
+      }
+    }
+  ]
+}

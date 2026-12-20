@@ -130,7 +130,6 @@ export const WAR_BATTLEFIELD_SPEC: SceneSpecV3 = {
     dustMotes: 42,
     clutterPool: [
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.42, 0.54, 0.42], minSpacingM: 1.4 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.40, 0.40, 0.40], minSpacingM: 1.3 },
     ],
   },
 };

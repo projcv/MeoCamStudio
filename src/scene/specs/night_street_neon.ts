@@ -137,7 +137,6 @@ export const NIGHT_STREET_NEON_SPEC: SceneSpecV3 = {
     clutterCount: 5,
     dustMotes: 32,
     clutterPool: [
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.34, 0.36, 0.34], minSpacingM: 1.0 },
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.36, 0.48, 0.36], minSpacingM: 1.1 },
     ],
   },

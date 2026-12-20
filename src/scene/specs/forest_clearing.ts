@@ -138,7 +138,6 @@ export const FOREST_CLEARING_SPEC: SceneSpecV3 = {
     clutterPool: [
       { meshKind: 'bamboo_basket', category: 'floorClutter', dimsM: [0.44, 0.30, 0.44], minSpacingM: 1.3 },
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.40, 0.54, 0.40], minSpacingM: 1.3 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.38, 0.38, 0.38], minSpacingM: 1.2 },
     ],
   },
 };

@@ -202,7 +202,6 @@ export const OLD_STUDY_SPEC: SceneSpecV3 = {
       { meshKind: 'book_stack', category: 'floorClutter', dimsM: [0.28, 0.22, 0.24], minSpacingM: 0.55 },
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.30, 0.42, 0.30], minSpacingM: 0.65 },
       { meshKind: 'bamboo_basket', category: 'floorClutter', dimsM: [0.36, 0.28, 0.36], minSpacingM: 0.65 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.34, 0.36, 0.34], minSpacingM: 0.65 },
     ],
   },
 };

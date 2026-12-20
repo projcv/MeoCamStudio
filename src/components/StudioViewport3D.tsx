@@ -2269,11 +2269,31 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             }
           }
         }
-        const secondarySubjectWorld: readonly [number, number, number] | undefined = hasPartner
-          ? partner3D.position
-            ? [partner3D.position.x, partner3D.position.y, partner3D.position.z]
-            : [stagePartnerMark[0], 0, stagePartnerMark[2]]
-          : undefined;
+        // Compute exact runtime partner position (pulled to 1.0m on 9:16 portrait)
+        // BEFORE camera framing so camera never aims into empty space on the right!
+        let secondarySubjectWorld: readonly [number, number, number] | undefined;
+        if (hasPartner) {
+          const rawPx = partner3D.position ? partner3D.position.x : stagePartnerMark[0];
+          const rawPz = partner3D.position ? partner3D.position.z : stagePartnerMark[2];
+          const rawPy = partner3D.position ? partner3D.position.y : 0;
+          if (!partner3D.position && aspect === '9x16') {
+            const pdx = rawPx - primaryActor.root.position.x;
+            const pdz = rawPz - primaryActor.root.position.z;
+            const pDist = Math.hypot(pdx, pdz);
+            if (pDist > 1.08) {
+              const pullYaw = Math.atan2(pdx, pdz);
+              secondarySubjectWorld = [
+                primaryActor.root.position.x + Math.sin(pullYaw) * 1.0,
+                rawPy,
+                primaryActor.root.position.z + Math.cos(pullYaw) * 1.0,
+              ];
+            } else {
+              secondarySubjectWorld = [rawPx, rawPy, rawPz];
+            }
+          } else {
+            secondarySubjectWorld = [rawPx, rawPy, rawPz];
+          }
+        }
 
         // Camera Rig evaluation (smooth, NEVER stepped on twos!)
         const shotLocalFrame = stageShotLocalFrame;
@@ -2299,8 +2319,38 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
                 }
               )
             : null;
+        // Shot-level (NOT per-frame) locomotion flag: per-frame flags flip when a walk/run verb ends
+        // mid-shot, which made the tripod anchor jump between "fixed center" and "actor position" (in/out jitter).
+        const isLocomotingShot =
+          shot.action === 'run' ||
+          shot.action === 'walk' ||
+          Boolean(shot.act?.some((st) => st.verb === 'walk_to' || st.verb === 'run_to'));
+        const fixedCenterMark = stageMarksWorld.center ?? ([0, 0, 0] as const);
+        const stableCenterX =
+          isLocomotingShot && hasPartner && secondarySubjectWorld
+            ? (fixedCenterMark[0] + secondarySubjectWorld[0]) * 0.5
+            : isLocomotingShot
+              ? fixedCenterMark[0]
+              : primaryActor.root.position.x;
+        const stableCenterZ =
+          isLocomotingShot && hasPartner && secondarySubjectWorld
+            ? (fixedCenterMark[2] + secondarySubjectWorld[2]) * 0.5
+            : isLocomotingShot
+              ? fixedCenterMark[2]
+              : primaryActor.root.position.z;
+        const stableFeetY = 0;
+        const rawHeadTopVec = primaryActor.getHeadTopWorldPos(new THREE.Vector3());
+        const stableHeadTopY = Math.max(
+          1.72,
+          rawHeadTopVec.y - primaryActor.root.position.y + 0.18
+        );
+        // Avoid over-the-shoulder back shots on narrow 9:16 dialogue; use frontal 3/4 two-shot
+        const effectiveCameraIntent =
+          aspect === '9x16' && hasPartner && cameraToRun === 'ots'
+            ? 'readable_action'
+            : cameraToRun;
         applyCameraRigFrame(camera, {
-          intent: cameraToRun,
+          intent: effectiveCameraIntent,
           aspect,
           shotLocalFrame,
           shotTotalFrames,
@@ -2309,9 +2359,9 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           orbitOffsetElevation: customShot ? 0 : orbitRef.current.elevation,
           orbitZoomScale: customShot ? 1 : orbitRef.current.zoom,
           subjectAnchorWorld: [
-            primaryActor.root.position.x,
-            primaryActor.root.position.y,
-            primaryActor.root.position.z,
+            stableCenterX,
+            stableFeetY,
+            stableCenterZ,
           ],
           secondarySubjectWorld,
           targetWorldOverride,
@@ -2323,7 +2373,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         if (!useV2Stage) {
           // CỤM 2 — Smart Bounding-Box Framing (9:16 & 16:9), Headroom Invariant,
           // Standardized OTS dialogue framing, and Azimuth/Elevation-First Wall Anti-Clipping.
-          const isReactionShot = cameraToRun === 'reaction';
+          const isReactionShot = effectiveCameraIntent === 'reaction';
           const actorCount = isReactionShot
             ? 1
             : 1 + (hasPartner ? 1 : 0) + (shot.extras?.length ?? 0) + (shot.crowd ? 1 : 0);
@@ -2336,11 +2386,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           const subjectFeetWorld: [number, number, number] = targetWorldOverride
             ? [targetWorldOverride[0], targetWorldOverride[1], targetWorldOverride[2]]
             : [
-                primaryActor.root.position.x,
-                primaryActor.root.position.y,
-                primaryActor.root.position.z,
+                stableCenterX,
+                stableFeetY,
+                stableCenterZ,
               ];
-          const headTopVec = primaryActor.getHeadTopWorldPos(new THREE.Vector3());
           const headRadiusM = primaryActor.getHeadRadiusMeters();
 
           // Convert CameraRig3D's native-unit camera hint into V3 real-meter directional hint
@@ -2351,17 +2400,18 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           ];
 
           const framingSolution = solveDynamicBoundingBoxFraming({
-            intent: cameraToRun,
+            intent: effectiveCameraIntent,
             aspect,
             subjectFeetWorld,
-            headTopWorldY: headTopVec.y,
+            headTopWorldY: stableHeadTopY,
             headRadiusM,
             subjectYawRad: primaryActor.root.rotation.y,
-            hintCameraPos: hintCamPos,
+            hintCameraPos: isLocomotingShot ? undefined : hintCamPos,
             secondarySubjectWorld: hasPartner ? secondarySubjectWorld : null,
             actorCount,
             roomBounds: v3RoomBounds,
             hasExplicitOrient: hasExplicitCamOrient,
+            pushProgress01: shotTotalFrames > 1 ? shotLocalFrame / (shotTotalFrames - 1) : 0,
           });
 
           let [cx, cy, cz] = framingSolution.position;
@@ -2392,8 +2442,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               interactionState?.activeVerb === 'walk_to' ||
               interactionState?.activeVerb === 'run_to' ||
               interactionState?.activeVerb === 'open_door';
-            if (postDot < 0.78 && !isLocomoting) {
-              const faceCamYaw = Math.atan2(toCamX, toCamZ) - 0.1;
+            if (postDot < 0.97 && !isLocomoting) {
+              const faceCamYaw = Math.atan2(toCamX, toCamZ);
               primaryActor.root.rotation.y = faceCamYaw;
               primaryActor.root.updateMatrixWorld(true);
             }
@@ -2564,6 +2614,14 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
                     primaryActor.root.position.x + Math.sin(pushYaw) * MIN_ACTOR_SPACING_M;
                   partnerActor.root.position.z =
                     primaryActor.root.position.z + Math.cos(pushYaw) * MIN_ACTOR_SPACING_M;
+                } else if (aspect === '9x16' && pDist > 1.08) {
+                  // Pull partner closer inside narrow 9:16 portrait frames so both characters stay in view
+                  const pullYaw = Math.atan2(pdx, pdz);
+                  const targetDist = 1.0;
+                  partnerActor.root.position.x =
+                    primaryActor.root.position.x + Math.sin(pullYaw) * targetDist;
+                  partnerActor.root.position.z =
+                    primaryActor.root.position.z + Math.cos(pullYaw) * targetDist;
                 }
               }
               const faceToPrimary = Math.atan2(
@@ -2809,7 +2867,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             if (
               aspect === '9x16' &&
               item.asset.category !== 'furniture' &&
-              item.asset.category !== 'vehicle' &&
+              item.asset.category !== 'vehicles' &&
               item.asset.category !== 'environment' &&
               built.interactHeight * tf.scale < 0.85
             ) {

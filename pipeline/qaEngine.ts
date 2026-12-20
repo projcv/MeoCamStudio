@@ -230,8 +230,26 @@ export function runNineGateQa(
       ? (timingMap.get(plan.shots[0]!.line_ids[0] ?? '')?.start ?? 0)
       : 0;
 
+  // A single line may be deliberately split into several consecutive sub-shots by the planner
+  // (same `line_ids`, cut on word boundaries). Validate those against the UNION of the group's window.
+  const g7Window = new Map<string, { start: number; end: number }>();
+  for (const shot of updatedShots) {
+    const key = shot.line_ids.join(',');
+    const w = g7Window.get(key);
+    if (!w) {
+      g7Window.set(key, { start: shot.time.start_sec, end: shot.time.end_sec });
+    } else {
+      w.start = Math.min(w.start, shot.time.start_sec);
+      w.end = Math.max(w.end, shot.time.end_sec);
+    }
+  }
+
   for (const shot of updatedShots) {
     let shotOk = true;
+    const win = g7Window.get(shot.line_ids.join(',')) ?? {
+      start: shot.time.start_sec,
+      end: shot.time.end_sec,
+    };
     for (const lid of shot.line_ids) {
       const lt = timingMap.get(lid);
       if (!lt) {
@@ -246,8 +264,8 @@ export function runNineGateQa(
       }
       const relStart = lt.start - baseOffset;
       const relEnd = lt.end - baseOffset;
-      const cutStart = relStart < shot.time.start_sec - TOKENS.shot.maxSyncDriftMs / 1000;
-      const cutEnd = relEnd > shot.time.end_sec + TOKENS.shot.maxSyncDriftMs / 1000;
+      const cutStart = relStart < win.start - TOKENS.shot.maxSyncDriftMs / 1000;
+      const cutEnd = relEnd > win.end + TOKENS.shot.maxSyncDriftMs / 1000;
       if (cutStart || cutEnd) {
         shotOk = false;
         fixList.push({

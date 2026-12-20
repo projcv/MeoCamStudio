@@ -101,7 +101,7 @@ export const TRAIN_STATION_SPEC: SceneSpecV3 = {
   stageMarks: [
     { id: 'center', label: 'Giữa sân ga tàu hỏa', pos: [-2.25, 0.4], yaw: 12, radiusClear: 0.6 },
     { id: 'partner', label: 'Hành khách chờ tàu', pos: [-1.55, -1.2], yaw: -145, radiusClear: 0.6 },
-    { id: 'chair_spot', label: 'Ghế chờ sân ga', pos: [-3.55, 1.45], yaw: 90, radiusClear: 0.6 },
+    { id: 'chair_spot', label: 'Ghế chờ sân ga', pos: [-2.45, 1.45], yaw: 90, radiusClear: 0.6 },
     { id: 'ticket_front', label: 'Trước quầy bán vé', pos: [-3.15, -2.1], yaw: -90, radiusClear: 0.6 },
     { id: 'platform_south', label: 'Cuối sân ga phía nam', pos: [-2.75, 5.55], yaw: 180, radiusClear: 0.6 },
   ],
@@ -127,7 +127,6 @@ export const TRAIN_STATION_SPEC: SceneSpecV3 = {
     dustMotes: 24,
     clutterPool: [
       { meshKind: 'wooden_trunk', category: 'floorClutter', dimsM: [0.76, 0.48, 0.46], minSpacingM: 1.5 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.36, 0.40, 0.36], minSpacingM: 1.3 },
     ],
   },
 };

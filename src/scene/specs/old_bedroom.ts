@@ -154,7 +154,6 @@ export const OLD_BEDROOM_SPEC: SceneSpecV3 = {
     dustMotes: 24,
     clutterPool: [
       { meshKind: 'bamboo_basket', category: 'floorClutter', dimsM: [0.32, 0.26, 0.32], minSpacingM: 0.65 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.34, 0.34, 0.34], minSpacingM: 0.65 },
     ],
   },
 };

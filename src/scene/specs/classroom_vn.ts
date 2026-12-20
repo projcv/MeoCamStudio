@@ -206,7 +206,6 @@ export const CLASSROOM_VN_SPEC: SceneSpecV3 = {
     dustMotes: 26,
     clutterPool: [
       { meshKind: 'book_stack', category: 'floorClutter', dimsM: [0.28, 0.22, 0.24], minSpacingM: 0.8 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.34, 0.36, 0.34], minSpacingM: 0.85 },
     ],
   },
 };

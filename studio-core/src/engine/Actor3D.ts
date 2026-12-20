@@ -953,25 +953,26 @@ export class Actor3DRig {
     }
 
     if (this.spec.accessories.includes('beard_long_white')) {
-      const beard = createStyleToonMesh(new THREE.ConeGeometry(rx * 0.28, ry * 0.95, 10), {
+      const beard = createStyleToonMesh(new THREE.ConeGeometry(rx * 0.25, ry * 0.82, 10), {
         color: '#ebe6dc',
         layer: 'char',
         qualityTier: this.qualityTier,
         name: 'beard_long_white',
       });
       beard.group.rotation.z = Math.PI;
-      beard.group.position.set(0, -ry * 0.95, rz * 0.72);
+      // Anchor top base cleanly below chin/mouth so nose & mouth are fully visible
+      beard.group.position.set(0, -ry * 1.24, rz * 0.56);
       this.toonBundles.push(beard);
       this.headGroup.add(beard.group);
     } else if (this.spec.accessories.includes('beard_goat')) {
-      const beard = createStyleToonMesh(new THREE.ConeGeometry(rx * 0.18, ry * 0.56, 8), {
+      const beard = createStyleToonMesh(new THREE.ConeGeometry(rx * 0.16, ry * 0.50, 8), {
         color: '#231e1b',
         layer: 'char',
         qualityTier: this.qualityTier,
         name: 'beard_goat',
       });
       beard.group.rotation.z = Math.PI;
-      beard.group.position.set(0, -ry * 0.88, rz * 0.76);
+      beard.group.position.set(0, -ry * 1.08, rz * 0.60);
       this.toonBundles.push(beard);
       this.headGroup.add(beard.group);
     }

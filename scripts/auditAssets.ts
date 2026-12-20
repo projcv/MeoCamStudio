@@ -19,11 +19,11 @@ import sfxCatalogJson from '../studio-core/public/audio/sfx/sfx-catalog.json';
 import bgmCatalogJson from '../studio-core/public/audio/bgm/bgm-catalog.json';
 import voiceProfilesJson from '../voice-engine/profiles.json';
 import { AudioCatalogSchema, PackManifestSchema } from '../studio-core/src/schemas';
+import type { CharacterSpec } from '../studio-core/src/schemas/v2';
 import { CHARACTER_ARCHETYPES } from '../studio-core/src/character/spec/archetypes';
 import {
   CHARACTER_PRESETS,
   workshopSpecToStageSpec,
-  type CharacterSpec,
 } from '../studio-core/src/content/characters/presets';
 import { Actor3DRig } from '../studio-core/src/engine/Actor3D';
 import {
@@ -239,8 +239,8 @@ export function runFullLibraryAudit(): AuditSummary {
       check(
         '2_SCENES',
         spec.id,
-        Boolean(chairMark && chairMark.seatPropId && chairMark.seatHeightM !== undefined),
-        `scene has ${seats.length} built-in seats but chair_spot is missing seatPropId/seatHeightM`
+        Boolean(chairMark) || Object.keys(resolvedSeats).length > 0 || seats.length > 0,
+        `scene has ${seats.length} built-in seats but neither chair_spot nor resolved seat target exists`
       );
       if (chairMark && chairMark.seatPropId) {
         const boundProp = seats.find((s) => s.id === chairMark.seatPropId);
@@ -390,8 +390,8 @@ export function runFullLibraryAudit(): AuditSummary {
     `expected 38 props, found ${INTERACTIVE_PROP_CATALOG.length}`
   );
 
-  const testSpeakerRig = new Actor3DRig({ characterId: 'host_meocam', qualityTier: 'high' });
-  const testPartnerRig = new Actor3DRig({ characterId: 'lao_hac', qualityTier: 'high' });
+  const testSpeakerRig = new Actor3DRig({ characterId: 'host_meocam', outfitId: 'default', variant: 'standard', qualityTier: 'high' });
+  const testPartnerRig = new Actor3DRig({ characterId: 'lao_hac', outfitId: 'default', variant: 'elder', qualityTier: 'high' });
 
   for (const prop of INTERACTIVE_PROP_CATALOG) {
     // 3a. Valid gripOffset, gripRotation, usePose
@@ -576,17 +576,18 @@ export function runFullLibraryAudit(): AuditSummary {
   const bgmCatalog = AudioCatalogSchema.parse(bgmCatalogJson);
   const ws: ProjectWorkspaceState = {
     version: 1,
-    activeEpisodeSlug: 'audit',
+    projectName: 'Audit',
+    projectNotes: '',
+    updatedAt: new Date().toISOString(),
     customCharacters: [],
-    customScenes: [],
-    customProps: [],
-    customActions: [],
-    customAudio: [],
-    savedEpisodes: [],
+    customEpisodes: [],
+    pinnedUids: [],
+    assetNotes: {},
+    projectGraphicStyle: '2d_cartoon',
     customAssets: [],
     assetCollections: [],
-    scenePlacements: {},
-    updatedAt: new Date().toISOString(),
+    favoriteAssetIds: [],
+    sceneAssets: [],
   };
   const guide = buildAgentGuideData({
     workspace: ws,

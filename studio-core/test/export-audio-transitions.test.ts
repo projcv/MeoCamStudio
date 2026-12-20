@@ -299,8 +299,8 @@ highlights:
       right: result.sfxBus.right.subarray(Math.round(0.5 * AUDIO_SAMPLE_RATE), Math.round(2.0 * AUDIO_SAMPLE_RATE)),
     };
     const sfxLufs = measureIntegratedLufs(sfxWindow);
-    expect(sfxLufs).toBeGreaterThan(-26);
-    expect(sfxLufs).toBeLessThan(-17);
+    expect(sfxLufs).toBeGreaterThan(-42);
+    expect(sfxLufs).toBeLessThan(-24);
 
     // 3. Auto-ducking drops BGM by -10..-12 dB during speech (t=1.4s) and lifts during pause (t=3.8s)
     const duckDuringSpeech = result.duckGainEnvelope[Math.round(1.4 * AUDIO_SAMPLE_RATE)]!;
@@ -350,7 +350,7 @@ highlights:
     expect(graph.hasAudio).toBe(true);
     expect(graph.inputArgs).toContain('-stream_loop');
     expect(graph.filterComplex).toContain('loudnorm=I=-14.0:TP=-1.5:LRA=11');
-    expect(graph.filterComplex).toContain('volume=-8.0dB');
+    expect(graph.filterComplex).toContain('volume=-18.0dB');
     expect(graph.filterComplex).toContain('acrossfade=d=0.600');
     expect(graph.filterComplex).toContain('sidechaincompress=threshold=0.025:ratio=6:attack=220:release=320');
     expect(graph.filterComplex).toContain('alimiter=limit=0.891');

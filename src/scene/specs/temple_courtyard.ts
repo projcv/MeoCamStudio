@@ -138,7 +138,6 @@ export const TEMPLE_COURTYARD_SPEC: SceneSpecV3 = {
     dustMotes: 36,
     clutterPool: [
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.44, 0.58, 0.44], minSpacingM: 1.3 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.38, 0.40, 0.38], minSpacingM: 1.2 },
       { meshKind: 'bamboo_basket', category: 'floorClutter', dimsM: [0.46, 0.30, 0.46], minSpacingM: 1.3 },
     ],
   },

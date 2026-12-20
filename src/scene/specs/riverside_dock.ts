@@ -138,7 +138,6 @@ export const RIVERSIDE_DOCK_SPEC: SceneSpecV3 = {
     dustMotes: 34,
     clutterPool: [
       { meshKind: 'bamboo_basket', category: 'floorClutter', dimsM: [0.44, 0.28, 0.44], minSpacingM: 1.2 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.36, 0.38, 0.36], minSpacingM: 1.2 },
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.40, 0.54, 0.40], minSpacingM: 1.2 },
     ],
   },

@@ -21,7 +21,7 @@ import { BGM_ID_SET, SFX_ID_SET } from '../../studio-core/src/registry/ssot';
 
 export const AUDIO_SAMPLE_RATE = 48000;
 export const TARGET_VOICE_LUFS = -14.0;
-export const TARGET_SFX_REL_VOICE_DB = -8.0; // within -6dB..-10dB relative to voice
+export const TARGET_SFX_REL_VOICE_DB = -18.0; // subtle background SFX so dialogue always stays clear
 export const TARGET_BGM_BED_LUFS = -20.5; // unducked BGM bed (~-6.5dB under voice)
 export const BGM_DUCK_DB = -11.0; // within -10dB..-12dB ducking when speech is active
 export const BGM_DUCK_ATTACK_MS = 220; // within 200..350ms
@@ -1026,6 +1026,10 @@ export function mixThreeTrackMasterPcm(options: ThreeTrackMixOptions): ThreeTrac
       duckGainEnvelope[j] = currentDuckGain;
       bgmL[j]! *= currentDuckGain;
       bgmR[j]! *= currentDuckGain;
+      // Also duck SFX gently during active dialogue so beeps/pings never mask speech
+      const sfxDuck = 0.35 + 0.65 * currentDuckGain;
+      sfxL[j]! *= sfxDuck;
+      sfxR[j]! *= sfxDuck;
     }
   }
 

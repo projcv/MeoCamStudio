@@ -100,6 +100,8 @@ export class LocalVieNeuService {
       process.env.VIENEU_PYTHON,
       path.join(this.voiceEngineDir, '.venv', 'Scripts', 'python.exe'),
       path.join(this.voiceEngineDir, '.venv', 'bin', 'python'),
+      'd:\\05. TTS Tool\\VieNeu-TTS\\.venv\\Scripts\\python.exe',
+      'd:\\07. RenderVidTool\\VideoTool\\services\\tts\\.venv\\Scripts\\python.exe',
     ].filter((v): v is string => Boolean(v));
 
     for (const c of candidates) {

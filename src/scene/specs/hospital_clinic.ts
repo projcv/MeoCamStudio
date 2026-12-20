@@ -146,7 +146,7 @@ export const HOSPITAL_CLINIC_SPEC: SceneSpecV3 = {
     { id: 'center', label: 'Giữa phòng khám', pos: [0.05, 0.55], yaw: 0, radiusClear: 0.6 },
     { id: 'partner', label: 'Bệnh nhân / Người nhà', pos: [-0.85, -0.15], yaw: 65, radiusClear: 0.6 },
     { id: 'bedside', label: 'Cạnh giường bệnh', pos: [-0.95, -1.25], yaw: -90, radiusClear: 0.6 },
-    { id: 'chair_spot', label: 'Ghế bác sĩ tư vấn', pos: [2.65, -0.45], yaw: -90, radiusClear: 0.6 },
+    { id: 'chair_spot', label: 'Ghế bác sĩ tư vấn', pos: [0.95, -0.45], yaw: -90, radiusClear: 0.6 },
     { id: 'door_entry', label: 'Cửa phòng khám', pos: [2.35, 1.55], yaw: -90, radiusClear: 0.6 },
   ],
   camVolume: [
@@ -170,7 +170,6 @@ export const HOSPITAL_CLINIC_SPEC: SceneSpecV3 = {
     clutterCount: 3,
     dustMotes: 16,
     clutterPool: [
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.34, 0.42, 0.34], minSpacingM: 1.0 },
       { meshKind: 'book_stack', category: 'floorClutter', dimsM: [0.28, 0.22, 0.24], minSpacingM: 1.0 },
     ],
   },

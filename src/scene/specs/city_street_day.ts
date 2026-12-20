@@ -102,7 +102,7 @@ export const CITY_STREET_DAY_SPEC: SceneSpecV3 = {
     { id: 'center', label: 'Giữa đại lộ ban ngày', pos: [0.0, 0.5], yaw: 0, radiusClear: 0.6 },
     { id: 'partner', label: 'Người qua đường đối diện', pos: [1.65, 0.25], yaw: -85, radiusClear: 0.6 },
     { id: 'bus_stop_front', label: 'Trước trạm xe buýt', pos: [-2.15, -2.6], yaw: 90, radiusClear: 0.6 },
-    { id: 'chair_spot', label: 'Ghế vỉa hè phía đông', pos: [3.05, 2.4], yaw: -90, radiusClear: 0.6 },
+    { id: 'chair_spot', label: 'Ghế vỉa hè phía đông', pos: [1.85, 2.4], yaw: -90, radiusClear: 0.6 },
     { id: 'crosswalk_south', label: 'Ngã tư phía nam', pos: [0.0, 5.4], yaw: 180, radiusClear: 0.6 },
   ],
   camVolume: [
@@ -127,7 +127,6 @@ export const CITY_STREET_DAY_SPEC: SceneSpecV3 = {
     dustMotes: 22,
     clutterPool: [
       { meshKind: 'potted_monstera', category: 'plant', dimsM: [0.56, 1.35, 0.56], minSpacingM: 1.6 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.36, 0.40, 0.36], minSpacingM: 1.4 },
     ],
   },
 };

@@ -119,7 +119,6 @@ export const ALLEY_FOG_SPEC: SceneSpecV3 = {
     clutterPool: [
       { meshKind: 'ceramic_jar', category: 'floorClutter', dimsM: [0.38, 0.50, 0.38], minSpacingM: 0.9 },
       { meshKind: 'bamboo_basket', category: 'floorClutter', dimsM: [0.40, 0.30, 0.40], minSpacingM: 0.9 },
-      { meshKind: 'low_stool', category: 'floorClutter', dimsM: [0.34, 0.36, 0.34], minSpacingM: 0.9 },
     ],
   },
 };

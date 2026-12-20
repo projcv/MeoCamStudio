@@ -475,9 +475,9 @@ export const TOKENS = {
   safeArea: {
     short9x16: {
       bottomRatio: 0.2,
-      rightRatio: 0.15,
-      topRatio: 0.08,
-      leftRatio: 0.06,
+      rightRatio: 0,
+      topRatio: 0.04,
+      leftRatio: 0.02,
     },
   },
 
