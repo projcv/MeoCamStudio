@@ -15,17 +15,34 @@ const _right = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _rollQuat = new THREE.Quaternion();
 
-function applyEasing(t: number, easing: CameraPresetConfig['easing']): number {
+export function easeInOutCubic(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return clamped < 0.5
+    ? 4 * clamped * clamped * clamped
+    : 1 - Math.pow(-2 * clamped + 2, 3) / 2;
+}
+
+export function easeInOutSine(t: number): number {
+  const clamped = Math.max(0, Math.min(1, t));
+  return 0.5 - 0.5 * Math.cos(Math.PI * clamped);
+}
+
+export function applyCameraEasing(t: number, easing: CameraPresetConfig['easing']): number {
   const clamped = Math.max(0, Math.min(1, t));
   if (easing === 'easeInOutCubic') {
-    return clamped < 0.5
-      ? 4 * clamped * clamped * clamped
-      : 1 - Math.pow(-2 * clamped + 2, 3) / 2;
+    return easeInOutCubic(clamped);
+  }
+  if (easing === 'easeInOutSine') {
+    return easeInOutSine(clamped);
   }
   if (easing === 'easeOutQuart') {
     return 1 - Math.pow(1 - clamped, 4);
   }
   return clamped;
+}
+
+function applyEasing(t: number, easing: CameraPresetConfig['easing']): number {
+  return applyCameraEasing(t, easing);
 }
 
 export function getCameraPreset(intent: CameraIntent, aspect: AspectMode): CameraPresetConfig {
@@ -194,7 +211,16 @@ export function applyCameraRigFrame(
     const relZ = _pos.z - _target.z;
     const baseRadius = Math.hypot(relX, relZ);
     const startAngle = Math.atan2(relX, relZ);
-    const angle = startAngle + (eased - 0.5) * 0.85;
+    // Bounded smooth orbit: easeInOutSine, sweep 35°-55°, peak angular speed <= 18°/sec
+    const shotDurationSec = Math.max(0.25, durationFrames / fps);
+    const maxSweepDegByPeakSpeed = (18 * shotDurationSec) / (Math.PI * 0.5);
+    const targetSweepDeg = THREE.MathUtils.clamp(
+      Math.min(48, maxSweepDegByPeakSpeed),
+      Math.min(35, Math.max(10, maxSweepDegByPeakSpeed)),
+      55
+    );
+    const orbitEased = easeInOutSine(progress);
+    const angle = startAngle + (orbitEased - 0.5) * THREE.MathUtils.degToRad(targetSweepDeg);
     _pos.x = _target.x + Math.sin(angle) * baseRadius;
     _pos.z = _target.z + Math.cos(angle) * baseRadius;
   } else if (params.intent === 'establishing_wide') {
@@ -340,6 +366,10 @@ export interface SmartWallClampParams {
   subjectForwardYawRad?: number;
   /** Require keeping camera in front of subject when sweeping azimuth */
   enforceFrontHemisphere?: boolean;
+  /** Optional locked 180-degree dialogue axis side normal [nx, nz] */
+  dialogueAxisNormalXZ?: readonly [number, number] | null;
+  /** Optional dialogue pair midpoint [mx, mz] for 180-degree side check */
+  dialogueAxisOriginXZ?: readonly [number, number] | null;
 }
 
 export interface SmartWallClampResult {
@@ -406,7 +436,14 @@ export function solveSmartWallClampedPosition(
   const fwdZ =
     params.subjectForwardYawRad !== undefined ? Math.cos(params.subjectForwardYawRad) : 1;
 
+  const axisN = params.dialogueAxisNormalXZ;
+  const axisO = params.dialogueAxisOriginXZ;
+
   const frontOk = (cx: number, cz: number): boolean => {
+    if (axisN && axisO) {
+      const sideDot = (cx - axisO[0]) * axisN[0] + (cz - axisO[1]) * axisN[1];
+      if (sideDot < 0.08) return false;
+    }
     if (!params.enforceFrontHemisphere || params.subjectForwardYawRad === undefined) return true;
     const vx = cx - tx;
     const vz = cz - tz;
@@ -548,6 +585,12 @@ export interface DynamicFramingInput {
   hasExplicitOrient?: boolean;
   /** Deterministic normalized shot progress [0..1] for smooth slow push-in motion */
   pushProgress01?: number;
+  /** Optional locked 180-degree dialogue axis side normal [nx, nz] */
+  dialogueAxisNormalXZ?: readonly [number, number] | null;
+  /** Optional explicit azimuth override in radians (used for pre-validated continuous arcs) */
+  azimuthOverrideRad?: number;
+  /** Optional explicit elevation delta in radians (used for pre-validated poses) */
+  elevationOffsetRad?: number;
 }
 
 export interface DynamicFramingSolution {
@@ -621,7 +664,7 @@ export function solveDynamicBoundingBoxFraming(
     reveal_pullback: { p9x16: 2.20, p16x9: 1.90, fov: 48, elDeg: 7 },
     readable_action: { p9x16: 1.95, p16x9: 1.68, fov: 45, elDeg: 5 },
     orbit: { p9x16: 1.95, p16x9: 1.70, fov: 45, elDeg: 6 },
-    ots: { p9x16: 1.85, p16x9: 1.55, fov: 44, elDeg: 4 },
+    ots: { p9x16: 1.82, p16x9: 1.55, fov: 44, elDeg: isPortrait ? 7.5 : 4.5 },
     reaction: { p9x16: 1.48, p16x9: 1.28, fov: 42, elDeg: 3 },
     insert: { p9x16: 1.38, p16x9: 1.20, fov: 40, elDeg: 4 },
     low_angle: { p9x16: 1.88, p16x9: 1.62, fov: 45, elDeg: -7 },
@@ -643,7 +686,7 @@ export function solveDynamicBoundingBoxFraming(
   // Subtle deterministic slow push-in (3.5%) so shots feel alive without jitter
   if (typeof input.pushProgress01 === 'number' && input.pushProgress01 >= 0) {
     const p = THREE.MathUtils.clamp(input.pushProgress01, 0, 1);
-    const easedPush = 0.5 - 0.5 * Math.cos(Math.PI * p); // easeInOutSine
+    const easedPush = easeInOutSine(p);
     desiredDist *= 1.02 - easedPush * 0.045;
   }
 
@@ -664,37 +707,56 @@ export function solveDynamicBoundingBoxFraming(
     desiredDist = Math.max(desiredDist, hFitDist);
   }
 
+  // Compute dialogue pair midpoint & 180-degree axis normal if partner exists
+  const dialogueOriginXZ: readonly [number, number] | null = input.secondarySubjectWorld
+    ? [
+        (sx + input.secondarySubjectWorld[0]) * 0.5,
+        (sz + input.secondarySubjectWorld[2]) * 0.5,
+      ]
+    : null;
+  const axisNormalXZ = input.dialogueAxisNormalXZ ?? null;
+
   // Compute horizontal look anchor & azimuth
   let ax = sx;
   let az = sz;
   let azimuthRad: number;
-  let elevationRad = THREE.MathUtils.degToRad(cfg.elDeg);
+  let elevationRad = THREE.MathUtils.degToRad(cfg.elDeg) + (input.elevationOffsetRad ?? 0);
   let otsForegroundEdgeFraction: number | null = null;
 
   if (input.intent === 'ots' && input.secondarySubjectWorld) {
-    // Standardized OTS dialogue framing:
-    // Position camera behind the foreground listener's outer shoulder so foreground actor occupies
-    // at most 20–25% of the frame edge while speaker's face stays unobstructed near center.
+    // Standardized OTS dialogue framing (15–22% foreground edge on 9:16, 180-degree axis locked):
     const [fx, , fz] = input.secondarySubjectWorld;
     const toSpeakerX = sx - fx;
     const toSpeakerZ = sz - fz;
     const pairDist = Math.max(0.95, Math.hypot(toSpeakerX, toSpeakerZ));
     // Direction from speaker back toward foreground actor (camera sits behind foreground actor)
     const backYaw = Math.atan2(fx - sx, fz - sz);
-    // Pick consistent shoulder side (camera right-of-foreground so foreground sits in left/right 20–25% edge)
-    const sideSign = sx >= fx ? -1 : 1;
-    // Dynamic angular offset from portrait/landscape horizontal FOV so foreground sits cleanly in outer 20–25%
     const hFovRad = 2 * Math.atan(Math.tan(halfFovRad) * aspectRatio);
-    // Foreground should project to outer 18–23% edge on 9:16 so it NEVER blocks speaker face
+    // Lateral offset calibrated so foreground sits cleanly in outer 15–22% on 9:16
     const lateralOffsetRad = isPortrait
-      ? THREE.MathUtils.clamp(hFovRad * 0.68, 0.30, 0.48)
-      : THREE.MathUtils.clamp(hFovRad * 0.36, 0.24, 0.38);
+      ? THREE.MathUtils.clamp(hFovRad * 0.74, 0.34, 0.52)
+      : THREE.MathUtils.clamp(hFovRad * 0.38, 0.25, 0.40);
 
-    azimuthRad = backYaw + sideSign * lateralOffsetRad;
-    // Keep camera well behind foreground actor (at least pairDist + 1.15m) so foreground doesn't block lens
-    desiredDist = Math.max(desiredDist, pairDist + (isPortrait ? 1.35 : 1.05));
-    // Slight look bias toward midpoint (8% on 9:16, 16% on 16:9) so speaker stays cleanly centered
-    const otsBlend = isPortrait ? 0.08 : 0.16;
+    // Choose shoulder side that strictly obeys the locked 180-degree dialogue axis when provided
+    let sideSign = sx >= fx ? -1 : 1;
+    if (axisNormalXZ && dialogueOriginXZ) {
+      const azPlus = backYaw + lateralOffsetRad;
+      const azMinus = backYaw - lateralOffsetRad;
+      const probeDist = Math.max(desiredDist, pairDist + (isPortrait ? 1.45 : 1.1));
+      const dotPlus =
+        (sx + Math.sin(azPlus) * probeDist - dialogueOriginXZ[0]) * axisNormalXZ[0] +
+        (sz + Math.cos(azPlus) * probeDist - dialogueOriginXZ[1]) * axisNormalXZ[1];
+      const dotMinus =
+        (sx + Math.sin(azMinus) * probeDist - dialogueOriginXZ[0]) * axisNormalXZ[0] +
+        (sz + Math.cos(azMinus) * probeDist - dialogueOriginXZ[1]) * axisNormalXZ[1];
+      sideSign = dotPlus >= dotMinus ? 1 : -1;
+    }
+
+    azimuthRad = input.azimuthOverrideRad ?? backYaw + sideSign * lateralOffsetRad;
+    // Keep camera well behind foreground actor so foreground doesn't block lens
+    desiredDist = Math.max(desiredDist, pairDist + (isPortrait ? 1.45 : 1.1));
+    // Slight look bias toward midpoint (6% on 9:16, 15% on 16:9) so speaker face & hands stay completely clear
+    const otsBlend = isPortrait ? 0.06 : 0.15;
     ax = sx * (1 - otsBlend) + fx * otsBlend;
     az = sz * (1 - otsBlend) + fz * otsBlend;
   } else {
@@ -712,7 +774,9 @@ export function solveDynamicBoundingBoxFraming(
       az = sz * (1 - partnerBlend) + input.secondarySubjectWorld[2] * partnerBlend;
     }
 
-    if (input.hintCameraPos) {
+    if (input.azimuthOverrideRad !== undefined) {
+      azimuthRad = input.azimuthOverrideRad;
+    } else if (input.hintCameraPos) {
       const hdx = input.hintCameraPos[0] - ax;
       const hdz = input.hintCameraPos[2] - az;
       if (Math.hypot(hdx, hdz) > 0.08) {
@@ -724,8 +788,8 @@ export function solveDynamicBoundingBoxFraming(
       azimuthRad = input.subjectYawRad + (input.intent === 'reaction' ? 0.14 : 0.26);
     }
 
-    // Strict frontal hemisphere safeguard (unless explicit pan/tilt or insert)
-    if (!input.hasExplicitOrient && input.intent !== 'insert') {
+    // Strict frontal hemisphere safeguard (unless explicit pan/tilt, insert, or explicit azimuthOverride)
+    if (input.azimuthOverrideRad === undefined && !input.hasExplicitOrient && input.intent !== 'insert') {
       const dotFront =
         Math.sin(azimuthRad) * Math.sin(input.subjectYawRad) +
         Math.cos(azimuthRad) * Math.cos(input.subjectYawRad);
@@ -742,13 +806,78 @@ export function solveDynamicBoundingBoxFraming(
         azimuthRad = input.subjectYawRad + sideSign * (input.intent === 'reaction' ? 0.18 : 0.34);
       }
     }
+
+    // Enforce locked 180-degree dialogue axis side if provided (mirrors azimuth to locked hemisphere)
+    if (input.azimuthOverrideRad === undefined && axisNormalXZ && dialogueOriginXZ) {
+      const testX = ax + Math.sin(azimuthRad) * desiredDist;
+      const testZ = az + Math.cos(azimuthRad) * desiredDist;
+      const sideDot =
+        (testX - dialogueOriginXZ[0]) * axisNormalXZ[0] +
+        (testZ - dialogueOriginXZ[1]) * axisNormalXZ[1];
+      if (sideDot < 0.12) {
+        const normalYaw = Math.atan2(axisNormalXZ[0], axisNormalXZ[1]);
+        const relOffset = Math.atan2(
+          Math.sin(azimuthRad - normalYaw),
+          Math.cos(azimuthRad - normalYaw)
+        );
+        // Fold azimuth onto the locked side within ±58° of the dialogue axis normal
+        azimuthRad = normalYaw + THREE.MathUtils.clamp(relOffset * 0.45, -0.85, 0.85);
+      }
+    }
+
+    // Clean 9:16 Close-Up Framing (`reaction` / `insert` with nearby `partner`):
+    // Shift camera azimuth by 8°–15° so partner is pushed cleanly out of the 9:16 frame edge
+    // instead of 1/3 face/eye peeking into the frame!
+    if (
+      input.azimuthOverrideRad === undefined &&
+      isPortrait &&
+      (input.intent === 'reaction' || input.intent === 'insert') &&
+      input.secondarySubjectWorld
+    ) {
+      const [px, py, pz] = input.secondarySubjectWorld;
+      const probeY = Math.max(sy + 0.42, sy + charHeightM * 0.65);
+      const evalPartnerNdcX = (candAz: number): number => {
+        const cPos: [number, number, number] = [
+          ax + Math.sin(candAz) * desiredDist,
+          probeY,
+          az + Math.cos(candAz) * desiredDist,
+        ];
+        const pProj = projectTopFraction(cPos, [ax, sy + charHeightM * 0.62, az], fovDeg, aspectRatio, [
+          px,
+          py + charHeightM * 0.68,
+          pz,
+        ]);
+        // Distance from center in NDC units (1.0 = frame edge, > 1.25 = cleanly outside including head radius)
+        return Math.abs(pProj.screenX * 2 - 1);
+      };
+
+      const baseNdcDist = evalPartnerNdcX(azimuthRad);
+      if (baseNdcDist < 1.32) {
+        const shiftRad = THREE.MathUtils.degToRad(13); // within 8°–15° budget
+        const candPlus = azimuthRad + shiftRad;
+        const candMinus = azimuthRad - shiftRad;
+        const axisOk = (candAz: number): boolean => {
+          if (!axisNormalXZ || !dialogueOriginXZ) return true;
+          const cxT = ax + Math.sin(candAz) * desiredDist;
+          const czT = az + Math.cos(candAz) * desiredDist;
+          return (
+            (cxT - dialogueOriginXZ[0]) * axisNormalXZ[0] +
+              (czT - dialogueOriginXZ[1]) * axisNormalXZ[1] >
+            0.12
+          );
+        };
+        const plusScore = axisOk(candPlus) ? evalPartnerNdcX(candPlus) : -1;
+        const minusScore = axisOk(candMinus) ? evalPartnerNdcX(candMinus) : -1;
+        if (plusScore >= minusScore && plusScore > baseNdcDist) {
+          azimuthRad = candPlus;
+        } else if (minusScore > baseNdcDist) {
+          azimuthRad = candMinus;
+        }
+      }
+    }
   }
 
   // Analytical vertical target to place headTopY cleanly at `inv.targetTopFraction`
-  // For a camera looking horizontally at `targetY` from distance `d` with vertical half-FOV `halfFov`:
-  //   topFraction = 0.5 - (headTopY - targetY) / (2 * d * tan(halfFov))
-  // => headTopY - targetY = (0.5 - targetTopFraction) * 2 * d * tan(halfFov)
-  // => targetY = headTopY - (1 - 2 * targetTopFraction) * d * tan(halfFov)
   const computeTargetYForHeadroom = (distM: number, fovD: number, targetTopFrac: number): number => {
     const halfSpan = distM * Math.tan(THREE.MathUtils.degToRad(fovD * 0.5));
     const desiredHeadOffsetAboveCenter = (1 - 2 * targetTopFrac) * halfSpan;
@@ -777,6 +906,8 @@ export function solveDynamicBoundingBoxFraming(
       aspect: input.aspect,
       subjectForwardYawRad: input.subjectYawRad,
       enforceFrontHemisphere: !input.hasExplicitOrient && input.intent !== 'insert' && input.intent !== 'ots',
+      dialogueAxisNormalXZ: axisNormalXZ,
+      dialogueAxisOriginXZ: dialogueOriginXZ,
     });
     camPos = [wallClamp.position[0], wallClamp.position[1], wallClamp.position[2]];
   }
@@ -828,7 +959,7 @@ export function solveDynamicBoundingBoxFraming(
     proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, [sx, headTopY, sz]);
   }
 
-  // Verify OTS foreground actor occupies <= 25% of frame edge & doesn't occlude speaker face
+  // Verify OTS foreground actor occupies 15–22% (strictly <= 22% on 9:16) of frame edge & doesn't occlude speaker face
   if (input.intent === 'ots' && input.secondarySubjectWorld) {
     const [fx, fy, fz] = input.secondarySubjectWorld;
     const measureOtsEdge = (tPos: [number, number, number]): { edge: number; fgScreenX: number } => {
@@ -847,18 +978,18 @@ export function solveDynamicBoundingBoxFraming(
     };
 
     let m = measureOtsEdge(target);
-    // If wall clamping pushed foreground past 24% on 9:16, pan target slightly away from foreground shoulder
-    if (isPortrait && m.edge > 0.24) {
+    // If wall clamping pushed foreground past 21.5% on 9:16, pan target cleanly away from foreground shoulder
+    if (isPortrait && m.edge > 0.215) {
       const fwdX = target[0] - camPos[0];
       const fwdZ = target[2] - camPos[2];
       const fwdLen = Math.max(0.1, Math.hypot(fwdX, fwdZ));
-      // Camera right vector in XZ plane: ( -fwdZ, fwdX ) / fwdLen
+      // Camera right vector in XZ plane: (-fwdZ, fwdX) / fwdLen
       const rightX = -fwdZ / fwdLen;
       const rightZ = fwdX / fwdLen;
-      const shiftDir = m.fgScreenX < 0.5 ? 1 : -1; // pan right if fg is on left, pan left if fg is on right
+      const shiftDir = m.fgScreenX < 0.5 ? 1 : -1;
       const halfWidthAtTarget =
         fwdLen * Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5)) * aspectRatio;
-      const neededShift = (m.edge - 0.20) * 2 * halfWidthAtTarget * 0.72;
+      const neededShift = (m.edge - 0.175) * 2 * halfWidthAtTarget * 0.85;
       const shiftedTarget: [number, number, number] = [
         target[0] + rightX * shiftDir * neededShift,
         target[1],

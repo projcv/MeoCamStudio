@@ -292,10 +292,12 @@ function buildShotRangePlan(
     prevIntent = cameraIntent;
   }
 
-  // Auto-split any long shot (> 3.9s) at word boundaries so pacing stays dynamic
-  // (avg 1.5–3.5s, never > 4s static / > 7s moving, <= 35% static camera ratio)
-  // Sub-shots only alternate between stable framings (no pull-back / establishing drifts),
-  // so a single sentence never "breathes" in and out between wide and close.
+  // Shot Lock & Continuity:
+  // Each dialogue line MUST own ONE consistent camera configuration (or ONE continuous trajectory
+  // from t = 0 to t = duration). NEVER split a single dialogue line mid-sentence and NEVER reset
+  // camera intent when an `act=` sequence (`pick_up`, `read`, `put_down`, etc.) finishes.
+  // Only multi-line grouped shots (> 3.9s with >= 2 lines and no active `act=` chain) may be
+  // split strictly AT line boundaries.
   const SUB_SHOT_INTENTS: readonly CameraIntent[] = [
     'readable_action',
     'reaction',
@@ -305,47 +307,72 @@ function buildShotRangePlan(
   const splitShots: Shot[] = [];
   for (const shot of shots) {
     const dur = shot.time.end_sec - shot.time.start_sec;
+    const isSingleDialogueLine = shot.line_ids.length <= 1;
+    const hasActSequence = (shot.act?.length ?? 0) > 0;
+    const isContinuousCamMove =
+      shot.camera_intent === 'orbit' ||
+      shot.camera_intent === 'reveal_pullback' ||
+      Boolean(
+        shot.camera_params?.dolly ||
+          shot.camera_params?.pan ||
+          shot.camera_params?.tilt
+      );
     const isLocomoting =
       shot.action === 'run' ||
       shot.action === 'walk' ||
       Boolean(shot.act?.some((st) => st.verb === 'walk_to' || st.verb === 'run_to'));
-    // Keep one continuous stable shot while a character is running/walking so camera never zooms in/out mid-stride
-    if (dur <= 3.9 || shot.locked || (isLocomoting && dur <= 7.0)) {
+
+    if (
+      dur <= 3.9 ||
+      shot.locked ||
+      isSingleDialogueLine ||
+      hasActSequence ||
+      isContinuousCamMove ||
+      isLocomoting
+    ) {
       splitShots.push(shot);
       continue;
     }
-    const targetParts = Math.max(2, Math.min(4, Math.ceil(dur / 3.2)));
-    const spanSec = dur / targetParts;
-    // Collect word timestamps for snapping cut points cleanly to word boundaries
-    const allWords = shot.line_ids
-      .flatMap((id) => timingMap.get(id)?.words ?? [])
-      .map((w) => w.e - baseTimeOffset)
-      .filter((t) => t > shot.time.start_sec + 0.8 && t < shot.time.end_sec - 0.8);
 
-    const cutPoints: number[] = [shot.time.start_sec];
-    for (let p = 1; p < targetParts; p++) {
-      const ideal = shot.time.start_sec + spanSec * p;
-      let snapped = ideal;
-      let bestDist = Infinity;
-      for (const wt of allWords) {
-        const d = Math.abs(wt - ideal);
-        if (d < bestDist && wt > cutPoints[cutPoints.length - 1]! + 0.8 && wt < shot.time.end_sec - 0.8) {
-          bestDist = d;
-          snapped = wt;
-        }
-      }
-      if (snapped > cutPoints[cutPoints.length - 1]! + 0.75) {
-        cutPoints.push(Number(snapped.toFixed(3)));
+    // Multi-line shot (> 1 line, no act=): split cleanly AT line boundaries only (never mid-line!)
+    const lineBoundaries: number[] = [shot.time.start_sec];
+    for (let li = 1; li < shot.line_ids.length; li++) {
+      const lt = timingMap.get(shot.line_ids[li]!);
+      if (!lt) continue;
+      const boundarySec = Number(Math.max(shot.time.start_sec, lt.start - baseTimeOffset).toFixed(3));
+      const prevBoundary = lineBoundaries[lineBoundaries.length - 1]!;
+      if (boundarySec - prevBoundary >= 1.2 && shot.time.end_sec - boundarySec >= 0.8) {
+        lineBoundaries.push(boundarySec);
       }
     }
-    cutPoints.push(shot.time.end_sec);
+    lineBoundaries.push(shot.time.end_sec);
 
-    for (let p = 0; p < cutPoints.length - 1; p++) {
-      const sSec = cutPoints[p]!;
-      const eSec = cutPoints[p + 1]!;
+    if (lineBoundaries.length <= 2) {
+      splitShots.push(shot);
+      continue;
+    }
+
+    let lineCursor = 0;
+    for (let p = 0; p < lineBoundaries.length - 1; p++) {
+      const sSec = lineBoundaries[p]!;
+      const eSec = lineBoundaries[p + 1]!;
       const sFrame = Math.round(sSec * fps);
       const eFrame = Math.max(sFrame + 2, Math.round(eSec * fps));
-      const baseIntent = p === 0 ? shot.camera_intent : SUB_SHOT_INTENTS[(splitShots.length + p) % SUB_SHOT_INTENTS.length]!;
+      const partLineIds: string[] = [];
+      while (lineCursor < shot.line_ids.length) {
+        const lid = shot.line_ids[lineCursor]!;
+        const lt = timingMap.get(lid);
+        const relStart = lt ? lt.start - baseTimeOffset : sSec;
+        if (p < lineBoundaries.length - 2 && relStart >= eSec - 0.05 && partLineIds.length > 0) {
+          break;
+        }
+        partLineIds.push(lid);
+        lineCursor++;
+      }
+      const baseIntent =
+        p === 0
+          ? shot.camera_intent
+          : SUB_SHOT_INTENTS[(splitShots.length + p) % SUB_SHOT_INTENTS.length]!;
       const nextIntent: CameraIntent =
         splitShots.length > 0 && splitShots[splitShots.length - 1]!.camera_intent === baseIntent
           ? SUB_SHOT_INTENTS[(splitShots.length + p + 1) % SUB_SHOT_INTENTS.length]!
@@ -353,6 +380,7 @@ function buildShotRangePlan(
       splitShots.push({
         ...shot,
         shot_id: `S${String(splitShots.length + 1).padStart(3, '0')}`,
+        line_ids: partLineIds.length > 0 ? partLineIds : shot.line_ids,
         camera_intent: nextIntent,
         time: {
           start_sec: Number(sSec.toFixed(3)),
@@ -360,7 +388,6 @@ function buildShotRangePlan(
           start_frame: sFrame,
           end_frame: eFrame,
         },
-        // Only run walk_to/act chain on first sub-shot to avoid replaying from start
         act: p === 0 ? shot.act : [],
       });
     }

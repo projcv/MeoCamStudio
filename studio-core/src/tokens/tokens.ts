@@ -106,7 +106,7 @@ export interface CameraPresetConfig {
   readonly elevation: 'low' | 'eye' | 'high';
   readonly angleBand: 'front' | 'three_quarter' | 'side' | 'over_shoulder' | 'orbit';
   readonly durationFrames: number;
-  readonly easing: 'linear' | 'easeInOutCubic' | 'easeOutQuart';
+  readonly easing: 'linear' | 'easeInOutCubic' | 'easeInOutSine' | 'easeOutQuart';
 }
 
 export const TOKENS = {
@@ -347,7 +347,7 @@ export const TOKENS = {
         elevation: 'eye',
         angleBand: 'orbit',
         durationFrames: 32,
-        easing: 'linear',
+        easing: 'easeInOutSine',
       },
       ots: {
         position: [-2.2, 2.15, 3.6],
@@ -432,7 +432,7 @@ export const TOKENS = {
         elevation: 'eye',
         angleBand: 'orbit',
         durationFrames: 30,
-        easing: 'linear',
+        easing: 'easeInOutSine',
       },
       ots: {
         position: [-1.7, 2.05, 4.4],

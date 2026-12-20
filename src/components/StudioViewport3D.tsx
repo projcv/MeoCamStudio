@@ -34,8 +34,12 @@ import {
 } from '../studio/sceneTransition';
 import {
   applyCameraRigFrame,
-  solveDynamicBoundingBoxFraming,
 } from '../../studio-core/src/engine/CameraRig3D';
+import {
+  CinematicCameraController,
+  collectSceneCameraObstacles,
+  type SceneCameraObstacles,
+} from '../../studio-core/src/engine/CinematicCameraController';
 import { WorkshopStage3D } from '../../studio-core/src/engine/creator/WorkshopStage3D';
 import { OcclusionFadeController } from '../../studio-core/src/engine/creator/occlusionFade';
 import {
@@ -531,6 +535,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
       let workshopTransitionFrom: WorkshopCameraPose | null = null;
       let workshopTransitionStep: number = WORKSHOP.camera.transitionFrames;
       let lastWorkshopPose: WorkshopCameraPose | null = null;
+
+      // System-wide Cinematic Camera Controller (Shot Lock + Critically Damped Spring + Pre-Validated Furniture LOS)
+      const cinematicCamController = new CinematicCameraController();
+      const sceneObstaclesCache = new Map<string, SceneCameraObstacles>();
+      let lastCameraPlanSignature = '';
 
       // Scene Studio V3 interactive demo prop rig (tea-stand + table teacup + wooden stool, hidden in idle!)
       const sceneV3DemoRoot = new THREE.Group();
@@ -2344,35 +2353,42 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           1.72,
           rawHeadTopVec.y - primaryActor.root.position.y + 0.18
         );
-        // Avoid over-the-shoulder back shots on narrow 9:16 dialogue; use frontal 3/4 two-shot
-        const effectiveCameraIntent =
-          aspect === '9x16' && hasPartner && cameraToRun === 'ots'
-            ? 'readable_action'
-            : cameraToRun;
-        applyCameraRigFrame(camera, {
-          intent: effectiveCameraIntent,
-          aspect,
-          shotLocalFrame,
-          shotTotalFrames,
-          fps: activePlanForEval.fps,
-          orbitOffsetAzimuth: customShot ? 0 : orbitRef.current.azimuth,
-          orbitOffsetElevation: customShot ? 0 : orbitRef.current.elevation,
-          orbitZoomScale: customShot ? 1 : orbitRef.current.zoom,
-          subjectAnchorWorld: [
-            stableCenterX,
-            stableFeetY,
-            stableCenterZ,
-          ],
-          secondarySubjectWorld,
-          targetWorldOverride,
-          cameraParams: shot.camera_params,
-          roomBounds: useV2Stage
-            ? { minX: -6.8, maxX: 6.8, minY: 0.45, maxY: 5.8, minZ: -6.8, maxZ: 7.8 }
-            : v3RoomBounds,
-        });
-        if (!useV2Stage) {
-          // CỤM 2 — Smart Bounding-Box Framing (9:16 & 16:9), Headroom Invariant,
-          // Standardized OTS dialogue framing, and Azimuth/Elevation-First Wall Anti-Clipping.
+        // Clean 9:16 & 16:9 native framing: `ots` is now natively framed at 15–22% edge with 180-degree axis lock
+        const effectiveCameraIntent = cameraToRun;
+        if (useV2Stage) {
+          applyCameraRigFrame(camera, {
+            intent: effectiveCameraIntent,
+            aspect,
+            shotLocalFrame,
+            shotTotalFrames,
+            fps: activePlanForEval.fps,
+            orbitOffsetAzimuth: customShot ? 0 : orbitRef.current.azimuth,
+            orbitOffsetElevation: customShot ? 0 : orbitRef.current.elevation,
+            orbitZoomScale: customShot ? 1 : orbitRef.current.zoom,
+            subjectAnchorWorld: [stableCenterX, stableFeetY, stableCenterZ],
+            secondarySubjectWorld,
+            targetWorldOverride,
+            cameraParams: shot.camera_params,
+            roomBounds: { minX: -6.8, maxX: 6.8, minY: 0.45, maxY: 5.8, minZ: -6.8, maxZ: 7.8 },
+          });
+        } else {
+          // Reset controller cleanly only when switching episode/plan (never mid-episode!)
+          const planSig = `${activePlanForEval.slug}:${activePlanForEval.format}:${activePlanForEval.shots.length}`;
+          if (lastCameraPlanSignature !== planSig) {
+            lastCameraPlanSignature = planSig;
+            cinematicCamController.reset();
+          }
+
+          // Cache static scene furniture + wall meshes ONCE per V3 scene (zero per-frame traversal)
+          let obstacles: SceneCameraObstacles | undefined;
+          if (activeBuiltV3) {
+            obstacles = sceneObstaclesCache.get(activeSceneV3Key);
+            if (!obstacles) {
+              obstacles = collectSceneCameraObstacles(activeBuiltV3.root);
+              sceneObstaclesCache.set(activeSceneV3Key, obstacles);
+            }
+          }
+
           const isReactionShot = effectiveCameraIntent === 'reaction';
           const actorCount = isReactionShot
             ? 1
@@ -2381,60 +2397,60 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           const hasExplicitCamOrient = Boolean(
             shot.camera_params?.pan || shot.camera_params?.tilt || shot.camera_params?.dutch_angle
           );
-          const savedQuat = camera.quaternion.clone();
 
-          const subjectFeetWorld: [number, number, number] = targetWorldOverride
-            ? [targetWorldOverride[0], targetWorldOverride[1], targetWorldOverride[2]]
-            : [
-                stableCenterX,
-                stableFeetY,
-                stableCenterZ,
-              ];
+          const subjectFeetWorld: [number, number, number] = [
+            stableCenterX,
+            stableFeetY,
+            stableCenterZ,
+          ];
           const headRadiusM = primaryActor.getHeadRadiusMeters();
 
-          // Convert CameraRig3D's native-unit camera hint into V3 real-meter directional hint
-          const hintCamPos: [number, number, number] = [
-            subjectFeetWorld[0] + (camera.position.x - subjectFeetWorld[0]) * meterScale * 1.4,
-            subjectFeetWorld[1] + (camera.position.y - subjectFeetWorld[1]) * meterScale * 1.15,
-            subjectFeetWorld[2] + (camera.position.z - subjectFeetWorld[2]) * meterScale * 1.4,
-          ];
-
-          const framingSolution = solveDynamicBoundingBoxFraming({
-            intent: effectiveCameraIntent,
+          // Evaluate shot-locked, pre-validated, critically-damped cinematic camera frame
+          const camEval = cinematicCamController.evaluateAndApply(camera, {
+            shotId: shot.shot_id,
+            env: shot.env,
             aspect,
+            intent: effectiveCameraIntent,
+            speaker: shot.speaker,
+            partner: hasPartner ? shot.partner : null,
+            shotLocalFrame,
+            shotTotalFrames,
+            globalFrame: frame,
+            fps: activePlanForEval.fps,
             subjectFeetWorld,
             headTopWorldY: stableHeadTopY,
             headRadiusM,
             subjectYawRad: primaryActor.root.rotation.y,
-            hintCameraPos: isLocomotingShot ? undefined : hintCamPos,
             secondarySubjectWorld: hasPartner ? secondarySubjectWorld : null,
+            targetWorldOverride: targetWorldOverride ?? null,
             actorCount,
             roomBounds: v3RoomBounds,
-            hasExplicitOrient: hasExplicitCamOrient,
-            pushProgress01: shotTotalFrames > 1 ? shotLocalFrame / (shotTotalFrames - 1) : 0,
+            clampCamVolume:
+              activeBuiltV3 && activeBuiltV3.spec.camVolume.length > 0
+                ? (pos) => clampToCamVolume(activeBuiltV3!.spec, pos)
+                : null,
+            cameraParams: shot.camera_params,
+            furnitureMeshes: obstacles?.furnitureMeshes ?? [],
+            wallMeshes: obstacles?.wallMeshes ?? [],
+            userOrbitAzimuth: customShot ? 0 : orbitRef.current.azimuth,
+            userOrbitElevation: customShot ? 0 : orbitRef.current.elevation,
+            userOrbitZoom: customShot ? 1 : orbitRef.current.zoom,
           });
 
-          let [cx, cy, cz] = framingSolution.position;
-          const [ax, targetY, az] = framingSolution.target;
-          const ay = subjectFeetWorld[1];
-
-          // Secondary strict clamp inside V3 multi-box camVolume union if defined
-          if (activeBuiltV3 && activeBuiltV3.spec.camVolume.length > 0) {
-            const clamped = clampToCamVolume(activeBuiltV3.spec, [cx, cy, cz]);
-            cx = clamped[0];
-            cy = clamped[1];
-            cz = clamped[2];
+          // Apply pre-validated cutaway walls cleanly (zero per-frame furniture teleporting or Y-flipping!)
+          if (activeBuiltV3) {
+            activeBuiltV3.setCutawayWalls(
+              camEval.blockingWalls as Parameters<BuiltSceneV3['setCutawayWalls']>[0]
+            );
           }
-          camera.position.set(cx, cy, cz);
 
-          // Post-clamp frontal safeguard: for solo speakers (no partner, not walking/opening door),
-          // guarantee they face within ~38° of the camera (postDot >= 0.78) so outro/monologues NEVER turn sideways or away!
+          // Post-clamp frontal safeguard for solo monologues (not walking/opening door)
           if (!hasExplicitCamOrient && !hasPartner && cameraToRun !== 'insert') {
             const spkX = primaryActor.root.position.x;
             const spkZ = primaryActor.root.position.z;
             const spkYaw = primaryActor.root.rotation.y;
-            const toCamX = cx - spkX;
-            const toCamZ = cz - spkZ;
+            const toCamX = camera.position.x - spkX;
+            const toCamZ = camera.position.z - spkZ;
             const toCamLen = Math.hypot(toCamX, toCamZ) || 1;
             const postDot = (Math.sin(spkYaw) * toCamX + Math.cos(spkYaw) * toCamZ) / toCamLen;
             const isLocomoting =
@@ -2446,106 +2462,6 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               const faceCamYaw = Math.atan2(toCamX, toCamZ);
               primaryActor.root.rotation.y = faceCamYaw;
               primaryActor.root.updateMatrixWorld(true);
-            }
-          }
-
-          if (Math.abs(camera.fov - framingSolution.fovDeg) > 0.15) {
-            camera.fov = framingSolution.fovDeg;
-            camera.updateProjectionMatrix();
-          }
-
-          // Preserve explicit pan/tilt/dutch_angle orientation; otherwise aim directly at solved headroom target
-          if (hasExplicitCamOrient) {
-            camera.quaternion.copy(savedQuat);
-          } else {
-            camera.lookAt(ax, targetY, az);
-          }
-          camera.updateMatrixWorld();
-
-          // Full occlusion check (walls + foreground furniture/desks/tables):
-          // 1) Hide blocking walls via cutaway
-          // 2) Step camera cleanly past foreground furniture blocking chest or waist rays!
-          if (activeBuiltV3) {
-            const wallTargets: THREE.Object3D[] = [];
-            const furnitureTargets: THREE.Object3D[] = [];
-            activeBuiltV3.root.traverse((obj) => {
-              if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
-              const nameChain = `${obj.name} ${obj.parent?.name ?? ''}`;
-              if (obj.userData?.wallSide || /wall/i.test(nameChain)) {
-                wallTargets.push(obj);
-              } else if (!/floor|ground|rug|carpet|ceiling|roof|sky|backdrop|light|beam/i.test(nameChain)) {
-                furnitureTargets.push(obj);
-              }
-            });
-
-            const checkTargets = [
-              new THREE.Vector3(ax, targetY, az),
-              new THREE.Vector3(ax, ay + 0.45, az),
-            ];
-            const blockingWalls = new Set<string>();
-            let deepestFurnitureHitDist = -1;
-            let mainRayDir: THREE.Vector3 | null = null;
-            let mainRayFullDist = 0;
-
-            for (let ri = 0; ri < checkTargets.length; ri++) {
-              const rayFrom = camera.position.clone();
-              const rayTo = checkTargets[ri]!;
-              const rayVec = rayTo.clone().sub(rayFrom);
-              const rayDist = rayVec.length();
-              if (rayDist <= 0.35) continue;
-              const rayDir = rayVec.normalize();
-              if (ri === 0) {
-                mainRayDir = rayDir.clone();
-                mainRayFullDist = rayDist;
-              }
-              const ray = new THREE.Raycaster(rayFrom, rayDir, 0.02, rayDist - 0.22);
-
-              if (wallTargets.length > 0) {
-                for (const h of ray.intersectObjects(wallTargets, false)) {
-                  let cur: THREE.Object3D | null = h.object;
-                  while (cur) {
-                    const ws = cur.userData?.wallSide;
-                    if (ws === 'north' || ws === 'south' || ws === 'east' || ws === 'west') {
-                      blockingWalls.add(ws);
-                      break;
-                    }
-                    const m = /^(?:wall_)?(north|south|east|west)\b/i.exec(cur.name);
-                    if (m && m[1]) {
-                      blockingWalls.add(m[1].toLowerCase());
-                      break;
-                    }
-                    cur = cur.parent;
-                  }
-                }
-              }
-
-              if (furnitureTargets.length > 0 && cameraToRun !== 'insert') {
-                const fHits = ray.intersectObjects(furnitureTargets, false);
-                for (const fh of fHits) {
-                  // Only treat obstacles closer to the camera (foreground blockers) as occluders
-                  if (fh.distance < rayDist * 0.72 && fh.distance > deepestFurnitureHitDist) {
-                    deepestFurnitureHitDist = fh.distance;
-                  }
-                }
-              }
-            }
-
-            activeBuiltV3.setCutawayWalls(
-              Array.from(blockingWalls) as Parameters<BuiltSceneV3['setCutawayWalls']>[0]
-            );
-
-            // Step camera forward past any foreground desk/table blocking the lower half of the shot
-            if (deepestFurnitureHitDist > 0 && mainRayDir && mainRayFullDist > 1.8) {
-              const maxStep = Math.max(0, mainRayFullDist - 1.55);
-              const stepIn = Math.min(maxStep, deepestFurnitureHitDist + 0.35);
-              if (stepIn > 0.1) {
-                camera.position.addScaledVector(mainRayDir, stepIn);
-                camera.position.y = Math.max(camera.position.y, targetY + 0.22);
-                if (!hasExplicitCamOrient) {
-                  camera.lookAt(ax, targetY, az);
-                }
-                camera.updateMatrixWorld();
-              }
             }
           }
         }
