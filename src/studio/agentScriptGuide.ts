@@ -545,7 +545,7 @@ const SCENE_META_EXTRAS: Readonly<Record<string, SceneMetaExtra>> = {
     allowedTimes: ['day', 'dusk', 'night'],
     eraTag: 'modern / vietnam_street',
     safeBounds: 'x ∈ [-2.4, 2.4], z ∈ [-7.5, 7.5]',
-    builtInObjects: ['quầy trà đá vỉa hè bạt sọc biển hiệu "TRÀ ĐÁ MÉO CAM" (stall_front)', 'biển đứng vỉa hè "TRÀ ĐÁ MÉO CAM" (sign_spot)', 'bàn ghế nhựa xanh đỏ uống trà đá & hướng dương (east_table)', 'xe máy cổ đậu bên lề', 'cây xanh tỏa bóng mát'],
+    builtInObjects: ['quầy trà đá vỉa hè bạt sọc biển hiệu "TRÀ ĐÁ MÉO CAM" kèm tủ kính hướng dương, phích Rạng Đông & thùng đá (stall_front)', 'biển đứng vỉa hè "TRÀ ĐÁ MÉO CAM" (sign_spot)', '8 bộ bàn ghế nhựa xanh/đỏ/ngọc uống trà đá & hướng dương trải dọc vỉa hè (east_table)', 'xe máy cổ đậu bên lề', 'cây xanh bồn gạch tỏa bóng mát sát bức tường vàng cổ điển'],
   },
   quan_pho_dem: {
     allowedTimes: ['day', 'dusk', 'night'],
@@ -574,6 +574,9 @@ function inferCharacterEraAndVoice(id: string, name: string): { eraTag: string; 
   }
   if (lower.includes('bo_doi') || lower.includes('chien_si') || lower.includes('linh')) {
     return { eraTag: 'war / historical', voiceHint: 'Nam trưởng thành · trầm ấm, dứt khoát, hào sảng' };
+  }
+  if (lower.includes('vo_si') || lower.includes('luc_si') || lower.includes('dai_ca') || lower.includes('ho_xam')) {
+    return { eraTag: 'modern / martial_arts', voiceHint: 'Nam trầm nội lực · dứt khoát, uy nghiêm, bản lĩnh' };
   }
   if (lower.includes('lao') || lower.includes('ong_') || lower.includes('cu_')) {
     return { eraTag: 'rural / classical', voiceHint: 'Nam cao tuổi · trầm khàn, chậm rãi, giàu trải nghiệm' };
@@ -977,7 +980,7 @@ export function buildAgentGuideData(params: {
     pushWorkshopChar(arch, stagePresetIds.has(arch.id) ? 'stage_preset' : 'archetype');
   }
 
-  // 2. Scenes — unified V3-only pipeline (27 canonical scenes)
+  // 2. Scenes — unified V3-only pipeline (36 canonical scenes)
   const scenes: AgentGuideSceneItem[] = ALL_SCENE_SPECS_V3.map((v3) => {
     const marks = v3.stageMarks.map((m) => m.id);
     const defaultTime: 'day' | 'dusk' | 'night' =
@@ -1257,7 +1260,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     lines.push('');
   }
   lines.push(
-    `> **Vai trò của AI**: Bạn là Đạo diễn & Biên kịch hoạt hình 3D. Dựa vào toàn bộ thư viện **${guide.characters.length} nhân vật**, **${guide.scenes.length} bối cảnh 3D**, **${guide.cameras.length} góc quay (+ tham số camera nâng cao & ${framingList.length} khung hình \`framing=\`)**, **${guide.objects3d.length} vật thể 3D (gồm trọn bộ mô hình 3D Giải thích Khoa học, Vũ trụ, Biểu đồ, Tài chính, Công nghệ & Lịch sử; 10 chế độ \`interact=\`)**, **7 loại Biểu đồ & Mô phỏng nguyên lý động (\`@diagram\`: ${DIAGRAM_TYPES.join(', ')})**, **${guide.props.length} đạo cụ cầm tay**, **${ACTION_IDS.length} hành động cơ thể (\`action=\`)**, **${guide.verbs.length} động từ tương tác IK (\`act=\`)**, **${MOOD_IDS.length} mood & ${expressionList.length} biểu cảm (\`expression=\`, gồm \`crying\`, \`dizzy\`, \`love\`, \`shocked\`)**, **${guide.fxTypes.length} FX2D/3D (gồm \`dizzy_stars\` sao quay quanh đầu)**, **${weatherList.length} trạng thái \`@weather\` & ${lightingList.length} preset \`@lighting\` động**, **quần chúng (\`extras_action=\` với ${crowdActionList.length} hành vi)**, **${guide.sfxIds.length} SFX** và **${guide.bgmIds.length} BGM** dưới đây, hãy viết file kịch bản \`script.md\` chuẩn 0 lỗi để Studio 3D render thành video hoạt hình 3D hoàn chỉnh.`
+    `> **Vai trò của AI**: Bạn là Đạo diễn & Biên kịch hoạt hình 3D. Dựa vào toàn bộ thư viện **${guide.characters.length} nhân vật** (gồm nhân vật lực sĩ xăm rồng/hổ \`vo_si_luc_si\`, \`dai_ca_ho_xam\`), **${guide.scenes.length} bối cảnh 3D**, **${guide.cameras.length} góc quay (+ tham số camera nâng cao & ${framingList.length} khung hình \`framing=\`)**, **${guide.objects3d.length} vật thể 3D (gồm trọn bộ mô hình 3D Giải thích Khoa học, Vũ trụ, Biểu đồ, Tài chính, Công nghệ, Lịch sử, Âm nhạc/DJ, Thể thao, Ẩm thực Việt & Thần thoại; 10 chế độ \`interact=\`; trạng thái tự nhiên \`smoke_rise\`, \`fire_burn\`, \`water_flow\`)**, **${DIAGRAM_TYPES.length} loại Biểu đồ & Mô phỏng nguyên lý động (\`@diagram\`: ${DIAGRAM_TYPES.join(', ')})**, **${guide.props.length} đạo cụ cầm tay**, **${ACTION_IDS.length} hành động cơ thể (\`action=\`)**, **${guide.verbs.length} động từ tương tác IK (\`act=\`)**, **${MOOD_IDS.length} mood & ${expressionList.length} biểu cảm (\`expression=\`, gồm \`crying\`, \`dizzy\`, \`love\`, \`shocked\`)**, **${guide.fxTypes.length} FX2D/3D (gồm \`dizzy_stars\` sao quay quanh đầu)**, **${weatherList.length} trạng thái \`@weather\` & ${lightingList.length} preset \`@lighting\` động**, **quần chúng (\`extras_action=\` với ${crowdActionList.length} hành vi)**, **${guide.sfxIds.length} SFX** và **${guide.bgmIds.length} BGM** dưới đây, hãy viết file kịch bản \`script.md\` chuẩn 0 lỗi để Studio 3D render thành video hoạt hình 3D hoàn chỉnh.`
   );
   lines.push('');
 
@@ -1539,9 +1542,9 @@ export function buildAgentScriptPromptMarkdown(params: {
   // =========================================================================
   lines.push(`## 9. MA TRẬN TƯƠNG THÍCH THỜI ĐẠI & BẢNG MÃ LỖI KIỂM DUYỆT (LINTER)`);
   lines.push(`### 9.1. Quy tắc tránh lệch thời đại (\`ANACHRONISM\`)`);
-  lines.push(`- Bối cảnh **cổ điển / nông thôn** (\`old_study\`, \`bedroom_old\`, \`corridor_night\`, \`village_yard\`, \`temple_courtyard\`, \`rice_field_farm\`): KHÔNG đặt điện thoại (\`smartphone\`, \`equip_smartphone\`), laptop, ô tô, xe buýt hay khủng long (trừ kịch bản xuyên không/giả tưởng chủ đích).`);
+  lines.push(`- Bối cảnh **cổ điển / nông thôn / hoàng cung** (\`old_study\`, \`bedroom_old\`, \`corridor_night\`, \`village_yard\`, \`temple_courtyard\`, \`rice_field_farm\`, \`ben_do_que\`, \`ancient_palace\`, \`martial_arts_dojo\`): KHÔNG đặt điện thoại (\`smartphone\`, \`equip_smartphone\`), laptop, ô tô, xe buýt hay khủng long (trừ kịch bản xuyên không/giả tưởng chủ đích).`);
   lines.push(`- Bối cảnh **tiền sử** (\`prehistoric_valley\`): dùng khủng long, đá, cây cổ đại, dụng cụ thám hiểm; KHÔNG đặt đồ điện tử hiện đại.`);
-  lines.push(`- Bối cảnh **hiện đại** (\`cafe_corner\`, \`modern_office\`, \`podcast_studio\`, \`classroom_vn\`, \`night_street_neon\`, \`kitchen_home\`, \`living_room_modern\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`city_street_day\`, \`park_garden\`): KHÔNG đặt khủng long (\`animal_dino_*\`) trừ kịch bản hài/giả tưởng.`);
+  lines.push(`- Bối cảnh **hiện đại / phố Việt / công nghệ** (\`cafe_corner\`, \`modern_office\`, \`podcast_studio\`, \`classroom_vn\`, \`night_street_neon\`, \`kitchen_home\`, \`living_room_modern\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`city_street_day\`, \`park_garden\`, \`rooftop_skyline\`, \`gym_boxing_ring\`, \`cyber_lab_sci_fi\`, \`tra_da_via_he\`, \`quan_pho_dem\`, \`tiem_tap_hoa_vn\`): KHÔNG đặt khủng long (\`animal_dino_*\`) trừ kịch bản hài/giả tưởng.`);
   lines.push('');
   lines.push(`### 9.2. Bảng mã lỗi kiểm duyệt của Studio 3D (AI bắt buộc tự kiểm tra trước khi xuất)`);
   lines.push(`| Mã lỗi / Cảnh báo | Mức độ | Nguyên nhân | Cách sửa |`);
@@ -1623,8 +1626,9 @@ export function buildAgentScriptPromptMarkdown(params: {
   // =========================================================================
   lines.push(`## 12. TRẠNG THÁI TÍNH NĂNG ENGINE (v3.1 — HOÀN THIỆN PHASE 1 & PHASE 2)`);
   lines.push(`### 12.1. Tất cả tính năng đã hỗ trợ đầy đủ (\`SUPPORTED\`)`);
-  lines.push(`- \`SUPPORTED\` **${guide.scenes.length} bối cảnh 3D chuẩn mét thực** (bao gồm trọn bộ 10 bối cảnh Phase 2: \`kitchen_home\`, \`living_room_modern\`, \`rice_field_farm\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`underwater_reef\`, \`city_street_day\`, \`park_garden\`, \`mountain_pass\`).`);
-  lines.push(`- \`SUPPORTED\` **${ACTION_IDS.length} hành động 3D (\`action=\`, gồm \`dizzy\` xây xẩm)**, **${guide.verbs.length} động từ IK (\`act=\`)** (bao gồm \`throw\` / \`catch\` với vật lý ném parabol, nảy mặt sàn/bàn có giảm chấn, xoay trên không và bắt tay tự động \`ThrowPhysics3D\`), **10 chế độ \`interact=\`** và hành động vật thể/thú cưng chuyên sâu (\`open\`, \`close\`, \`bark\`, \`pant\`, \`roll_over\`, \`sit\`, \`eat\`, \`sleep\`, \`smoke_rise\`, \`fire_burn\`, \`water_flow\`).`);
+  lines.push(`- \`SUPPORTED\` **${guide.scenes.length} bối cảnh 3D chuẩn mét thực** (17 bối cảnh cốt lõi + 10 bối cảnh Phase 2 + 5 bối cảnh mở rộng \`rooftop_skyline\`, \`martial_arts_dojo\`, \`gym_boxing_ring\`, \`ancient_palace\`, \`cyber_lab_sci_fi\` + 4 bối cảnh Việt Nam quen thuộc \`tra_da_via_he\` "Trà Đá Méo Cam", \`quan_pho_dem\`, \`tiem_tap_hoa_vn\`, \`ben_do_que\`).`);
+  lines.push(`- \`SUPPORTED\` **${guide.characters.length} nhân vật 3D** (bao gồm 10 kiểu thân hình chuẩn, dáng lực sĩ \`muscular_titan\` kèm hình xăm rồng/bạch hổ \`vo_si_luc_si\`, \`dai_ca_ho_xam\` và tay tách thân tự nhiên không chạm lồng ngực).`);
+  lines.push(`- \`SUPPORTED\` **${ACTION_IDS.length} hành động 3D (\`action=\`)** (bao gồm 12 hành động tương tác, võ thuật & lực sĩ mới: \`shake_hand\`, \`high_five\`, \`salute\`, \`arms_crossed\`, \`thinking_chin\`, \`pray_namaste\`, \`flex_muscles\`, \`boxing_punch\`, \`martial_stance\`, \`kick_strike\`, \`check_phone\`, \`stretch_yawn\` cùng \`dizzy\` xây xẩm), **${guide.verbs.length} động từ IK (\`act=\`)** (gồm \`throw\`/\`catch\` \`ThrowPhysics3D\`), **${guide.objects3d.length} vật thể 3D** với **10 chế độ \`interact=\`** và 20 trạng thái hoạt ảnh tự nhiên (\`open\`, \`close\`, \`bark\`, \`pant\`, \`roll_over\`, \`sit\`, \`eat\`, \`sleep\`, \`smoke_rise\`, \`fire_burn\`, \`water_flow\`, \`rotate\`...).`);
   lines.push(`- \`SUPPORTED\` **${MOOD_IDS.length} Mood**, **${expressionList.length} biểu cảm khuôn mặt (\`expression=\`, gồm \`crying\` nước mắt 3D, \`dizzy\` mắt xoáy ốc, \`love\`, \`shocked\`)** & **${guide.fxTypes.length} hiệu ứng FX2D/3D** (gồm vòng sao 3D quay quanh đầu \`dizzy_stars\`, \`tear_stream\`, \`lightbulb\`, \`music_note\`, \`broken_heart\`, \`gloom_cloud\`).`);
   lines.push(`- \`SUPPORTED\` **\`@weather\`** (${weatherList.length} loại thời tiết InstancedMesh 3D) & **\`@lighting\`** (${lightingList.length} preset + Kelvin \`temp=\` + hướng chiếu \`direction=\` + chuyển mượt \`duration=\`).`);
   lines.push(`- \`SUPPORTED\` **Camera nâng cao**: \`cam_target=\`, \`cam_duration=\`, \`cam_shake=\`, \`dolly=\`, \`pan=\`, \`tilt=\`, \`track=\`, \`dutch_angle=\`, \`close_up\`, \`two_shot\`, \`framing=\` (${framingList.length} khung hình chuẩn điện ảnh) với chống xuyên tường và bố cục riêng 16:9 / 9:16.`);

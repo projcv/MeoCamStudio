@@ -8,9 +8,9 @@ Bộ kiểm duyệt phân loại 3 mức độ:
 ## 1. Mã kiểm duyệt kế thừa (SKILL v2.0 — 100% tương thích)
 | Mã | Mức độ | Ý nghĩa |
 |---|---|---|
-| `UNKNOWN_CHAR` | `error` | `speaker=`, `partner=`, hoặc `extras=` không có trong thư viện nhân vật |
-| `UNKNOWN_SCENE` | `error` | `@scene` không thuộc 27 bối cảnh 3D chuẩn V3 |
-| `UNKNOWN_OBJECT_3D` | `error` | `@object` / `obj=` không tồn tại trong 118+ vật thể 3D |
+| `UNKNOWN_CHAR` | `error` | `speaker=`, `partner=`, hoặc `extras=` không có trong thư viện 26 nhân vật (+ nhân vật tùy chỉnh) |
+| `UNKNOWN_SCENE` | `error` | `@scene` không thuộc 36 bối cảnh 3D chuẩn V3 |
+| `UNKNOWN_OBJECT_3D` | `error` | `@object` / `obj=` không tồn tại trong 194 vật thể 3D (+ vật thể tùy chỉnh) |
 | `UNKNOWN_VISUAL` / `MISSING_VISUAL` | `error` | Thiếu `visual=` hoặc mã không hợp lệ |
 | `DUPLICATE_LINE_ID` | `error` | Trùng `#Lxxx` giữa hai dòng thoại |
 | `MOOD_ACTION_MISMATCH` | `error` / `info` | `action=` không thuộc bảng `TOKENS.moodActions[mood]` (hạ xuống `info` khi có `expression=` tường minh) |
@@ -23,13 +23,14 @@ Bộ kiểm duyệt phân loại 3 mức độ:
 | `BAD_CAM_FOR_CONTEXT` / `CAM_REPEAT_3X` | `warning` | `cam=ots` thiếu `partner=`, `cam=insert` chỉ có `visual=host`, hoặc lặp `cam=` 3 lần liên tiếp |
 | `TOO_MANY_OBJECTS` / `OUT_OF_BOUNDS` / `ANACHRONISM` | `warning` | Quá 6 `@object`, tọa độ vượt biên an toàn, hoặc lệch thời đại |
 
-## 2. Mã kiểm duyệt mới (Phase 1 & Phase 2)
+## 2. Mã kiểm duyệt mới (Phase 1, Phase 2 & Explainer)
 | Mã | Mức độ | Ý nghĩa |
 |---|---|---|
-| `UNKNOWN_ACTION` | `error` | `action=` không thuộc 42 hành động 3D hợp lệ |
+| `UNKNOWN_ACTION` | `error` | `action=` không thuộc 54 hành động 3D hợp lệ |
 | `INVALID_WEATHER` | `error` | `@weather` dùng loại thời tiết không thuộc 15 loại hỗ trợ hoặc tham số ngoài biên |
 | `INVALID_LIGHTING` | `error` | `@lighting` dùng preset không thuộc 13 preset hỗ trợ, sai `direction=` hoặc tham số ngoài biên |
 | `INVALID_EXPRESSION` | `error` | `expression=` không thuộc 21 biểu cảm khuôn mặt |
+| `INVALID_DIAGRAM` | `error` | `@diagram` sai loại (10 loại), `preset=` (15 mô phỏng `orbit`), `format=` hoặc `pos=` |
 | `INVALID_CAMERA_PARAMETER` | `error` | Tham số `dolly`/`pan`/`tilt`/`cam_duration`/`cam_shake`/`dutch_angle`/`framing` sai định dạng hoặc ngoài dải |
 | `CAMERA_TARGET_NOT_FOUND` | `warning` | `cam_target=` hoặc `track=` tham chiếu tới ID không có trong cảnh hiện tại |
 | `INVALID_CROWD_ACTION` | `error` | `extras_action=` (hoặc alias `extras_act=`) không thuộc 19 hành vi quần chúng |

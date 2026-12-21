@@ -1,9 +1,9 @@
-# Animation System (42 Procedural 3D Actions)
+# Animation System (54 Procedural 3D Actions)
 
 ## 1. Tổng quan
 Hệ thống hoạt ảnh nằm tại `studio-core/src/engine/actions/index.ts` và `studio-core/src/engine/actions/types.ts`, chạy trực tiếp trên khung xương `Actor3DRig` (`studio-core/src/engine/Actor3D.ts`).
 
-## 2. Danh sách đầy đủ 42 hành động (`SUPPORTED`)
+## 2. Danh sách đầy đủ 54 hành động (`SUPPORTED`)
 
 ### 2.1. 13 hành động gốc (SKILL v2.0 — 100% tương thích ngược)
 `idle`, `talk`, `walk`, `push_cart`, `eat`, `shock_jump`, `wave`, `laugh_bounce`, `point`, `cry`, `neutral`, `hold`, `carry`.
@@ -26,6 +26,9 @@ Hệ thống hoạt ảnh nằm tại `studio-core/src/engine/actions/index.ts` 
 
 ### 2.4. 10 hành động lao động & tương tác đạo cụ mới (Phase 1)
 `push`, `pull`, `throw`, `catch`, `sweep`, `dig`, `cut`, `write`, `photograph`, `play`.
+
+### 2.5. 12 hành động tương tác, xã giao, võ thuật & lực sĩ (Phase 2+)
+`shake_hand` (bắt tay), `high_five` (đập tay ăn mừng), `salute` (giơ tay chào nghiêm trang), `arms_crossed` (khoanh tay tự tin), `thinking_chin` (chống cằm suy tư), `pray_namaste` (chắp tay cảm ơn/cầu nguyện), `flex_muscles` (gồng cơ bắp lực sĩ), `boxing_punch` (đấm boxing), `martial_stance` (hạ tấn thủ thế võ thuật), `kick_strike` (tung cú đá cao), `check_phone` (cầm điện thoại lướt xem), `stretch_yawn` (vươn vai thư giãn).
 
 ## 3. Hòa trộn & Bám sàn (Blending & Grounding)
 - **Blending**: `blendActorPoses(poseA, poseB, alpha)` nội suy tuyến tính toàn bộ góc khớp, vị trí hông, dáng bàn tay (`leftHandPose`/`rightHandPose`) giúp chuyển đổi trạng thái không giật cục.
