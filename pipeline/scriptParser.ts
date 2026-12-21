@@ -4,6 +4,7 @@ import {
   CameraParamsSchema,
   CrowdActionSchema,
   CrowdDirectiveSchema,
+  DiagramNumberFormatSchema,
   DiagramPositionSchema,
   DiagramTypeSchema,
   ExpressionSchema,
@@ -41,6 +42,7 @@ import { EngineStateManager } from '../studio-core/src/engine/core/StateManager'
 import { INTERACTIVE_PROP_CATALOG } from '../studio-core/src/packs/storytelling/propCatalog';
 import {
   BGM_ID_SET,
+  DIAGRAM_NUMBER_FORMATS,
   DIAGRAM_POSITIONS,
   DIAGRAM_TYPES,
   LIGHTING_PRESETS,
@@ -989,30 +991,86 @@ export function parseAndValidateScript(
         }
       }
 
+      let numberFormat: ExplainerDiagram['format'] = undefined;
+      if (dAttrs.format) {
+        const fmtCheck = DiagramNumberFormatSchema.safeParse(dAttrs.format.toLowerCase());
+        if (!fmtCheck.success) {
+          issues.push({
+            severity: 'error',
+            code: 'INVALID_DIAGRAM',
+            lineNumber: lineNo,
+            message: `Định dạng số @diagram format="${dAttrs.format}" không hợp lệ (chỉ nhận ${DIAGRAM_NUMBER_FORMATS.join('|')}).`,
+          });
+          validDiagram = false;
+        } else {
+          numberFormat = fmtCheck.data;
+        }
+      }
+
+      const parseRealWorldNumber = (raw: string): number => {
+        const cleaned = raw.trim().replace(/^=\s*/, '');
+        const match = cleaned.match(/[+-]?\d[\d.,\s]*/);
+        if (!match) return Number.NaN;
+        const token = match[0].replace(/\s+/g, '');
+        const dotCount = (token.match(/\./g) ?? []).length;
+        const commaCount = (token.match(/,/g) ?? []).length;
+        let normalized = token;
+        if (dotCount > 0 && commaCount > 0) {
+          normalized =
+            token.lastIndexOf(',') > token.lastIndexOf('.')
+              ? token.replace(/\./g, '').replace(',', '.')
+              : token.replace(/,/g, '');
+        } else if (dotCount > 1) {
+          normalized = token.replace(/\./g, '');
+        } else if (commaCount > 1) {
+          normalized = token.replace(/,/g, '');
+        } else if (dotCount === 1) {
+          const [intRaw = '', fracPart = ''] = token.split('.');
+          const intPart = intRaw.replace(/^[+-]/, '');
+          const looksLikeThousands =
+            fracPart.length === 3 &&
+            intPart !== '0' &&
+            (/(?:đ|vnđ|vnd|triệu|nghìn|ngàn|tỷ)/i.test(raw) || fracPart.endsWith('0'));
+          normalized = looksLikeThousands ? `${intRaw}${fracPart}` : token;
+        } else if (commaCount === 1) {
+          const [intRaw = '', fracPart = ''] = token.split(',');
+          const intPart = intRaw.replace(/^[+-]/, '');
+          normalized =
+            fracPart.length === 3 && intPart !== '0'
+              ? `${intRaw}${fracPart}`
+              : `${intRaw}.${fracPart}`;
+        }
+        const num = Number(normalized);
+        return Number.isFinite(num) ? num : Number.NaN;
+      };
+
       const items: DiagramItem[] = [];
       const rawData = dAttrs.data ?? '';
       if (rawData) {
         const chunks =
-          dType === 'flow' && !rawData.includes('|') && rawData.includes('->')
+          (dType === 'flow' || dType === 'timeline') && !rawData.includes('|') && rawData.includes('->')
             ? rawData.split('->')
             : rawData.split('|');
         for (const chunk of chunks) {
           const entry = chunk.trim();
           if (!entry) continue;
-          if (dType === 'bar' || dType === 'line' || dType === 'pie') {
+          if (dType === 'bar' || dType === 'line' || dType === 'pie' || dType === 'ledger' || dType === 'gauge') {
             const colonIdx = entry.indexOf(':');
             if (colonIdx > 0) {
               const label = entry.slice(0, colonIdx).trim();
-              const numStr = entry.slice(colonIdx + 1).trim().replace(/[^\d.+-]/g, '');
-              const numVal = Number(numStr);
+              const rawValText = entry.slice(colonIdx + 1).trim();
+              const numVal = parseRealWorldNumber(rawValText);
+              const hasExplicitFormat =
+                /[.,]\d{3}|[$₫€£¥%]|vnđ|vnd|đ\b|triệu|tỷ|^[+=]|\.\d{2,}/i.test(rawValText);
               items.push({
                 label: label || entry,
                 value: Number.isFinite(numVal) ? numVal : 0,
+                displayValue: hasExplicitFormat ? rawValText : undefined,
               });
             } else {
               items.push({ label: entry, value: 0 });
             }
-          } else if (dType === 'compare') {
+          } else if (dType === 'compare' || dType === 'timeline') {
             const colonIdx = entry.indexOf(':');
             if (colonIdx > 0) {
               items.push({
@@ -1036,6 +1094,7 @@ export function parseAndValidateScript(
           items,
           value: dAttrs.value || undefined,
           unit: dAttrs.unit || undefined,
+          format: numberFormat,
           preset,
           position,
           accent,

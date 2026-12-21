@@ -20,6 +20,7 @@ import { buildToolOrEquipment3D } from './mesh3d/toolsEquip3D';
 import { buildPlantPropFurnEnv3D } from './mesh3d/plantsPropsFurnEnv3D';
 import { buildThemedPackAsset3D } from './mesh3d/themedPacks3D';
 import { buildExplainerPackAsset3D } from './mesh3d/explainerPacks3D';
+import { buildLifestylePackAsset3D } from './mesh3d/lifestylePacks3D';
 
 export type { Asset3DRigParts };
 
@@ -248,7 +249,9 @@ export function buildAssetMesh3D(
     metrics = { interactHeight: 0.55, handHoldScale: 0.38 };
   } else {
     const themedMetrics =
-      buildExplainerPackAsset3D(shape, buildCtx) ?? buildThemedPackAsset3D(shape, buildCtx);
+      buildExplainerPackAsset3D(shape, buildCtx) ??
+      buildLifestylePackAsset3D(shape, buildCtx) ??
+      buildThemedPackAsset3D(shape, buildCtx);
     if (themedMetrics) {
       metrics = themedMetrics;
     } else if (shape.startsWith('animal_')) {

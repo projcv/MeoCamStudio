@@ -289,6 +289,9 @@ export const DIAGRAM_TYPES = [
   'flow',
   'stat',
   'orbit',
+  'ledger',
+  'gauge',
+  'timeline',
 ] as const;
 
 export type DiagramTypeId = (typeof DIAGRAM_TYPES)[number];
@@ -297,12 +300,33 @@ export const DIAGRAM_POSITIONS = ['top_right', 'top_left', 'top'] as const;
 
 export type DiagramPositionId = (typeof DIAGRAM_POSITIONS)[number];
 
+export const DIAGRAM_NUMBER_FORMATS = [
+  'auto',
+  'exact',
+  'compact',
+  'vnd',
+  'usd',
+  'percent',
+] as const;
+
+export type DiagramNumberFormatId = (typeof DIAGRAM_NUMBER_FORMATS)[number];
+
 export const ORBIT_DIAGRAM_PRESETS = [
   'earth_moon_tide',
   'axis_tilt',
   'eclipse',
   'greenhouse',
   'supply_demand',
+  'tsunami_wave',
+  'compound_interest',
+  'inflation_erosion',
+  'earthquake_fault',
+  'volcano_eruption',
+  'water_cycle',
+  'lightning_storm',
+  'blood_circulation',
+  'dopamine_loop',
+  'aerodynamics_lift',
 ] as const;
 
 export type OrbitDiagramPresetId = (typeof ORBIT_DIAGRAM_PRESETS)[number];

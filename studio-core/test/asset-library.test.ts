@@ -18,11 +18,22 @@ import { ProjectWorkspaceStateSchema } from '../../src/studio/projectRegistry';
 describe('Shared Asset Library System (8 Categories, Keyframes, Import/Export)', () => {
   it('populates all 8 required asset categories and 3 themed packs (War, Prehistoric, Ocean) with rich metadata', () => {
     expect(ASSET_LIBRARY_CATEGORIES).toHaveLength(8);
-    expect(BUILTIN_STUDIO_ASSETS.length).toBeGreaterThanOrEqual(118);
+    expect(BUILTIN_STUDIO_ASSETS.length).toBeGreaterThanOrEqual(194);
 
     for (const colId of ['col_war_battlefield', 'col_prehistoric_dino', 'col_ocean_island']) {
       const themed = BUILTIN_STUDIO_ASSETS.filter((a) => a.collections.includes(colId));
       expect(themed.length, `collection ${colId} should have 12 themed 3D assets`).toBe(12);
+    }
+
+    for (const colId of [
+      'col_food_cuisine',
+      'col_sports_music',
+      'col_fantasy_myth',
+      'col_medical_school',
+      'col_nature_weather',
+    ]) {
+      const themed = BUILTIN_STUDIO_ASSETS.filter((a) => a.collections.includes(colId));
+      expect(themed.length, `new themed collection ${colId} should have >= 8 3D assets`).toBeGreaterThanOrEqual(8);
     }
 
     for (const cat of ASSET_LIBRARY_CATEGORIES) {

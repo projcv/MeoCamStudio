@@ -30,6 +30,7 @@ import {
   ACT_VERBS,
   CAMERA_INTENT_IDS,
   CROWD_ACTION_IDS,
+  DIAGRAM_NUMBER_FORMATS,
   DIAGRAM_POSITIONS,
   DIAGRAM_TYPES,
   EXPRESSION_IDS,
@@ -1228,7 +1229,7 @@ export function buildAgentScriptPromptMarkdown(params: {
     `- **Di chuyển / Xóa vật thể giữa cảnh**: \`@move_object <asset_id> to=(x,z) speed=1.0\` · \`@remove_object <asset_id>\` · \`@clear_objects\` (xóa toàn bộ \`@object\` đang đặt trong cảnh).`
   );
   lines.push(
-    `- **Biểu đồ & Mô phỏng Nguyên lý Động (\`@diagram\`) [SUPPORTED]**: \`@diagram <${DIAGRAM_TYPES.join('|')}> title="..." [subtitle="..."] [data="..."] [value="..."] [unit="..."] [preset=${ORBIT_DIAGRAM_PRESETS.join('|')}] [pos=${DIAGRAM_POSITIONS.join('|')}] [accent=#rrggbb]\` — hiển thị trực tiếp trên sân khấu 3D & xuất thẳng vào video MP4 (tự tắt khi gọi \`@clear_diagram\` hoặc đổi \`## @scene\`).`
+    `- **Biểu đồ & Mô phỏng Nguyên lý Động (\`@diagram\`) [SUPPORTED]**: \`@diagram <${DIAGRAM_TYPES.join('|')}> title="..." [subtitle="..."] [data="..."] [value="..."] [unit="..."] [format=${DIAGRAM_NUMBER_FORMATS.join('|')}] [preset=${ORBIT_DIAGRAM_PRESETS.join('|')}] [pos=${DIAGRAM_POSITIONS.join('|')}] [accent=#rrggbb]\` — hiển thị trực tiếp trên sân khấu 3D & xuất thẳng vào video MP4 (tự tắt khi gọi \`@clear_diagram\` hoặc đổi \`## @scene\`).`
   );
   lines.push(
     `- **Cú pháp gọn inline trong dòng thoại (\`obj=\`)**: \`obj=<asset_id>@(x,z[,scale[,rot]]):<anim>:<interact>:<actor>\` — nhiều vật thể cách nhau bằng **dấu chấm phẩy \`;\`** (KHÔNG dùng dấu phẩy \`,\` vì đã dùng trong tọa độ \`(x,z)\`).`
@@ -1388,14 +1389,22 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push('');
   lines.push(`### 5.4. Chế độ Video Giải thích Khoa học / Kiến thức (Explainer Mode: \`@diagram\` + Mô hình 3D)`);
   lines.push(`> Khi kịch bản giải thích **nguyên lý khoa học, vũ trụ, sinh học, tài chính, kinh tế, công nghệ AI hoặc lịch sử**, LUÔN kết hợp **Mô hình 3D trực quan (\`@object\`)** đứng cạnh MC (\`x=0.85..1.1, z=0.25\`) cùng **Biểu đồ/Mô phỏng động (\`@diagram\`)** — không để MC đứng nói chay toàn bộ video.`);
-  lines.push(`- **7 loại \`@diagram\` được hỗ trợ đầy đủ**:`);
-  lines.push(`  - \`bar\`: Biểu đồ cột tăng trưởng động — vd: \`@diagram bar title="Độ mạnh thủy triều" data="Có Mặt Trăng:100|Mất Mặt Trăng:30" unit="%"\``);
+  lines.push(`- **${DIAGRAM_TYPES.length} loại \`@diagram\` được hỗ trợ đầy đủ**:`);
+  lines.push(`  - \`bar\`: Biểu đồ cột tăng trưởng động (hỗ trợ cả giá trị âm/dương) — vd: \`@diagram bar title="Độ mạnh thủy triều" data="Có Mặt Trăng:100|Mất Mặt Trăng:30" unit="%"\``);
   lines.push(`  - \`line\`: Biểu đồ đường xu hướng có vùng sáng — vd: \`@diagram line title="Tốc độ tự quay Trái Đất" data="1 tỷ năm:6|Hiện tại:24|Không trăng:8" unit="h"\``);
   lines.push(`  - \`pie\`: Biểu đồ tròn (Donut) + chú giải % — vd: \`@diagram pie title="Tác nhân gây thủy triều" data="Mặt Trăng:70|Mặt Trời:30"\``);
   lines.push(`  - \`compare\`: Thẻ so sánh 2 cột VS — vd: \`@diagram compare title="Có vs Mất Mặt Trăng" data="Có Mặt Trăng:Trục ổn định 23.5°, 4 mùa rõ rệt|Mất Mặt Trăng:Trục đảo 0°-85°, Khí hậu hỗn loạn"\``);
   lines.push(`  - \`flow\`: Sơ đồ nguyên nhân → hệ quả có mũi tên chạy — vd: \`@diagram flow title="Hiệu ứng domino" data="Mất lực hút -> Tụt thủy triều 70% -> Đứt chuỗi sinh thái -> Khí hậu cực đoan"\``);
   lines.push(`  - \`stat\`: Con số ấn tượng tự đếm tăng (KPI) — vd: \`@diagram stat title="Độ nghiêng trục Trái Đất" value="23.5°" subtitle="Mặt Trăng giữ thăng bằng như con quay khổng lồ"\``);
-  lines.push(`  - \`orbit\`: 5 mô phỏng nguyên lý chuyển động thời gian thực (\`preset=\`): \`earth_moon_tide\` (Trái Đất–Mặt Trăng & phình thủy triều), \`axis_tilt\` (Trục nghiêng 23.5° ổn định vs đảo lộn 0°–85°), \`eclipse\` (Nhật thực & vùng bóng tối), \`greenhouse\` (Hiệu ứng nhà kính CO₂ giữ nhiệt), \`supply_demand\` (Đường Cung–Cầu & điểm cân bằng thị trường).`);
+  lines.push(`  - \`ledger\`: Bảng dòng tiền / thu-chi / phân rã tài chính (tự tô xanh \`+\`, đỏ \`-\`, nhấn vàng \`=\`) — vd: \`@diagram ledger title="Dòng tiền hàng tháng" format=vnd data="Thu nhập:+15.000.000đ|Chi tiêu:-9.500.000đ|Tiết kiệm:= 5.500.000đ"\``);
+  lines.push(`  - \`gauge\`: Đồng hồ đo mức độ / chỉ số rủi ro / tiến độ bán nguyệt có kim quay — vd: \`@diagram gauge title="Chỉ số lạm phát" data="Rủi ro:78|Tối đa:100" unit="%"\``);
+  lines.push(`  - \`timeline\`: Dòng thời gian mốc lịch sử / tiến trình tích lũy có tia sáng chạy — vd: \`@diagram timeline title="Sức mạnh lãi kép 20 năm" data="Năm 1:Gửi 100 triệu|Năm 10:Tăng lên 259 triệu|Năm 20:Đạt 672 triệu"\``);
+  lines.push(`  - \`orbit\`: **${ORBIT_DIAGRAM_PRESETS.length} mô phỏng nguyên lý chuyển động thời gian thực (\`preset=\`)**:`);
+  lines.push(`    - *Vũ trụ & Khí hậu*: \`earth_moon_tide\` (Trái Đất–Mặt Trăng & phình thủy triều), \`axis_tilt\` (Trục nghiêng 23.5° ổn định vs đảo lộn 0°–85°), \`eclipse\` (Nhật thực & vùng bóng tối), \`greenhouse\` (Hiệu ứng nhà kính CO₂ giữ nhiệt).`);
+  lines.push(`    - *Tài chính & Kinh tế*: \`supply_demand\` (Đường Cung–Cầu & điểm cân bằng E), \`compound_interest\` (Đường cong lãi kép hàm mũ vs lãi đơn), \`inflation_erosion\` (Lạm phát bào mòn sức mua tiền tệ theo năm).`);
+  lines.push(`    - *Địa chất & Thiên nhiên*: \`tsunami_wave\` (Sóng thần ngoài khơi dâng cao khi vào bờ), \`earthquake_fault\` (Đứt gãy kiến tạo, tâm chấn & sóng địa chấn), \`volcano_eruption\` (Buồng magma & núi lửa phun trào), \`water_cycle\` (Vòng tuần hoàn nước bốc hơi–mưa), \`lightning_storm\` (Phân cực điện tích đám mây & tia sét).`);
+  lines.push(`    - *Sinh học, Não bộ & Vật lý bay*: \`blood_circulation\` (Tim bơm máu tuần hoàn phổi–cơ thể), \`dopamine_loop\` (Vòng lặp thói quen & xung Dopamine), \`aerodynamics_lift\` (Luồng khí cánh máy bay & lực nâng Lift).`);
+  lines.push(`- **Định dạng số thực tế (\`format=\`)**: Hỗ trợ \`${DIAGRAM_NUMBER_FORMATS.join('|')}\` và tự giữ nguyên số tiền/số lẻ thực tế như \`49.999đ\`, \`100.000.000 VNĐ\`, \`$1,250.50\`, \`+12.5%\` khi chạy hiệu ứng đếm số.`);
   lines.push(`- **Tắt biểu đồ**: Gọi \`@clear_diagram\` trước câu kết/CTA hoặc đổi \`## @scene\` mới.`);
   lines.push(`- **4 bộ Mô hình 3D Giải thích chuyên sâu**: Vũ trụ (\`space_earth_moon_system\`, \`space_earth_tilted_axis\`, \`space_ocean_tide_model\`, \`space_solar_eclipse_model\`, \`space_moon_craters\`, \`space_sun_corona\`, \`space_saturn_planet\`, \`space_rocket_launch\`, \`space_satellite_orbit\`, \`space_telescope_tripod\`) · Khoa học–Sinh học (\`sci_dna_helix\`, \`sci_atom_model\`, \`sci_human_brain\`, \`sci_human_heart\`, \`sci_microscope_lab\`, \`sci_flask_beaker_set\`, \`sci_magnet_field\`, \`sci_prism_rainbow\`, \`sci_greenhouse_earth\`, \`sci_ecosystem_foodweb\`) · Biểu đồ–Tài chính (\`chart_bar_3d_stand\`, \`chart_pie_3d_stand\`, \`chart_line_stock_board\`, \`chart_balance_scale\`, \`prop_gold_coin_stack\`, \`prop_piggy_bank\`, \`prop_hourglass_time\`, \`prop_idea_lightbulb\`) · Công nghệ–Lịch sử (\`tech_ai_chip_core\`, \`tech_server_rack\`, \`tech_hologram_board\`, \`tech_robot_helper\`, \`tech_cyber_shield\`, \`hist_world_globe\`, \`hist_pyramid_egypt\`, \`hist_compass_vintage\`).`);
   lines.push('');
@@ -1493,7 +1502,7 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push(`| \`BAD_CAM_FOR_CONTEXT\` | Warning | \`cam=ots\` thiếu \`partner=\` hoặc \`cam=insert\` chỉ có \`visual=host\` | Bổ sung \`partner=\`/đạo cụ hoặc đổi \`cam=\` |`);
   lines.push(`| \`CAM_REPEAT_3X\` | Warning | Lặp cùng 1 \`cam=\` 3 dòng liên tiếp trong cùng cảnh | Đổi sang góc quay bổ trợ ở dòng thứ 3 |`);
   lines.push(`| \`TOO_MANY_OBJECTS\` / \`OUT_OF_BOUNDS\` | Warning | Quá 6 \`@object\`/cảnh hoặc tọa độ vượt biên an toàn | Giảm bớt bằng \`@remove_object\` và giữ \`x,z\` trong biên |`);
-  lines.push(`| \`INVALID_DIAGRAM\` | Error | Loại \`@diagram\`, \`preset=\` hoặc \`pos=\` không hợp lệ | Chỉ dùng loại \`${DIAGRAM_TYPES.join('|')}\`, preset \`${ORBIT_DIAGRAM_PRESETS.join('|')}\`, pos \`${DIAGRAM_POSITIONS.join('|')}\` |`);
+  lines.push(`| \`INVALID_DIAGRAM\` | Error | Loại \`@diagram\`, \`preset=\`, \`format=\` hoặc \`pos=\` không hợp lệ | Chỉ dùng loại \`${DIAGRAM_TYPES.join('|')}\`, preset \`${ORBIT_DIAGRAM_PRESETS.join('|')}\`, format \`${DIAGRAM_NUMBER_FORMATS.join('|')}\`, pos \`${DIAGRAM_POSITIONS.join('|')}\` |`);
   lines.push(`| \`ANACHRONISM\` | Warning | Vật thể lệch thời đại so với bối cảnh | Đổi sang vật thể cùng thời đại |`);
   lines.push('');
 
@@ -1554,7 +1563,7 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push(`- \`SUPPORTED\` **Camera nâng cao**: \`cam_target=\`, \`cam_duration=\`, \`cam_shake=\`, \`dolly=\`, \`pan=\`, \`tilt=\`, \`track=\`, \`dutch_angle=\`, \`close_up\`, \`two_shot\`, \`framing=\` (${framingList.length} khung hình chuẩn điện ảnh) với chống xuyên tường và bố cục riêng 16:9 / 9:16.`);
   lines.push(`- \`SUPPORTED\` **Quần chúng thông minh**: \`extras_action=\` (${crowdActionList.length} hành vi, hỗ trợ alias \`extras_act=\`), \`extras_formation=\` (\`arc|line|cluster|scatter\`), \`extras_delay=\`, \`extras_stagger=\`, tối đa 12 diễn viên phụ lệch pha tự nhiên.`);
   lines.push(`- \`SUPPORTED\` **Lip-Sync 9 visemes tiếng Việt & 5 kiểu phụ đề tùy chọn** (mặc định \`outline_yellow\` không nền viền đen tô vàng từ đang đọc, xem trước trực tiếp & xuất đồng bộ vào MP4).`);
-  lines.push(`- \`SUPPORTED\` **Explainer Mode (\`@diagram\` + 36 mô hình 3D chuyên sâu)**: 7 loại biểu đồ/sơ đồ động (\`${DIAGRAM_TYPES.join('`, `')}\`), 5 mô phỏng vật lý–kinh tế thời gian thực (\`${ORBIT_DIAGRAM_PRESETS.join('`, `')}\`) và 4 bộ mô hình 3D Vũ trụ, Khoa học–Sinh học, Biểu đồ–Tài chính, Công nghệ–Lịch sử.`);
+  lines.push(`- \`SUPPORTED\` **Explainer Mode (\`@diagram\` + 36 mô hình 3D chuyên sâu)**: ${DIAGRAM_TYPES.length} loại biểu đồ/sơ đồ động (\`${DIAGRAM_TYPES.join('`, `')}\`), định dạng số thực tế (\`${DIAGRAM_NUMBER_FORMATS.join('`, `')}\`), ${ORBIT_DIAGRAM_PRESETS.length} mô phỏng vật lý–tài chính–khoa học thời gian thực (\`${ORBIT_DIAGRAM_PRESETS.join('`, `')}\`) và 4 bộ mô hình 3D Vũ trụ, Khoa học–Sinh học, Biểu đồ–Tài chính, Công nghệ–Lịch sử.`);
   lines.push(`### 12.2. 7 Gói Chủ Đề 3D (Theme Packs) gợi ý phối cảnh`);
   lines.push(`- **Đời sống & Gia đình**: \`kitchen_home\`, \`living_room_modern\`, \`bedroom_old\`, \`cafe_corner\`.`);
   lines.push(`- **Phố thị & Giao thông**: \`city_street_day\`, \`night_street_neon\`, \`train_station\`, \`alley_fog\`, \`market_edge\`.`);

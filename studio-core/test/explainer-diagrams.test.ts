@@ -6,6 +6,7 @@ import bgmCatalogJson from '../public/audio/bgm/bgm-catalog.json';
 import voiceProfilesJson from '../../voice-engine/profiles.json';
 import { AudioCatalogSchema, PackManifestSchema } from '../src/schemas';
 import {
+  DIAGRAM_NUMBER_FORMATS,
   DIAGRAM_TYPES,
   ORBIT_DIAGRAM_PRESETS,
 } from '../src/registry/ssot';
@@ -16,7 +17,11 @@ import {
   mergeAssetCatalog,
 } from '../../src/studio/assetLibrary';
 import { animateAssetMesh3D, buildAssetMesh3D } from '../../src/studio/assetMesh3D';
-import { drawExplainerDiagramOnCanvas } from '../../src/studio/explainerDiagram';
+import {
+  animateFormattedNumberString,
+  drawExplainerDiagramOnCanvas,
+  formatDiagramValue,
+} from '../../src/studio/explainerDiagram';
 import { parseAndValidateScript } from '../../pipeline/scriptParser';
 import { generateDeterministicTimings } from '../../pipeline/timingsGenerator';
 import { buildFullShotPlan } from '../../pipeline/planner';
@@ -96,6 +101,7 @@ function createMockCanvasContext(): CanvasRenderingContext2D {
     moveTo: noop,
     lineTo: noop,
     quadraticCurveTo: noop,
+    bezierCurveTo: noop,
     arc: noop,
     ellipse: noop,
     rect: noop,
@@ -262,7 +268,90 @@ highlights:
     expect(diagErrors).toHaveLength(3);
   });
 
-  it('renders all 7 diagram types and 5 orbit presets onto 2D canvas cleanly in both 16:9 and 9:16', () => {
+  it('parses ledger, gauge, timeline, real-world formatted numbers, and rejects invalid format=', () => {
+    const bgmId = BGM_CATALOG.items[0]!.id;
+    const financeScript = `---
+slug: tai-chinh-lai-kep-v1
+title: "Dòng tiền & Lãi kép thực tế"
+pack: storytelling
+formats: [short_9x16, long_16x9]
+rights: original
+sources: ["Internal Finance Model"]
+target_duration_sec: 30
+bgm: ${bgmId}
+highlights:
+  - { id: h1, from: L001, to: L004, title: "Sức mạnh lãi kép!" }
+---
+
+## @scene modern_office time=day
+@diagram ledger title="Bảng dòng tiền tháng" format=vnd data="Thu nhập:+15.000.000đ|Chi phí:-9.500.000đ|Tiết kiệm:= 5.500.000đ"
+{#L001 mood=neutral speaker=host_meocam cam=establishing_wide visual=host action=talk} Mỗi tháng bạn thu về mười lăm triệu và tiết kiệm được năm triệu rưỡi.
+@diagram gauge title="Chỉ số lạm phát" format=percent data="Rủi ro:78|Tối đa:100"
+{#L002 mood=intense speaker=host_meocam cam=reaction visual=host action=point} Khi chỉ số lạm phát chạm ngưỡng bảy mươi tám phần trăm, tiền mặt mất giá rất nhanh.
+@diagram timeline title="Hành trình lãi kép" data="Năm 1:Gửi 100 triệu -> Năm 10:Đạt 259 triệu -> Năm 20:Vượt 672 triệu"
+{#L003 mood=happy speaker=host_meocam cam=readable_action visual=host action=talk} Nhờ lãi kép, số tiền ban đầu tăng gần bảy lần sau hai mươi năm.
+@diagram orbit preset=compound_interest title="Lãi kép vs Lãi đơn"
+{#L004 mood=dramatic speaker=host_meocam cam=low_angle visual=host action=point} Đường cong hàm mũ tạo ra khoảng cách khổng lồ so với lãi đơn.
+`;
+    const res = parseAndValidateScript(
+      financeScript,
+      RUNTIME_MANIFEST,
+      voiceProfilesJson.supported_tags,
+      { knownObjectIds: KNOWN_OBJECT_IDS }
+    );
+    expect(res.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    const parsed = res.script!;
+    expect(parsed.lines[0]?.diagram?.type).toBe('ledger');
+    expect(parsed.lines[0]?.diagram?.format).toBe('vnd');
+    expect(parsed.lines[0]?.diagram?.items[0]?.value).toBe(15_000_000);
+    expect(parsed.lines[0]?.diagram?.items[0]?.displayValue).toBe('+15.000.000đ');
+    expect(parsed.lines[0]?.diagram?.items[1]?.value).toBe(-9_500_000);
+    expect(parsed.lines[0]?.diagram?.items[2]?.value).toBe(5_500_000);
+    expect(parsed.lines[0]?.diagram?.items[2]?.displayValue).toBe('= 5.500.000đ');
+    expect(parsed.lines[1]?.diagram?.type).toBe('gauge');
+    expect(parsed.lines[1]?.diagram?.format).toBe('percent');
+    expect(parsed.lines[2]?.diagram?.type).toBe('timeline');
+    expect(parsed.lines[2]?.diagram?.items).toHaveLength(3);
+    expect(parsed.lines[3]?.diagram?.preset).toBe('compound_interest');
+
+    // Verify exact real-world number formatter behavior
+    expect(formatDiagramValue(49_999, { displayValue: '49.999đ', progress: 1 })).toBe('49.999đ');
+    expect(formatDiagramValue(15_000_000, { format: 'vnd', progress: 1 })).toBe('15.000.000đ');
+    expect(formatDiagramValue(1250.5, { format: 'usd', progress: 1 })).toBe('$1,250.50');
+    expect(formatDiagramValue(125_000, { format: 'exact', unit: 'đ', progress: 1 })).toBe('125.000đ');
+    expect(formatDiagramValue(1_500_000, { format: 'compact', progress: 1 })).toBe('1.5M');
+    expect(animateFormattedNumberString('49.999đ', 0.5)).toBe('25.000đ');
+    expect(animateFormattedNumberString('49.999đ', 1)).toBe('49.999đ');
+    expect(animateFormattedNumberString('$1,250.50', 1)).toBe('$1,250.50');
+
+    // Invalid format= should emit INVALID_DIAGRAM error
+    const badFmt = `---
+slug: bad-fmt-test
+title: "Sai format"
+pack: storytelling
+formats: [short_9x16]
+rights: original
+sources: ["Internal"]
+target_duration_sec: 15
+highlights:
+  - { id: h1, from: L001, to: L001, title: "Test" }
+---
+
+## @scene podcast_studio time=night
+@diagram ledger format=bitcoin title="Sai định dạng" data="A:100"
+{#L001 mood=neutral speaker=host_meocam cam=reaction visual=host action=talk} Kiểm thử sai format.
+`;
+    const badRes = parseAndValidateScript(badFmt, RUNTIME_MANIFEST, voiceProfilesJson.supported_tags, {
+      knownObjectIds: KNOWN_OBJECT_IDS,
+    });
+    expect(badRes.issues.some((i) => i.code === 'INVALID_DIAGRAM' && i.severity === 'error')).toBe(true);
+  });
+
+  it('renders all 10 diagram types and all 15 orbit presets onto 2D canvas cleanly in both 16:9 and 9:16', () => {
+    expect(DIAGRAM_TYPES).toHaveLength(10);
+    expect(ORBIT_DIAGRAM_PRESETS).toHaveLength(15);
+    expect(DIAGRAM_NUMBER_FORMATS).toHaveLength(6);
+
     const ctx = createMockCanvasContext();
     for (const isPortrait of [false, true]) {
       const w = isPortrait ? 1080 : 1920;
@@ -295,12 +384,13 @@ highlights:
                 type,
                 title: `Biểu đồ ${type}`,
                 subtitle: 'Giải thích trực quan',
-                value: '23.5°',
+                value: '49.999đ',
                 unit: '%',
+                format: type === 'ledger' ? 'vnd' : 'auto',
                 items: [
-                  { label: 'Mục A', value: 70, detail: 'Điểm 1, Điểm 2' },
-                  { label: 'Mục B', value: 30, detail: 'Điểm 3, Điểm 4' },
-                  { label: 'Mục C', value: 50 },
+                  { label: 'Mục A', value: 70, displayValue: '+70.000đ', detail: 'Điểm 1, Điểm 2' },
+                  { label: 'Mục B', value: -30, displayValue: '-30.000đ', detail: 'Điểm 3, Điểm 4' },
+                  { label: 'Tổng kết', value: 40, displayValue: '= 40.000đ', detail: 'Kết quả cuối' },
                 ],
                 position: 'top_right',
               },
@@ -315,7 +405,7 @@ highlights:
     }
   });
 
-  it('documents @diagram, all 7 types, 5 orbit presets, and explainer 3D models in AI Director SKILL.md', () => {
+  it('documents @diagram, all 10 types, 15 orbit presets, 6 formats, and explainer 3D models in AI Director SKILL.md', () => {
     const md = buildAgentScriptPromptMarkdown({
       workspace: createDefaultProjectWorkspace(),
       manifest: RUNTIME_MANIFEST,
@@ -330,6 +420,9 @@ highlights:
     }
     for (const preset of ORBIT_DIAGRAM_PRESETS) {
       expect(md).toContain(`\`${preset}\``);
+    }
+    for (const fmt of DIAGRAM_NUMBER_FORMATS) {
+      expect(md).toContain(fmt);
     }
     expect(md).toContain('space_earth_moon_system');
     expect(md).toContain('sci_dna_helix');

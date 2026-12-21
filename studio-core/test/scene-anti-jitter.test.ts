@@ -201,4 +201,106 @@ describe('Scene Anti-Jitter Regression Suite (5 Root Causes)', () => {
       expect(actor.getStandingHeadTopHeightMeters()).toBeCloseTo(baseline, 6);
     }
   });
+
+  it('6. market_edge and alley_fog exterior architecture have zero coplanar front-face Z-fighting between plinth/window/curb materials', () => {
+    for (const sceneId of ['market_edge', 'alley_fog'] as const) {
+      const built = buildSceneV3(sceneId, { seed: 42, timeOfDay: 'day', enableShadows: false });
+      built.root.updateMatrixWorld(true);
+
+      // Extract axis-aligned visible quad/triangle faces per batched material in ext_arch_*
+      interface FaceRect {
+        matId: number;
+        axis: 'x' | 'y';
+        coord: number;
+        uMin: number;
+        uMax: number;
+        vMin: number;
+        vMax: number;
+        normalSign: number;
+      }
+      const faces: FaceRect[] = [];
+      const va = new THREE.Vector3();
+      const vb = new THREE.Vector3();
+      const vc = new THREE.Vector3();
+      const ab = new THREE.Vector3();
+      const ac = new THREE.Vector3();
+      const n = new THREE.Vector3();
+
+      built.root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        if (!obj.name.startsWith('ext_arch_')) return;
+        const pos = obj.geometry.getAttribute('position');
+        if (!pos) return;
+        const idx = obj.geometry.getIndex();
+        const matId = Array.isArray(obj.material) ? obj.material[0]!.id : obj.material.id;
+        const triCount = idx ? idx.count / 3 : pos.count / 3;
+
+        for (let t = 0; t < triCount; t++) {
+          const i0 = idx ? idx.getX(t * 3) : t * 3;
+          const i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1;
+          const i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+          va.fromBufferAttribute(pos, i0).applyMatrix4(obj.matrixWorld);
+          vb.fromBufferAttribute(pos, i1).applyMatrix4(obj.matrixWorld);
+          vc.fromBufferAttribute(pos, i2).applyMatrix4(obj.matrixWorld);
+          ab.subVectors(vb, va);
+          ac.subVectors(vc, va);
+          n.crossVectors(ab, ac);
+          const len = n.length();
+          if (len < 1e-6) continue;
+          n.divideScalar(len);
+
+          // Check street-facing X faces (plinth vs window vs frame vs shutter)
+          if (Math.abs(n.x) > 0.99) {
+            const x = (va.x + vb.x + vc.x) / 3;
+            // Only inspect visible street-facing faces (normal pointing toward x = 0)
+            if (x * n.x < 0) {
+              faces.push({
+                matId,
+                axis: 'x',
+                coord: x,
+                uMin: Math.min(va.y, vb.y, vc.y),
+                uMax: Math.max(va.y, vb.y, vc.y),
+                vMin: Math.min(va.z, vb.z, vc.z),
+                vMax: Math.max(va.z, vb.z, vc.z),
+                normalSign: Math.sign(n.x),
+              });
+            }
+          } else if (n.y > 0.99) {
+            // Check upward-facing Y faces (curb top vs sidewalk top vs step tops)
+            const y = (va.y + vb.y + vc.y) / 3;
+            if (y < 0.6) {
+              faces.push({
+                matId,
+                axis: 'y',
+                coord: y,
+                uMin: Math.min(va.x, vb.x, vc.x),
+                uMax: Math.max(va.x, vb.x, vc.x),
+                vMin: Math.min(va.z, vb.z, vc.z),
+                vMax: Math.max(va.z, vb.z, vc.z),
+                normalSign: 1,
+              });
+            }
+          }
+        }
+      });
+
+      let coplanarConflicts = 0;
+      for (let i = 0; i < faces.length; i++) {
+        const a = faces[i]!;
+        for (let j = i + 1; j < faces.length; j++) {
+          const b = faces[j]!;
+          if (a.matId === b.matId || a.axis !== b.axis || a.normalSign !== b.normalSign) continue;
+          if (Math.abs(a.coord - b.coord) >= 0.008) continue;
+          const overlapU = Math.min(a.uMax, b.uMax) - Math.max(a.uMin, b.uMin);
+          const overlapV = Math.min(a.vMax, b.vMax) - Math.max(a.vMin, b.vMin);
+          if (overlapU > 0.03 && overlapV > 0.03) {
+            coplanarConflicts++;
+          }
+        }
+      }
+
+      built.dispose();
+      expect(coplanarConflicts, `${sceneId} should have zero coplanar overlapping faces`).toBe(0);
+    }
+  });
 });

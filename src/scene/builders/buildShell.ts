@@ -1040,29 +1040,31 @@ function buildExteriorArchitecture(spec, pal, seed, receiveShadow) {
 			layer: "back"
 		});
 		for (const side of [-1, 1]) {
-			const swCenterX = side * (hw + sidewalkW * .44);
-			solidBatch.add(swMat, makeTexturedBox(sidewalkW, .13, totalLen, .6), { pos: [
-				swCenterX,
-				.055,
-				0
-			] });
 			const curbCount = Math.floor(totalLen / 1.4);
 			const curbStep = totalLen / curbCount;
 			const curbEdgeX = side * (hw - .06);
+			// Curb stones sit strictly in [hw - 0.13, hw + 0.01] and Y ∈ [0.005, 0.155] (zero floor/sidewalk overlap)
 			for (let c = 0; c < curbCount; c++) {
 				const cz = -totalLen * .5 + (c + .5) * curbStep;
 				const cMat = spec.kind === "street" && c % 2 === 0 ? curbWarnMat : c % 2 === 0 ? curbLightMat : ironDarkMat;
-				detailBatch.add(cMat, new BoxGeometry(.14, .145, curbStep - .04), { pos: [
+				detailBatch.add(cMat, new BoxGeometry(.14, .15, curbStep - .04), { pos: [
 					curbEdgeX,
-					.062,
+					.08,
 					cz
 				] });
-				if (c % 5 === 2) detailBatch.add(ironDarkMat, new BoxGeometry(.32, .03, .58), { pos: [
-					curbEdgeX - side * .24,
-					.015,
+				if (c % 5 === 2) detailBatch.add(ironDarkMat, new BoxGeometry(.32, .036, .58), { pos: [
+					curbEdgeX - side * .26,
+					.022,
 					cz
 				] });
 			}
+			// Sidewalk starts strictly behind the curb outer face (hw + 0.012) at Y ∈ [0.005, 0.135]
+			const swCenterX = side * (hw + .012 + sidewalkW * .5);
+			solidBatch.add(swMat, makeTexturedBox(sidewalkW, .13, totalLen, .6), { pos: [
+				swCenterX,
+				.07,
+				0
+			] });
 		}
 		if (spec.kind === "street") {
 			const dashCount = Math.floor(totalLen / 2.8);
@@ -1137,47 +1139,55 @@ function buildExteriorArchitecture(spec, pal, seed, receiveShadow) {
 					bldgH * .5,
 					bz
 				] });
-				solidBatch.add(stoneMat, new BoxGeometry(.18, .55, lotW - .04), { pos: [
-					faceX - side * .06,
-					.275,
+				// Stone base plinth: front face at faceX - side*0.09, Y ∈ [0.01, 0.49] (cleanly behind shopfront layers)
+				solidBatch.add(stoneMat, new BoxGeometry(.1, .48, lotW - .12), { pos: [
+					faceX - side * .04,
+					.25,
 					bz
 				] });
-				for (const pzOff of [-lotW * .46, lotW * .46]) solidBatch.add(trimMat, new BoxGeometry(.22, Math.min(bldgH, 3.2), .22), { pos: [
-					faceX - side * .08,
-					Math.min(bldgH, 3.2) * .5,
+				// Corner pilasters: front face at faceX - side*0.20, resting on sidewalk top (y = 0.135), spaced inside lotW
+				const pilasterH = Math.min(bldgH, 3.2) - .135;
+				const pilasterZ = Math.max(.2, lotW * .5 - .13);
+				for (const pzOff of [-pilasterZ, pilasterZ]) solidBatch.add(trimMat, new BoxGeometry(.22, pilasterH, .22), { pos: [
+					faceX - side * .09,
+					.135 + pilasterH * .5,
 					bz + pzOff
 				] });
 				const shopW = lotW * .68;
-				solidBatch.add(woodDarkMat, new BoxGeometry(.16, 2.45, shopW + .14), { pos: [
-					faceX - side * .05,
-					1.24,
+				// Dark wood shopfront frame: front face at faceX - side*0.13 (4cm proud of stone plinth), resting on sidewalk
+				solidBatch.add(woodDarkMat, new BoxGeometry(.14, 2.35, shopW + .14), { pos: [
+					faceX - side * .06,
+					1.31,
 					bz
 				] });
 				if (bIdx % 3 !== 2) {
-					solidBatch.add(bIdx % 2 === 0 ? warmGlowMat : warmAmberMat, new BoxGeometry(.08, 2.05, shopW - .14), { pos: [
-						faceX - side * .11,
-						1.26,
+					// Shopfront warm glass: front face at faceX - side*0.16 (3cm proud of frame) & Y ∈ [0.54, 2.32] (above plinth!)
+					solidBatch.add(bIdx % 2 === 0 ? warmGlowMat : warmAmberMat, new BoxGeometry(.06, 1.78, shopW - .14), { pos: [
+						faceX - side * .13,
+						1.43,
 						bz
 					] });
-					detailBatch.add(woodDarkMat, new BoxGeometry(.12, .07, shopW - .08), { pos: [
-						faceX - side * .13,
+					// Transom & vertical mullion: front face at faceX - side*0.19 (3cm proud of glass)
+					detailBatch.add(woodDarkMat, new BoxGeometry(.05, .07, shopW - .08), { pos: [
+						faceX - side * .165,
 						1.92,
 						bz
 					] });
-					detailBatch.add(woodDarkMat, new BoxGeometry(.12, 2.05, .07), { pos: [
-						faceX - side * .13,
-						1.26,
+					detailBatch.add(woodDarkMat, new BoxGeometry(.05, 1.78, .07), { pos: [
+						faceX - side * .165,
+						1.43,
 						bz
 					] });
 				} else {
-					solidBatch.add(shutterMat, new BoxGeometry(.1, 2.2, shopW - .08), { pos: [
-						faceX - side * .1,
-						1.15,
+					// Closed shutter: front face at faceX - side*0.165 (3.5cm proud of frame, 7.5cm proud of stone plinth)
+					solidBatch.add(shutterMat, new BoxGeometry(.07, 2.2, shopW - .08), { pos: [
+						faceX - side * .13,
+						1.24,
 						bz
 					] });
-					detailBatch.add(trimMat, new BoxGeometry(.12, .32, shopW + .06), { pos: [
-						faceX - side * .11,
-						2.38,
+					detailBatch.add(trimMat, new BoxGeometry(.1, .32, shopW + .06), { pos: [
+						faceX - side * .14,
+						2.42,
 						bz
 					] });
 				}
@@ -1288,18 +1298,18 @@ function buildExteriorArchitecture(spec, pal, seed, receiveShadow) {
 							] });
 						}
 						const doorH = 1.85;
-						detailBatch.add(woodDarkMat, new BoxGeometry(.14, doorH, 1.05), { pos: [
-							faceX - side * .04,
+						detailBatch.add(woodDarkMat, new BoxGeometry(.12, doorH, 1.05), { pos: [
+							faceX - side * .05,
 							fy + doorH * .5,
 							bz
 						] });
-						detailBatch.add(bIdx % 2 === 0 ? warmGlowMat : glassDarkMat, new BoxGeometry(.07, 1.61, .82), { pos: [
-							faceX - side * .09,
-							fy + doorH * .5,
-							bz
-						] });
-						for (const shSide of [-1, 1]) detailBatch.add(shutterMat, new BoxGeometry(.07, 1.77, .42), { pos: [
+						detailBatch.add(bIdx % 2 === 0 ? warmGlowMat : glassDarkMat, new BoxGeometry(.06, 1.61, .82), { pos: [
 							faceX - side * .11,
+							fy + doorH * .5,
+							bz
+						] });
+						for (const shSide of [-1, 1]) detailBatch.add(shutterMat, new BoxGeometry(.06, 1.77, .42), { pos: [
+							faceX - side * .12,
 							fy + doorH * .5,
 							bz + shSide * .76
 						] });
@@ -1362,25 +1372,25 @@ function buildExteriorArchitecture(spec, pal, seed, receiveShadow) {
 								wy - winH * .5 - .05,
 								wz
 							] });
-							detailBatch.add(woodDarkMat, new BoxGeometry(.12, winH, winW), { pos: [
+							detailBatch.add(woodDarkMat, new BoxGeometry(.1, winH, winW), { pos: [
 								faceX - side * .04,
 								wy,
 								wz
 							] });
 							const isLit = (bIdx + fl + wi) % 3 !== 1;
 							detailBatch.add(isLit ? warmGlowMat : glassDarkMat, new BoxGeometry(.06, 1.1, winW - .18), { pos: [
-								faceX - side * .09,
+								faceX - side * .095,
 								wy,
 								wz
 							] });
 							for (const sh of [-1, 1]) detailBatch.add(shutterMat, new BoxGeometry(.06, 1.24, .28), { pos: [
-								faceX - side * .09,
+								faceX - side * .095,
 								wy,
 								wz + sh * (winW * .5 + .16)
 							] });
 						}
 					}
-					if ((bIdx + fl) % 3 === 1 && fl === 0) {
+					if ((bIdx + fl) % 3 === 1 && fl === 0 && archType !== 2) {
 						detailBatch.add(acBoxMat, new BoxGeometry(.32, .48, .64), { pos: [
 							faceX - side * .18,
 							fy + .35,
@@ -1388,7 +1398,7 @@ function buildExteriorArchitecture(spec, pal, seed, receiveShadow) {
 						] });
 						detailBatch.add(ironDarkMat, new CylinderGeometry(.16, .16, .05, 10), {
 							pos: [
-								faceX - side * .34,
+								faceX - side * .35,
 								fy + .35,
 								bz + lotW * .36 + .08
 							],
@@ -1536,12 +1546,12 @@ function buildExteriorArchitecture(spec, pal, seed, receiveShadow) {
 				if (bIdx % 2 === 0) {
 					detailBatch.add(terracottaPotMat, new CylinderGeometry(.22, .17, .34, 8), { pos: [
 						faceX - side * .36,
-						.29,
+						.305,
 						bz - lotW * .38
 					] });
 					detailBatch.add(bIdx % 4 === 0 ? foliageB : foliageA, new DodecahedronGeometry(.32, 0), { pos: [
 						faceX - side * .36,
-						.62,
+						.635,
 						bz - lotW * .38
 					] });
 				}

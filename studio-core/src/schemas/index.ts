@@ -3,6 +3,7 @@ import {
   ACTION_IDS,
   CAMERA_INTENT_IDS,
   CROWD_ACTION_IDS,
+  DIAGRAM_NUMBER_FORMATS,
   DIAGRAM_POSITIONS,
   DIAGRAM_TYPES,
   EXPRESSION_IDS,
@@ -140,11 +141,13 @@ export const ScriptSceneObjectSchema = z.object({
 
 export const DiagramTypeSchema = z.enum(DIAGRAM_TYPES);
 export const DiagramPositionSchema = z.enum(DIAGRAM_POSITIONS);
+export const DiagramNumberFormatSchema = z.enum(DIAGRAM_NUMBER_FORMATS);
 export const OrbitDiagramPresetSchema = z.enum(ORBIT_DIAGRAM_PRESETS);
 
 export const DiagramItemSchema = z.object({
   label: z.string().min(1),
   value: z.number().optional(),
+  displayValue: z.string().optional(),
   detail: z.string().optional(),
   color: z.string().optional(),
 });
@@ -156,6 +159,7 @@ export const ExplainerDiagramSchema = z.object({
   items: z.array(DiagramItemSchema).default([]),
   value: z.string().optional(),
   unit: z.string().optional(),
+  format: DiagramNumberFormatSchema.optional(),
   preset: OrbitDiagramPresetSchema.optional(),
   position: DiagramPositionSchema.default('top_right'),
   accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
@@ -439,6 +443,7 @@ export type CrowdDirective = z.infer<typeof CrowdDirectiveSchema>;
 export type ScriptSceneObject = z.infer<typeof ScriptSceneObjectSchema>;
 export type DiagramType = z.infer<typeof DiagramTypeSchema>;
 export type DiagramPosition = z.infer<typeof DiagramPositionSchema>;
+export type DiagramNumberFormat = z.infer<typeof DiagramNumberFormatSchema>;
 export type OrbitDiagramPreset = z.infer<typeof OrbitDiagramPresetSchema>;
 export type DiagramItem = z.infer<typeof DiagramItemSchema>;
 export type ExplainerDiagram = z.infer<typeof ExplainerDiagramSchema>;
