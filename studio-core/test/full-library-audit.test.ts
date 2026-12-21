@@ -13,8 +13,8 @@ describe('Full-Library Audit (CỤM 2 + CỤM 3 + CỤM 6)', () => {
   it('passes 100% of automated full-library asset, scene, camera, FX, prop, and SSOT checks with 0 failures', () => {
     const report = runFullLibraryAudit();
     expect(report.failures).toEqual([]);
-    expect(report.stats.charactersChecked).toBeGreaterThanOrEqual(24);
-    expect(report.stats.scenesChecked).toBe(27);
+    expect(report.stats.charactersChecked).toBeGreaterThanOrEqual(26);
+    expect(report.stats.scenesChecked).toBe(36);
     expect(report.stats.propsChecked).toBe(38);
     expect(report.stats.fxChecked).toBeGreaterThanOrEqual(17);
     expect(report.passedChecks).toBe(report.totalChecks);

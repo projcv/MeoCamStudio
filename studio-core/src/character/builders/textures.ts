@@ -69,6 +69,12 @@ function synthesizePatternPixels(size, pattern, palette, seedNum) {
 	const main = hexToRgba(palette.main);
 	const sec = hexToRgba(palette.secondary);
 	const acc = hexToRgba(palette.accent);
+	const skin = hexToRgba(palette.skin ?? "#e9c6a4");
+	const skinShadow = shadeRgb(skin, .84);
+	const skinHighlight = mixRgb(skin, [255, 244, 232, 255], .22);
+	const tattooInk = [24, 34, 46, 255];
+	const tattooTeal = [22, 118, 128, 255];
+	const tattooCrimson = [196, 38, 36, 255];
 	const ink = [
 		31,
 		26,
@@ -450,6 +456,121 @@ function synthesizePatternPixels(size, pattern, palette, seedNum) {
 					if (Math.abs(du - .105) < .022 && Math.abs(v - .72) < .024) col = gold;
 					break;
 				}
+				case "tattoo_dragon": {
+					// Muscular bare torso skin with sculpted pec/abs shading + Eastern Coiling Dragon (Thanh Long)
+					col = skin;
+					// Sculpted pectoral & 6-pack abs shading on front (u around 0.5)
+					if (du < .24) {
+						const pecL = Math.hypot((u - .41) * 2.1, (v - .73) * 2.6);
+						const pecR = Math.hypot((u - .59) * 2.1, (v - .73) * 2.6);
+						if (pecL < .20 || pecR < .20) col = skinHighlight;
+						if (v > .62 && v < .655 && du < .18 && du > .02) col = skinShadow;
+						if (du < .014 && v > .28 && v < .76) col = skinShadow;
+						if (v > .26 && v < .58 && du < .125) {
+							const abBand = Math.abs(((v - .26) / .11) % 1 - .5);
+							if (abBand > .41 || Math.abs(du - .11) < .012) col = skinShadow;
+							else if (abBand < .22 && du > .025 && du < .095) col = skinHighlight;
+						}
+					}
+					// Dragon sinuous S-curve sweeping across chest/ribs & full back
+					const chestWaveU = .48 + .16 * Math.sin(v * Math.PI * 3.1 + .35);
+					const distChestDragon = Math.abs(u - chestWaveU);
+					const backU = u < .5 ? u : u - 1;
+					const backWaveU = .10 * Math.sin(v * Math.PI * 3.6);
+					const distBackDragon = Math.abs(backU - backWaveU);
+					const inChestBody = v > .22 && v < .91 && distChestDragon < .048;
+					const inBackBody = v > .18 && v < .92 && distBackDragon < .068;
+					if (inChestBody || inBackBody) {
+						const localD = inChestBody ? distChestDragon / .048 : distBackDragon / .068;
+						const scalePat = Math.sin(u * 95 + v * 65) * Math.cos(v * 85 - u * 40);
+						if (localD > .76) col = tattooInk;
+						else if (scalePat > .22) col = mixRgb(tattooTeal, tattooInk, .38);
+						else col = mixRgb(tattooInk, tattooTeal, .55);
+						// Dorsal golden spine ridge
+						if (localD < .20 && Math.sin(v * 58) > 0) col = mixRgb(gold, tattooCrimson, .35);
+					}
+					// Dragon head over left chest (u ~ 0.37, v ~ 0.74) & upper back
+					const headDist = Math.hypot((u - .37) * 1.4, v - .74);
+					if (headDist < .075) {
+						col = tattooInk;
+						if (headDist < .052) col = tattooTeal;
+						if (Math.hypot(u - .39, v - .755) < .014) col = tattooCrimson;
+						if (Math.hypot(u - .39, v - .755) < .006) col = gold;
+					}
+					// Swirling cloud & wind aura lines around dragon
+					const cloudWave = Math.sin(u * 26 + Math.cos(v * 20) * 1.6);
+					if (v > .42 && v < .88 && du > .16 && du < .34 && Math.abs(cloudWave) < .09) {
+						col = mixRgb(skin, tattooInk, .65);
+					}
+					// Dark martial waist wrap at bottom hem
+					if (v < .14) col = shadeRgb(sec, .92);
+					break;
+				}
+				case "tattoo_tiger": {
+					// Muscular bare torso skin + Roaring Tiger (Bach Ho) stripes & crest
+					col = skin;
+					if (du < .24) {
+						const pecL = Math.hypot((u - .41) * 2.1, (v - .73) * 2.6);
+						const pecR = Math.hypot((u - .59) * 2.1, (v - .73) * 2.6);
+						if (pecL < .20 || pecR < .20) col = skinHighlight;
+						if (v > .62 && v < .655 && du < .18 && du > .02) col = skinShadow;
+						if (du < .014 && v > .28 && v < .76) col = skinShadow;
+						if (v > .26 && v < .58 && du < .125) {
+							const abBand = Math.abs(((v - .26) / .11) % 1 - .5);
+							if (abBand > .41 || Math.abs(du - .11) < .012) col = skinShadow;
+						}
+					}
+					// Bold diagonal tiger stripes sweeping across right chest, shoulders & back
+					const stripeCoord = (u - .5) * 24 + Math.sin(v * 18) * 1.3 + v * 12;
+					const stripeMask = Math.sin(stripeCoord * Math.PI);
+					const inChestRegion = v > .34 && v < .92 && u > .44 && u < .78;
+					const inShoulderSweep = v > .68 && v < .94 && du < .36;
+					const inBackTiger = v > .22 && v < .90 && (u < .22 || u > .78);
+					if ((inChestRegion || inShoulderSweep || inBackTiger) && stripeMask > .58) {
+						col = tattooInk;
+					}
+					// Tiger roaring head emblem on right chest (u ~ 0.60, v ~ 0.72)
+					const tigerD = Math.hypot((u - .60) * 1.35, v - .72);
+					if (tigerD < .095) {
+						const whiteFur = mixRgb(cream, skin, .22);
+						col = tigerD > .076 ? tattooInk : whiteFur;
+						if (Math.sin((u - .60) * 90) > .45 && v > .72) col = tattooInk;
+						// Fierce amber eyes + crimson mouth roar
+						if (Math.hypot(u - .575, v - .745) < .013 || Math.hypot(u - .625, v - .745) < .013) col = gold;
+						if (Math.hypot((u - .60) * 1.5, v - .685) < .024) col = tattooCrimson;
+					}
+					// Crimson martial claw accents on left ribs
+					if (u > .28 && u < .42 && v > .40 && v < .62) {
+						const slash = Math.abs((u - .35) * 1.8 + (v - .51));
+						if (Math.abs(slash - .04) < .012 || Math.abs(slash) < .012 || Math.abs(slash + .04) < .012) {
+							col = tattooCrimson;
+						}
+					}
+					if (v < .14) col = shadeRgb(sec, .92);
+					break;
+				}
+				case "gym_tank_tattoo": {
+					// Sleeveless athletic gym tank top exposing tattooed muscular shoulders & collarbone
+					const isNeckCutout = v > .76 && du < .12;
+					const isArmholeCutout = v > .56 && du > .19 && du < .34;
+					if (isNeckCutout || isArmholeCutout) {
+						col = skin;
+						// Peeking dragon/tiger ink near collarbone & shoulder edge
+						const inkWave = Math.sin(u * 42 + v * 28);
+						if (inkWave > .55 && v > .62) col = mixRgb(tattooInk, tattooTeal, .35);
+					} else {
+						col = shadeRgb(main, weave);
+						// Side athletic racing stripes
+						if (Math.abs(du - .24) < .028) col = acc;
+						// Chest bold barbell/crest graphic
+						if (v > .56 && v < .66 && du < .12) {
+							if (Math.abs(v - .61) < .016 || Math.abs(du - .095) < .02) col = acc;
+						}
+						// Trim piping along neckline & armholes
+						if ((v > .74 && v <= .77 && du < .13) || (v > .55 && Math.abs(du - .19) < .014)) col = sec;
+					}
+					break;
+				}
 			}
 			const n = noiseRow[(x + y * 3) % size];
 			const idx = (y * size + x) * 4;
@@ -460,6 +581,78 @@ function synthesizePatternPixels(size, pattern, palette, seedNum) {
 		}
 	}
 	return data;
+}
+function drawHighResTattooOverlay(ctx, size, pattern) {
+	ctx.save();
+	if (pattern === "tattoo_dragon") {
+		// Crisp Eastern Dragon ink linework across front chest (x ~ 0.5*size) & back (x near 0/size)
+		const drawDragonLine = (cx, scaleX) => {
+			ctx.strokeStyle = "rgba(18, 28, 38, 0.92)";
+			ctx.lineWidth = size * .028;
+			ctx.lineCap = "round";
+			ctx.beginPath();
+			ctx.moveTo(cx - size * .14 * scaleX, size * .26);
+			ctx.bezierCurveTo(cx + size * .16 * scaleX, size * .36, cx - size * .16 * scaleX, size * .56, cx + size * .12 * scaleX, size * .72);
+			ctx.stroke();
+			ctx.strokeStyle = "rgba(28, 148, 152, 0.85)";
+			ctx.lineWidth = size * .014;
+			ctx.stroke();
+			// Golden fiery pearl & whiskers near head
+			ctx.fillStyle = "#e11d48";
+			ctx.beginPath();
+			ctx.arc(cx - size * .11 * scaleX, size * .26, size * .016, 0, Math.PI * 2);
+			ctx.fill();
+			ctx.fillStyle = "#facc15";
+			ctx.beginPath();
+			ctx.arc(cx - size * .11 * scaleX, size * .26, size * .007, 0, Math.PI * 2);
+			ctx.fill();
+			// Dragon whiskers & horns
+			ctx.strokeStyle = "rgba(18, 28, 38, 0.9)";
+			ctx.lineWidth = size * .006;
+			ctx.beginPath();
+			ctx.moveTo(cx - size * .12 * scaleX, size * .24);
+			ctx.quadraticCurveTo(cx - size * .19 * scaleX, size * .19, cx - size * .22 * scaleX, size * .23);
+			ctx.moveTo(cx - size * .10 * scaleX, size * .23);
+			ctx.quadraticCurveTo(cx - size * .05 * scaleX, size * .18, cx - size * .02 * scaleX, size * .21);
+			ctx.stroke();
+		};
+		drawDragonLine(size * .50, 1);
+		drawDragonLine(size * .03, .9);
+		drawDragonLine(size * .97, -.9);
+	} else if (pattern === "tattoo_tiger") {
+		// Crisp Roaring Tiger emblem & bold calligraphic stripes
+		const hx = size * .60;
+		const hy = size * .28;
+		ctx.strokeStyle = "rgba(18, 22, 28, 0.92)";
+		ctx.lineWidth = size * .014;
+		ctx.lineCap = "round";
+		for (let i = -3; i <= 3; i++) {
+			const sy = size * (.22 + (i + 3) * .065);
+			ctx.beginPath();
+			ctx.moveTo(size * .46, sy);
+			ctx.quadraticCurveTo(size * .60, sy - size * .03, size * .74, sy + size * .02);
+			ctx.stroke();
+		}
+		// Tiger ears & eyes accent
+		ctx.fillStyle = "#181c22";
+		ctx.beginPath();
+		ctx.arc(hx, hy, size * .058, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.fillStyle = "#f8f4ec";
+		ctx.beginPath();
+		ctx.arc(hx, hy + size * .005, size * .046, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.fillStyle = "#f59e0b";
+		ctx.beginPath();
+		ctx.arc(hx - size * .018, hy - size * .006, size * .009, 0, Math.PI * 2);
+		ctx.arc(hx + size * .018, hy - size * .006, size * .009, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.fillStyle = "#dc2626";
+		ctx.beginPath();
+		ctx.arc(hx, hy + size * .022, size * .014, 0, Math.PI * 2);
+		ctx.fill();
+	}
+	ctx.restore();
 }
 export function getCachedOutfitTextureV2(cacheKey, pattern, palette, seedNum) {
 	const existing = textureCache.get(cacheKey);
@@ -489,6 +682,9 @@ export function getCachedOutfitTextureV2(cacheKey, pattern, palette, seedNum) {
 				ctx.drawImage(off, 0, 0, size, size);
 				ctx.restore();
 			}
+			if (pattern === "tattoo_dragon" || pattern === "tattoo_tiger") {
+				drawHighResTattooOverlay(ctx, size, pattern);
+			}
 		}
 		tex = new CanvasTexture(canvas);
 	} else {
@@ -514,6 +710,85 @@ export function getCachedOutfitTextureV2(cacheKey, pattern, palette, seedNum) {
 		}
 	}
 	textureCache.set(cacheKey, tex);
+	return tex;
+}
+
+/**
+ * Procedural Dragon / Tiger / Tribal tattoo sleeve texture for bare muscular arms.
+ */
+export function getCachedArmTattooTexture(cacheKey, style, skinHex) {
+	const fullKey = `arm_tattoo:${cacheKey}:${style}:${skinHex}`;
+	const existing = textureCache.get(fullKey);
+	if (existing) return existing;
+	const skin = hexToRgba(skinHex || "#e9c6a4");
+	const ink = [22, 30, 42, 255];
+	const teal = [22, 124, 134, 255];
+	const crimson = [194, 42, 38, 255];
+	const gold = [228, 178, 52, 255];
+	const makePixels = (size) => {
+		const data = new Uint8Array(size * size * 4);
+		for (let y = 0; y < size; y++) {
+			const v = y / size;
+			for (let x = 0; x < size; x++) {
+				const u = x / size;
+				let col = skin;
+				if (style === "dragon") {
+					const coil = Math.abs(Math.sin((u * 2 + v * 3.2) * Math.PI));
+					if (v > .12 && v < .88 && coil < .32) {
+						col = coil < .12 ? teal : ink;
+						if (coil < .05 && Math.sin(v * 48) > .3) col = gold;
+					} else if (v > .42 && v < .58 && Math.sin(u * 24) > .75) {
+						col = crimson;
+					}
+				} else if (style === "tiger") {
+					const band = Math.sin(v * 26 + Math.sin(u * 12) * 1.4);
+					if (v > .14 && v < .86 && band > .52) col = ink;
+					if (v > .44 && v < .52 && Math.abs(u - .5) < .16) col = crimson;
+				} else {
+					// Tribal / athletic band
+					if ((v > .42 && v < .56 && Math.sin(u * 18 + v * 12) > .15) || Math.abs(v - .66) < .03) {
+						col = ink;
+					}
+				}
+				const idx = (y * size + x) * 4;
+				data[idx] = col[0];
+				data[idx + 1] = col[1];
+				data[idx + 2] = col[2];
+				data[idx + 3] = 255;
+			}
+		}
+		return data;
+	};
+	let tex;
+	if (typeof document !== "undefined") {
+		const size = 256;
+		const canvas = document.createElement("canvas");
+		canvas.width = size;
+		canvas.height = size;
+		const ctx = canvas.getContext("2d");
+		if (ctx) {
+			const lowRes = 64;
+			const pixels = makePixels(lowRes);
+			const off = document.createElement("canvas");
+			off.width = lowRes;
+			off.height = lowRes;
+			const offCtx = off.getContext("2d");
+			if (offCtx) {
+				const img = offCtx.createImageData(lowRes, lowRes);
+				img.data.set(pixels);
+				offCtx.putImageData(img, 0, 0);
+				ctx.drawImage(off, 0, 0, size, size);
+			}
+		}
+		tex = new CanvasTexture(canvas);
+	} else {
+		const size = 32;
+		tex = new DataTexture(makePixels(size), size, size, RGBAFormat);
+	}
+	configureStandardTexture(tex, { isColorMap: true, repeat: true, clampY: true });
+	tex.userData = { cacheKey: fullKey, pattern: `arm_tattoo_${style}` };
+	tex.needsUpdate = true;
+	textureCache.set(fullKey, tex);
 	return tex;
 }
 

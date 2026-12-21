@@ -31,6 +31,15 @@ import { UNDERWATER_REEF_SPEC } from './underwater_reef';
 import { CITY_STREET_DAY_SPEC } from './city_street_day';
 import { PARK_GARDEN_SPEC } from './park_garden';
 import { MOUNTAIN_PASS_SPEC } from './mountain_pass';
+import { ROOFTOP_SKYLINE_SPEC } from './rooftop_skyline';
+import { MARTIAL_ARTS_DOJO_SPEC } from './martial_arts_dojo';
+import { GYM_BOXING_RING_SPEC } from './gym_boxing_ring';
+import { ANCIENT_PALACE_SPEC } from './ancient_palace';
+import { CYBER_LAB_SCI_FI_SPEC } from './cyber_lab_sci_fi';
+import { TRA_DA_VIA_HE_SPEC } from './tra_da_via_he';
+import { QUAN_PHO_DEM_SPEC } from './quan_pho_dem';
+import { TIEM_TAP_HOA_VN_SPEC } from './tiem_tap_hoa_vn';
+import { BEN_DO_QUE_SPEC } from './ben_do_que';
 
 export const SCENE_SPECS_V3: Readonly<Record<CanonicalSceneId, SceneSpecV3>> = {
   cafe_corner: CAFE_CORNER_SPEC,
@@ -60,6 +69,15 @@ export const SCENE_SPECS_V3: Readonly<Record<CanonicalSceneId, SceneSpecV3>> = {
   city_street_day: CITY_STREET_DAY_SPEC,
   park_garden: PARK_GARDEN_SPEC,
   mountain_pass: MOUNTAIN_PASS_SPEC,
+  rooftop_skyline: ROOFTOP_SKYLINE_SPEC,
+  martial_arts_dojo: MARTIAL_ARTS_DOJO_SPEC,
+  gym_boxing_ring: GYM_BOXING_RING_SPEC,
+  ancient_palace: ANCIENT_PALACE_SPEC,
+  cyber_lab_sci_fi: CYBER_LAB_SCI_FI_SPEC,
+  tra_da_via_he: TRA_DA_VIA_HE_SPEC,
+  quan_pho_dem: QUAN_PHO_DEM_SPEC,
+  tiem_tap_hoa_vn: TIEM_TAP_HOA_VN_SPEC,
+  ben_do_que: BEN_DO_QUE_SPEC,
 };
 
 export const ALL_SCENE_SPECS_V3: readonly SceneSpecV3[] = CANONICAL_SCENE_IDS.map(
@@ -100,4 +118,13 @@ export {
   CITY_STREET_DAY_SPEC,
   PARK_GARDEN_SPEC,
   MOUNTAIN_PASS_SPEC,
+  ROOFTOP_SKYLINE_SPEC,
+  MARTIAL_ARTS_DOJO_SPEC,
+  GYM_BOXING_RING_SPEC,
+  ANCIENT_PALACE_SPEC,
+  CYBER_LAB_SCI_FI_SPEC,
+  TRA_DA_VIA_HE_SPEC,
+  QUAN_PHO_DEM_SPEC,
+  TIEM_TAP_HOA_VN_SPEC,
+  BEN_DO_QUE_SPEC,
 };

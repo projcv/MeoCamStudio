@@ -48,7 +48,6 @@ export function buildLifestylePackAsset3D(
     const noodleMat = makeMat('#fef9c3', { roughness: 0.72 });
     const beefMat = makeMat('#7c2d12', { roughness: 0.65 });
     const herbMat = makeMat('#22c55e', { roughness: 0.7 });
-    const steamMat = makeMat('#ffffff', { roughness: 0.9, transparent: true, opacity: 0.42 });
 
     // Foot ring & flared ceramic bowl
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.14, 0.15, 0.05, 20), ceramicMat, [0, 0.025, 0]);
@@ -68,14 +67,34 @@ export function buildLifestylePackAsset3D(
     for (const off of [-0.028, 0.028]) {
       addMesh(bodyGroup, new THREE.CylinderGeometry(0.006, 0.01, 0.48, 8), mats.wood, [0.04, 0.26, off], [0, 0.12, Math.PI / 2]);
     }
-    // Rising animated steam wisps
-    const steamGroup = new THREE.Group();
-    steamGroup.position.set(0, 0.28, 0);
-    for (let s = 0; s < 3; s++) {
-      addMesh(steamGroup, new THREE.SphereGeometry(0.035 + s * 0.012, 8, 6), steamMat, [(s - 1) * 0.06, s * 0.08, (s % 2) * 0.03]);
+    parts.groundedIdle = true;
+    // Rising animated steam puffs (continuous curling rise above hot pho broth)
+    for (let s = 0; s < 5; s++) {
+      const a = (s / 5) * Math.PI * 2;
+      const puffMat = makeMat('#f8fafc', {
+        roughness: 0.92,
+        transparent: true,
+        opacity: 0.44,
+      });
+      const puff = addMesh(
+        bodyGroup,
+        new THREE.SphereGeometry(0.036 + (s % 2) * 0.01, 8, 6),
+        puffMat,
+        [Math.cos(a) * 0.055, 0.27, Math.sin(a) * 0.055]
+      );
+      puff.castShadow = false;
+      puff.userData = {
+        baseX: Math.cos(a) * 0.055,
+        baseY: 0.27,
+        baseZ: Math.sin(a) * 0.055,
+        riseH: 0.34,
+        driftR: 0.045,
+        phase: s / 5,
+        baseScale: 0.9,
+        baseOpacity: 0.44,
+      };
+      parts.smokePlumes.push(puff);
     }
-    bodyGroup.add(steamGroup);
-    parts.swayParts.push(steamGroup);
 
     return { interactHeight: 0.26, handHoldScale: 0.65, handHoldOffset: [0, 0.04, 0.06] };
   }
@@ -183,16 +202,49 @@ export function buildLifestylePackAsset3D(
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.255, 0.255, 0.02, 20, 1, false, 0, Math.PI), spicyMat, [0, 0.325, 0]);
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.255, 0.255, 0.02, 20, 1, false, Math.PI, Math.PI), mildMat, [0, 0.325, 0]);
     addMesh(bodyGroup, new THREE.BoxGeometry(0.02, 0.05, 0.5), potMat, [0, 0.32, 0]);
-    // Floating toppings (shrimp/veg/mushrooms)
-    const steam = new THREE.Group();
-    steam.position.set(0, 0.38, 0);
+    parts.groundedIdle = true;
+    // Animated blue gas burner flame tips around ring
+    for (let f = 0; f < 6; f++) {
+      const a = (f / 6) * Math.PI * 2;
+      const fx = Math.cos(a) * 0.135;
+      const fz = Math.sin(a) * 0.135;
+      const tip = addMesh(
+        bodyGroup,
+        new THREE.ConeGeometry(0.018, 0.042, 6),
+        fireMat,
+        [fx, 0.176, fz]
+      );
+      tip.castShadow = false;
+      tip.userData = { baseX: fx, baseY: 0.176, baseZ: fz, phase: f * 1.05, flickerSpeed: 11 };
+      parts.fireFlames.push(tip);
+    }
+    // Floating toppings (shrimp/veg/mushrooms) + continuous rising steam puffs
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2;
       addMesh(bodyGroup, new THREE.SphereGeometry(0.034, 8, 6), i % 2 === 0 ? vegMat : mats.primary, [Math.cos(a) * 0.12, 0.345, Math.sin(a) * 0.12]);
-      addMesh(steam, new THREE.SphereGeometry(0.036, 7, 6), makeMat('#ffffff', { transparent: true, opacity: 0.38 }), [Math.cos(a) * 0.09, i * 0.05, Math.sin(a) * 0.09]);
     }
-    bodyGroup.add(steam);
-    parts.swayParts.push(steam);
+    for (let s = 0; s < 6; s++) {
+      const a = (s / 6) * Math.PI * 2;
+      const puffMat = makeMat('#ffffff', { roughness: 0.9, transparent: true, opacity: 0.42 });
+      const puff = addMesh(
+        bodyGroup,
+        new THREE.SphereGeometry(0.042 + (s % 2) * 0.012, 8, 6),
+        puffMat,
+        [Math.cos(a) * 0.09, 0.37, Math.sin(a) * 0.09]
+      );
+      puff.castShadow = false;
+      puff.userData = {
+        baseX: Math.cos(a) * 0.09,
+        baseY: 0.37,
+        baseZ: Math.sin(a) * 0.09,
+        riseH: 0.44,
+        driftR: 0.055,
+        phase: s / 6,
+        baseScale: 0.95,
+        baseOpacity: 0.42,
+      };
+      parts.smokePlumes.push(puff);
+    }
 
     return { interactHeight: 0.36, handHoldScale: 0.45 };
   }
@@ -216,18 +268,19 @@ export function buildLifestylePackAsset3D(
       const a = (i / 6) * Math.PI * 2;
       addMesh(bodyGroup, new THREE.ConeGeometry(0.026, 0.045, 8), berryMat, [Math.cos(a) * 0.22, 0.335, Math.sin(a) * 0.22]);
     }
-    // 5 Glowing candles
-    const flameGroup = new THREE.Group();
+    parts.groundedIdle = true;
+    // 5 Glowing candles with individual flickering flames
     for (let c = 0; c < 5; c++) {
       const a = (c / 5) * Math.PI * 2;
       const r = c === 0 ? 0 : 0.095;
       const cx = Math.cos(a) * r;
       const cz = Math.sin(a) * r;
       addMesh(bodyGroup, new THREE.CylinderGeometry(0.012, 0.012, 0.12, 8), c % 2 === 0 ? mats.accent : mats.secondary, [cx, 0.52, cz]);
-      addMesh(flameGroup, new THREE.ConeGeometry(0.016, 0.042, 8), flameMat, [cx, 0.6, cz]);
+      const candleFlame = addMesh(bodyGroup, new THREE.ConeGeometry(0.016, 0.044, 8), flameMat, [cx, 0.6, cz]);
+      candleFlame.castShadow = false;
+      candleFlame.userData = { baseX: cx, baseY: 0.6, baseZ: cz, phase: c * 1.37, flickerSpeed: 9.5 };
+      parts.fireFlames.push(candleFlame);
     }
-    bodyGroup.add(flameGroup);
-    parts.swayParts.push(flameGroup);
 
     return { interactHeight: 0.46, handHoldScale: 0.55, handHoldOffset: [0, 0.03, 0.06] };
   }
@@ -550,24 +603,58 @@ export function buildLifestylePackAsset3D(
     });
     const screenMat = makeMat('#ffffff', { roughness: 0.18, map: padTex, emissive: '#38bdf8', emissiveIntensity: 0.25 });
 
+    parts.groundedIdle = true;
+    const vinylMat = makeMat('#0b1120', { roughness: 0.24, metalness: 0.35 });
+    const labelMat = makeMat(accentHex, { roughness: 0.3, emissive: accentHex, emissiveIntensity: 0.45 });
     // Stand table + neon front panel
     for (const sx of [-0.54, 0.54]) {
       addMesh(bodyGroup, new THREE.BoxGeometry(0.06, 0.86, 0.48), mats.dark, [sx, 0.43, 0]);
     }
     addMesh(bodyGroup, new THREE.BoxGeometry(1.18, 0.1, 0.58), deckMat, [0, 0.88, 0]);
     addMesh(bodyGroup, new THREE.BoxGeometry(1.06, 0.48, 0.04), screenMat, [0, 0.56, 0.25]);
-    // 2 spinning jog platters
+    // 2 horizontally spinning vinyl jog platters (strictly around Y axis — never flipping vertically!)
     for (const px of [-0.34, 0.34]) {
       const platter = new THREE.Group();
-      platter.position.set(px, 0.95, 0.02);
-      addMesh(platter, new THREE.CylinderGeometry(0.18, 0.19, 0.04, 20), mats.dark, [0, 0, 0]);
-      addMesh(platter, new THREE.TorusGeometry(0.185, 0.012, 6, 20), neonMat, [0, 0.01, 0], [Math.PI / 2, 0, 0]);
-      addMesh(platter, new THREE.BoxGeometry(0.12, 0.015, 0.025), mats.white, [0.06, 0.024, 0]);
+      platter.position.set(px, 0.945, 0.02);
+      // Outer machined aluminum jog rim + glowing LED ring
+      addMesh(platter, new THREE.CylinderGeometry(0.185, 0.195, 0.032, 24), mats.dark, [0, 0, 0]);
+      addMesh(platter, new THREE.TorusGeometry(0.188, 0.011, 6, 24), neonMat, [0, 0.008, 0], [Math.PI / 2, 0, 0]);
+      // Black grooved vinyl disc + colored center record label + chrome spindle + crisp rotation cue stripe
+      addMesh(platter, new THREE.CylinderGeometry(0.168, 0.168, 0.008, 24), vinylMat, [0, 0.018, 0]);
+      addMesh(platter, new THREE.CylinderGeometry(0.062, 0.062, 0.01, 18), labelMat, [0, 0.021, 0]);
+      addMesh(platter, new THREE.CylinderGeometry(0.01, 0.01, 0.028, 10), mats.chrome, [0, 0.028, 0]);
+      addMesh(platter, new THREE.BoxGeometry(0.115, 0.008, 0.018), mats.white, [0.088, 0.024, 0]);
+      platter.userData = {
+        spinAxis: 'y',
+        spinSpeed: px < 0 ? 0.52 : -0.46,
+        spinMode: px < 0 ? 'scratch' : 'continuous',
+      };
       bodyGroup.add(platter);
       parts.rotors.push(platter);
+
+      // Sleek metallic S-tonearm resting beside each turntable
+      const armSide = px < 0 ? -0.52 : 0.52;
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.022, 0.026, 0.04, 10), mats.chrome, [armSide, 0.95, -0.14]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.007, 0.007, 0.22, 8), mats.chrome, [px + (px < 0 ? -0.14 : 0.14), 0.97, -0.04], [Math.PI / 2, 0, px < 0 ? -0.28 : 0.28]);
     }
-    // Center mixer sliders + angled laptop monitor
-    addMesh(bodyGroup, new THREE.BoxGeometry(0.24, 0.03, 0.36), mats.secondary, [0, 0.94, 0.02]);
+    // Center mixer deck, crossfader, rotary EQ knobs, beat-reactive LED VU bars & angled laptop monitor
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.26, 0.032, 0.4), mats.secondary, [0, 0.945, 0.02]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.14, 0.008, 0.016), mats.dark, [0, 0.964, 0.14]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.024, 0.024, 0.034), mats.white, [0.02, 0.972, 0.14]);
+    for (const kx of [-0.07, 0, 0.07]) {
+      for (const kz of [-0.1, -0.03, 0.04]) {
+        addMesh(bodyGroup, new THREE.CylinderGeometry(0.015, 0.017, 0.022, 10), mats.dark, [kx, 0.97, kz]);
+      }
+    }
+    // 5 animated neon EQ level bars along the front edge of the DJ booth
+    const eqColors = ['#38bdf8', '#22c55e', '#facc15', '#a855f7', '#ec4899'];
+    for (let i = 0; i < 5; i++) {
+      const bx = -0.32 + i * 0.16;
+      const barMat = makeMat(eqColors[i]!, { roughness: 0.2, emissive: eqColors[i]!, emissiveIntensity: 0.85 });
+      const bar = addMesh(bodyGroup, new THREE.BoxGeometry(0.08, 0.24, 0.03), barMat, [bx, 0.46, 0.28]);
+      bar.userData = { swayKind: 'eq_bar', baseY: 0.34, baseHeight: 0.24, phase: i * 1.15 };
+      parts.swayParts.push(bar);
+    }
     addMesh(bodyGroup, new THREE.BoxGeometry(0.42, 0.28, 0.03), screenMat, [0, 1.12, -0.2], [-0.25, 0, 0]);
 
     return { interactHeight: 0.95, handHoldScale: 0.28 };
@@ -612,11 +699,13 @@ export function buildLifestylePackAsset3D(
     addExpressiveEyes(headGroup, mats, { x: 0.075, y: 0.04, z: 0.14, radius: 0.026 });
     bodyGroup.add(headGroup);
     parts.swayParts.push(headGroup);
-    // Floating glowing Dragon Pearl
+    parts.groundedIdle = true;
+    // Floating glowing Dragon Pearl orbiting horizontally
     const pearl = new THREE.Group();
     pearl.position.set(-0.22, 1.04, 0.26);
     addMesh(pearl, new THREE.SphereGeometry(0.085, 14, 12), pearlMat, [0, 0, 0]);
     addMesh(pearl, new THREE.TorusGeometry(0.13, 0.014, 6, 18), goldMat, [0, 0, 0], [0.6, 0.4, 0]);
+    pearl.userData = { spinAxis: 'y', spinSpeed: 0.45 };
     bodyGroup.add(pearl);
     parts.rotors.push(pearl);
 
@@ -639,6 +728,7 @@ export function buildLifestylePackAsset3D(
     addMesh(halo, new THREE.TorusGeometry(0.28, 0.014, 6, 22), goldMat, [0, 0, 0], [0.75, 0.2, 0]);
     addMesh(halo, new THREE.OctahedronGeometry(0.045, 0), goldMat, [0.28, 0, 0]);
     addMesh(halo, new THREE.OctahedronGeometry(0.04, 0), goldMat, [-0.28, 0, 0]);
+    halo.userData = { spinAxis: 'y', spinSpeed: 0.45 };
     bodyGroup.add(halo);
     parts.rotors.push(halo);
     // Magic wand resting diagonally with star tip
@@ -772,10 +862,14 @@ export function buildLifestylePackAsset3D(
     addMesh(bodyGroup, new THREE.BoxGeometry(0.36, 0.055, 0.065), goldMat, [0, 1.04, 0]);
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.024, 0.028, 0.24, 10), mats.primary, [0, 1.18, 0]);
     addMesh(bodyGroup, new THREE.OctahedronGeometry(0.052, 0), goldMat, [0, 1.32, 0]);
-    // Orbiting magic sparkles around blade
+    parts.groundedIdle = true;
+    // Orbiting magic sparkles horizontally around blade
     const aura = new THREE.Group();
     aura.position.set(0, 0.82, 0);
     addMesh(aura, new THREE.TorusGeometry(0.28, 0.012, 6, 20), runeMat, [0, 0, 0], [Math.PI / 2, 0, 0]);
+    addMesh(aura, new THREE.OctahedronGeometry(0.036, 0), runeMat, [0.28, 0.02, 0]);
+    addMesh(aura, new THREE.OctahedronGeometry(0.03, 0), goldMat, [-0.28, -0.02, 0]);
+    aura.userData = { spinAxis: 'y', spinSpeed: 0.4 };
     bodyGroup.add(aura);
     parts.rotors.push(aura);
 
@@ -835,11 +929,23 @@ export function buildLifestylePackAsset3D(
     const potionMat = makeMat(accentHex, { roughness: 0.15, emissive: accentHex, emissiveIntensity: 0.95 });
     const fireMat = makeMat('#f97316', { roughness: 0.25, emissive: '#ef4444', emissiveIntensity: 0.95 });
 
-    // Campfire logs & glowing flames underneath
+    parts.groundedIdle = true;
+    const flameYellowMat = makeMat('#fde047', { roughness: 0.18, emissive: '#facc15', emissiveIntensity: 1.1 });
+    // Campfire logs & multi-tongue flickering flames underneath cauldron
     for (let i = 0; i < 3; i++) {
       addMesh(bodyGroup, new THREE.CylinderGeometry(0.04, 0.04, 0.62, 8), mats.wood, [0, 0.05, 0], [0, (i * Math.PI) / 3, Math.PI / 2]);
     }
-    addMesh(bodyGroup, new THREE.ConeGeometry(0.18, 0.24, 8), fireMat, [0, 0.14, 0]);
+    const cauldronFlames: Array<[number, number, number, number, number, THREE.Material]> = [
+      [0, 0.15, 0, 0.15, 0.24, fireMat],
+      [0.08, 0.13, 0.06, 0.09, 0.18, flameYellowMat],
+      [-0.07, 0.13, -0.05, 0.095, 0.19, fireMat],
+    ];
+    cauldronFlames.forEach(([fx, fy, fz, r, h, mat], idx) => {
+      const f = addMesh(bodyGroup, new THREE.ConeGeometry(r, h, 8), mat, [fx, fy, fz]);
+      f.castShadow = false;
+      f.userData = { baseX: fx, baseY: fy, baseZ: fz, phase: idx * 1.9, flickerSpeed: 10.5 };
+      parts.fireFlames.push(f);
+    });
     // Iron cauldron belly + rim + 3 legs + side rings
     addMesh(bodyGroup, new THREE.SphereGeometry(0.34, 18, 14), ironMat, [0, 0.44, 0]);
     addMesh(bodyGroup, new THREE.TorusGeometry(0.28, 0.042, 8, 20), ironMat, [0, 0.68, 0], [Math.PI / 2, 0, 0]);
@@ -847,16 +953,36 @@ export function buildLifestylePackAsset3D(
       const a = (l / 3) * Math.PI * 2;
       addMesh(bodyGroup, new THREE.CylinderGeometry(0.032, 0.025, 0.26, 8), ironMat, [Math.cos(a) * 0.24, 0.14, Math.sin(a) * 0.24]);
     }
-    // Glowing bubbling potion surface + rising magic bubbles + wooden ladle
+    // Glowing bubbling potion surface + rising glowing potion vapor/bubbles + wooden ladle
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.26, 0.26, 0.03, 18), potionMat, [0, 0.66, 0]);
-    const bubbles = new THREE.Group();
-    bubbles.position.set(0, 0.72, 0);
-    for (let b = 0; b < 5; b++) {
-      const a = (b / 5) * Math.PI * 2;
-      addMesh(bubbles, new THREE.SphereGeometry(0.03 + (b % 3) * 0.015, 8, 6), potionMat, [Math.cos(a) * 0.12, b * 0.07, Math.sin(a) * 0.12]);
+    for (let b = 0; b < 6; b++) {
+      const a = (b / 6) * Math.PI * 2;
+      const vaporMat = makeMat(accentHex, {
+        roughness: 0.25,
+        emissive: accentHex,
+        emissiveIntensity: 0.75,
+        transparent: true,
+        opacity: 0.58,
+      });
+      const puff = addMesh(
+        bodyGroup,
+        new THREE.SphereGeometry(0.036 + (b % 3) * 0.012, 8, 6),
+        vaporMat,
+        [Math.cos(a) * 0.1, 0.72, Math.sin(a) * 0.1]
+      );
+      puff.castShadow = false;
+      puff.userData = {
+        baseX: Math.cos(a) * 0.1,
+        baseY: 0.72,
+        baseZ: Math.sin(a) * 0.1,
+        riseH: 0.56,
+        driftR: 0.07,
+        phase: b / 6,
+        baseScale: 0.95,
+        baseOpacity: 0.58,
+      };
+      parts.smokePlumes.push(puff);
     }
-    bodyGroup.add(bubbles);
-    parts.swayParts.push(bubbles);
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.018, 0.018, 0.62, 8), mats.wood, [0.14, 0.82, 0.05], [0, 0, -0.45]);
 
     return { interactHeight: 0.72, handHoldScale: 0.36 };
@@ -1081,9 +1207,11 @@ export function buildLifestylePackAsset3D(
     addMesh(slewing, new THREE.BoxGeometry(1.75, 0.14, 0.16), yellowMat, [0.34, 0.16, 0]);
     addMesh(slewing, new THREE.ConeGeometry(0.18, 0.34, 4), yellowMat, [0, 0.38, 0]);
     addMesh(slewing, new THREE.BoxGeometry(0.32, 0.22, 0.24), mats.secondary, [-0.52, 0.12, 0]);
+    parts.groundedIdle = true;
     // Hanging cable + steel beam payload
     addMesh(slewing, new THREE.CylinderGeometry(0.01, 0.01, 0.78, 6), darkMat, [0.95, -0.26, 0]);
     addMesh(slewing, new THREE.BoxGeometry(0.36, 0.14, 0.18), mats.accent, [0.95, -0.68, 0]);
+    slewing.userData = { spinAxis: 'y', spinSpeed: 0.2, spinMode: 'oscillate', oscAmp: 0.85 };
     bodyGroup.add(slewing);
     parts.rotors.push(slewing);
 
@@ -1136,16 +1264,37 @@ export function buildLifestylePackAsset3D(
     // Dark interior entrance + rolled flap + ridge pole
     addMesh(bodyGroup, new THREE.ConeGeometry(0.32, 0.68, 3), mats.dark, [0, 0.35, 0.53]);
     addMesh(bodyGroup, new THREE.BoxGeometry(0.14, 0.08, 1.32), trimMat, [0, 1.13, -0.1]);
-    // Cozy campfire ring + glowing flames + sitting log out front
+    parts.groundedIdle = true;
+    const warmFlameMat = makeMat('#fde047', { roughness: 0.16, emissive: '#facc15', emissiveIntensity: 1.15 });
+    // Cozy campfire ring + multi-tongue flames + rising embers + campfire smoke + sitting log
     for (let s = 0; s < 6; s++) {
       const a = (s / 6) * Math.PI * 2;
       addMesh(bodyGroup, new THREE.DodecahedronGeometry(0.07, 0), mats.secondary, [0.85 + Math.cos(a) * 0.2, 0.06, 0.45 + Math.sin(a) * 0.2]);
     }
-    const flame = new THREE.Group();
-    flame.position.set(0.85, 0.16, 0.45);
-    addMesh(flame, new THREE.ConeGeometry(0.12, 0.3, 7), fireMat, [0, 0, 0]);
-    bodyGroup.add(flame);
-    parts.swayParts.push(flame);
+    const campFlames: Array<[number, number, number, number, number, THREE.Material]> = [
+      [0.85, 0.18, 0.45, 0.11, 0.3, fireMat],
+      [0.89, 0.15, 0.48, 0.075, 0.22, warmFlameMat],
+      [0.81, 0.14, 0.42, 0.07, 0.2, fireMat],
+    ];
+    campFlames.forEach(([fx, fy, fz, r, h, mat], idx) => {
+      const fl = addMesh(bodyGroup, new THREE.ConeGeometry(r, h, 7), mat, [fx, fy, fz]);
+      fl.castShadow = false;
+      fl.userData = { baseX: fx, baseY: fy, baseZ: fz, phase: idx * 2.1, flickerSpeed: 10.5 };
+      parts.fireFlames.push(fl);
+    });
+    for (let e = 0; e < 3; e++) {
+      const ember = addMesh(bodyGroup, new THREE.SphereGeometry(0.018, 6, 5), warmFlameMat, [0.85, 0.24, 0.45]);
+      ember.castShadow = false;
+      ember.userData = { baseX: 0.85, baseY: 0.24, baseZ: 0.45, phase: e / 3, isEmber: true, riseH: 0.56, driftR: 0.09 };
+      parts.fireFlames.push(ember);
+    }
+    for (let p = 0; p < 4; p++) {
+      const smokeMat = makeMat('#cbd5e1', { roughness: 0.92, transparent: true, opacity: 0.42 });
+      const puff = addMesh(bodyGroup, new THREE.SphereGeometry(0.055 + (p % 2) * 0.018, 8, 6), smokeMat, [0.85, 0.42, 0.45]);
+      puff.castShadow = false;
+      puff.userData = { baseX: 0.85, baseY: 0.42, baseZ: 0.45, riseH: 0.72, driftR: 0.1, phase: p / 4, baseScale: 1.0, baseOpacity: 0.42 };
+      parts.smokePlumes.push(puff);
+    }
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.1, 0.1, 0.62, 10), mats.wood, [0.85, 0.1, 0.92], [0, 0.2, Math.PI / 2]);
 
     return { seatHeight: 0.24, interactHeight: 0.72, handHoldScale: 0.22 };
@@ -1153,6 +1302,7 @@ export function buildLifestylePackAsset3D(
 
   if (shape === 'nat_waterfall_rock') {
     shadowMesh.scale.set(1.85, 1.5, 1);
+    parts.groundedIdle = true;
     const rockMat = makeMat(secondaryHex, { roughness: 0.9 });
     const waterMat = makeMat(primaryHex, { roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.82, emissive: '#0284c7', emissiveIntensity: 0.22 });
     const foamMat = makeMat('#f0f9ff', { roughness: 0.45, transparent: true, opacity: 0.85 });
@@ -1164,15 +1314,71 @@ export function buildLifestylePackAsset3D(
     addMesh(bodyGroup, new THREE.DodecahedronGeometry(0.54, 0), rockMat, [-0.36, 0.48, -0.28], [0.1, 0.4, 0], [1.1, 1.25, 0.9]);
     addMesh(bodyGroup, new THREE.DodecahedronGeometry(0.58, 0), rockMat, [0.34, 0.56, -0.3], [0, 0.2, 0.1], [1.1, 1.35, 0.9]);
     addMesh(bodyGroup, new THREE.BoxGeometry(0.52, 0.92, 0.46), rockMat, [0, 0.46, -0.36]);
-    // Cascading waterfall curtain + frothy splash foam
+    // Cascading waterfall curtain + continuous falling water streaks under gravity
     addMesh(bodyGroup, new THREE.BoxGeometry(0.38, 0.94, 0.08), waterMat, [0, 0.48, -0.1]);
-    const splash = new THREE.Group();
-    splash.position.set(0, 0.11, 0.02);
-    for (let f = -2; f <= 2; f++) {
-      addMesh(splash, new THREE.SphereGeometry(0.095 + (Math.abs(f) === 0 ? 0.04 : 0), 8, 6), foamMat, [f * 0.1, 0, Math.abs(f) * 0.03]);
+    for (let d = 0; d < 6; d++) {
+      const dx = -0.14 + (d % 3) * 0.14;
+      const drop = addMesh(
+        bodyGroup,
+        new THREE.CapsuleGeometry(0.024, 0.12, 4, 6),
+        foamMat,
+        [dx, 0.9, -0.05]
+      );
+      drop.castShadow = false;
+      drop.userData = {
+        kind: 'cascade',
+        baseX: dx,
+        baseY: 0.92,
+        baseZ: -0.045,
+        dropH: 0.82,
+        phase: d / 6,
+        baseScale: 1,
+      };
+      parts.waterStreams.push(drop);
     }
-    bodyGroup.add(splash);
-    parts.swayParts.push(splash);
+    // Animated frothy splash foam puffs at plunge pool
+    for (let f = -2; f <= 2; f++) {
+      const sx = f * 0.11;
+      const sz = 0.04 + Math.abs(f) * 0.03;
+      const foam = addMesh(
+        bodyGroup,
+        new THREE.SphereGeometry(0.08 + (f === 0 ? 0.035 : 0), 8, 6),
+        foamMat,
+        [sx, 0.1, sz]
+      );
+      foam.castShadow = false;
+      foam.userData = {
+        kind: 'splash',
+        baseX: sx,
+        baseY: 0.1,
+        baseZ: sz,
+        phase: (f + 2) / 5,
+        baseScale: 1,
+      };
+      parts.waterStreams.push(foam);
+    }
+    // 2 expanding concentric lagoon ripple rings
+    for (let r = 0; r < 2; r++) {
+      const ringMat = makeMat('#e0f2fe', { roughness: 0.25, transparent: true, opacity: 0.65 });
+      const ring = addMesh(
+        bodyGroup,
+        new THREE.TorusGeometry(0.38, 0.015, 6, 22),
+        ringMat,
+        [0, 0.09, 0.18],
+        [Math.PI / 2, 0, 0]
+      );
+      ring.castShadow = false;
+      ring.userData = {
+        kind: 'ripple',
+        baseX: 0,
+        baseY: 0.09,
+        baseZ: 0.18,
+        phase: r * 0.5,
+        baseScale: 1,
+        baseOpacity: 0.65,
+      };
+      parts.waterStreams.push(ring);
+    }
     // Miniature cliffside pine tree
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.03, 0.04, 0.26, 6), mats.wood, [0.46, 1.18, -0.28]);
     addMesh(bodyGroup, new THREE.ConeGeometry(0.2, 0.42, 8), pineMat, [0.46, 1.44, -0.28]);
@@ -1182,6 +1388,7 @@ export function buildLifestylePackAsset3D(
 
   if (shape === 'nat_wind_turbine') {
     shadowMesh.scale.set(1.1, 1.1, 1);
+    parts.groundedIdle = true;
     const whiteMat = makeMat('#f8fafc', { roughness: 0.25, metalness: 0.22 });
     const grassMat = makeMat('#22c55e', { roughness: 0.88 });
 
@@ -1202,6 +1409,7 @@ export function buildLifestylePackAsset3D(
       addMesh(bladeWrap, new THREE.BoxGeometry(0.055, 0.14, 0.024), mats.accent, [0, 0.66, 0]);
       rotorHub.add(bladeWrap);
     }
+    rotorHub.userData = { spinAxis: 'z', spinSpeed: 0.65 };
     bodyGroup.add(rotorHub);
     parts.rotors.push(rotorHub);
 
@@ -1323,6 +1531,8 @@ export function buildLifestylePackAsset3D(
     for (const [px, py, pz, pr, alt] of puffs) {
       addMesh(crown, new THREE.DodecahedronGeometry(pr, 1), alt ? sakuraA : sakuraB, [px, py, pz]);
     }
+    parts.groundedIdle = true;
+    crown.userData = { swayKind: 'tree' };
     bodyGroup.add(crown);
     parts.swayParts.push(crown);
 
@@ -1331,6 +1541,7 @@ export function buildLifestylePackAsset3D(
 
   if (shape === 'nat_beehive_tree') {
     shadowMesh.scale.set(1.25, 1.25, 1);
+    parts.groundedIdle = true;
     const honeyMat = makeMat(primaryHex, { roughness: 0.48, emissive: '#ca8a04', emissiveIntensity: 0.14 });
     const leafMat = makeMat('#22c55e', { roughness: 0.78 });
     const wingMat = makeMat('#e0f2fe', { roughness: 0.15, transparent: true, opacity: 0.72 });
@@ -1347,9 +1558,10 @@ export function buildLifestylePackAsset3D(
       addMesh(hive, new THREE.TorusGeometry(rr, 0.055, 8, 18), honeyMat, [0, ry, 0], [Math.PI / 2, 0, 0]);
     }
     addMesh(hive, new THREE.CylinderGeometry(0.05, 0.05, 0.08, 10), mats.dark, [0, -0.25, 0.22], [Math.PI / 2, 0, 0]);
+    hive.userData = { swayKind: 'pendulum' };
     bodyGroup.add(hive);
     parts.swayParts.push(hive);
-    // 3 orbiting honeybees with fluttering translucent wings
+    // 3 orbiting honeybees circling horizontally around hive
     const swarm = new THREE.Group();
     swarm.position.set(0.18, 0.96, 0);
     for (let b = 0; b < 3; b++) {
@@ -1361,6 +1573,7 @@ export function buildLifestylePackAsset3D(
       addMesh(swarm, new THREE.CylinderGeometry(0.038, 0.038, 0.025, 8), mats.dark, [bx, by, bz], [0, -a, Math.PI / 2]);
       addMesh(swarm, new THREE.BoxGeometry(0.04, 0.008, 0.09), wingMat, [bx, by + 0.04, bz], [0.2, -a, 0]);
     }
+    swarm.userData = { spinAxis: 'y', spinSpeed: 0.45 };
     bodyGroup.add(swarm);
     parts.rotors.push(swarm);
 

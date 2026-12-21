@@ -305,6 +305,34 @@ const RECORDS: readonly BodyTypeRecord[] = [
       widthNote: 'cúi nhiều 0.20 rad · hợp gánh hàng',
     },
   },
+  {
+    id: 'muscular_titan',
+    label: 'Lực sĩ cơ bắp',
+    silhouetteHint: 'bodybuilder_v_taper',
+    requires: [],
+    conflicts: [],
+    minEffect: { slot: 'bodyType', xorSilhouettePct: CHARACTER_TOKENS.gates.c1XorPct.bodyType },
+    params: {
+      torsoH: 1.30,
+      legLen: 0.68,
+      armLen: 0.58,
+      lean: -0.04,
+      headScaleMul: 0.96,
+      limbScale: 1.32,
+      depthRatio: 0.94,
+      hipSpacing: 0.18,
+      shoulderT: 0.85,
+      profile: [
+        [0.0, 0.34],
+        [0.22, 0.32],
+        [0.46, 0.36],
+        [0.74, 0.55],
+        [0.91, 0.51],
+        [1.0, 0.25],
+      ],
+      widthNote: 'vai siêu rộng 1.10H · eo thon · cơ bắp lực sĩ',
+    },
+  },
 ];
 
 export const BODY_TYPES_REGISTRY = createStrictRegistry<BodyTypeId, BodyTypeRecord>(

@@ -33,73 +33,90 @@ export interface BuiltSceneLighting {
 
 /**
 * SCENE V3 LIGHTING RIG (B6)
-* Live day / dusk / night switching without scene rebuild.
-* Enforces max 1 shadow-casting directional light (Gate B-G9),
-* atmospheric fog matching expanded scenes, practical lamps, and subtle window light shafts.
+* Natural, biome- and scene-aware illumination with live day / dusk / night switching without rebuild.
+* Enforces strictly 1 directional light & max 1 shadow caster (Gate B-G9),
+* calibrated low flat ambient + expressive sky/ground Hemisphere bounce + indirect non-shadow fill PointLight,
+* soft PCF shadows, practical pools, and subtle window light shafts.
 */
 function getLightingRigParams(spec, time) {
 	const fogSpec = spec.fog[time];
 	const isInterior = spec.kind === "interior";
+	const biome = spec.exterior?.biome ?? "village";
 	const isNeon = spec.id === "night_street_neon" || spec.id === "alley_fog";
-	if (time === "day") return {
-		clearColorHex: "#6fa4d4",
-		fogColorHex: fogSpec.color,
-		fogNear: Math.max(fogSpec.near, isInterior ? 20 : 28),
-		fogFar: Math.max(fogSpec.far, isInterior ? 142 : 180),
-		keyHex: "#fff0d1",
-		keyIntensity: isInterior ? 1.65 : 1.98,
-		keyPos: [
-			14,
-			22,
-			12
-		],
-		hemiSkyHex: "#c8e4ff",
-		hemiGroundHex: "#9c7e5d",
-		hemiIntensity: isInterior ? .96 : 1.08,
-		ambientIntensity: .3,
-		practicalMul: isInterior ? .52 : .25,
-		shaftOpacity: isInterior ? .14 : .05,
-		shaftHex: "#ffecc2"
-	};
-	if (time === "dusk") return {
-		clearColorHex: "#352645",
+	const isSciFi = spec.id === "cyber_lab_sci_fi";
+	const isUnderwater = spec.id === "underwater_reef";
+	const isArena = spec.id === "gym_boxing_ring";
+	const isWarmHeritage = spec.id === "ancient_palace" || spec.id === "martial_arts_dojo" || spec.id === "temple_courtyard" || spec.id === "old_study";
+	const isRooftop = spec.id === "rooftop_skyline";
+	if (time === "day") {
+		const keyHex = isUnderwater ? "#a8ebff" : isSciFi ? "#e4f4ff" : isWarmHeritage ? "#ffeed0" : "#fff2da";
+		const hemiSkyHex = isUnderwater ? "#6fd8f2" : isSciFi ? "#c8e6ff" : biome === "forest" ? "#c2e6d0" : "#c6e2ff";
+		const hemiGroundHex = isUnderwater ? "#3a7d8a" : isSciFi ? "#58687c" : biome === "forest" ? "#5d724c" : biome === "city_skyline" ? "#7a7976" : "#96795a";
+		const bounceHex = isUnderwater ? "#78e2f5" : isSciFi ? "#8ee4ff" : isArena ? "#ffe3ba" : "#ffe6c4";
+		return {
+			clearColorHex: isUnderwater ? "#237f9c" : "#70a6d8",
+			fogColorHex: fogSpec.color,
+			fogNear: Math.max(fogSpec.near, isInterior ? 22 : 30),
+			fogFar: Math.max(fogSpec.far, isInterior ? 150 : 192),
+			keyHex,
+			keyIntensity: isInterior ? (isSciFi ? 1.52 : 1.72) : isUnderwater ? 1.68 : 2.08,
+			keyPos: isInterior ? [14, 19, 12] : [16, 21, 11],
+			hemiSkyHex,
+			hemiGroundHex,
+			hemiIntensity: isInterior ? 1.04 : 1.16,
+			ambientIntensity: isInterior ? 0.19 : 0.16,
+			bounceHex,
+			bounceIntensity: isInterior ? 0.48 : 0.34,
+			practicalMul: isSciFi ? 0.85 : isArena ? 0.78 : isInterior ? 0.56 : 0.24,
+			shaftOpacity: isInterior ? 0.13 : 0.04,
+			shaftHex: isSciFi ? "#c8f2ff" : "#ffebc0"
+		};
+	}
+	if (time === "dusk") {
+		const keyHex = isUnderwater ? "#78c8e6" : isSciFi ? "#a6dcff" : isRooftop ? "#ff984d" : "#ff9b50";
+		const hemiSkyHex = isSciFi ? "#6e86b8" : isRooftop ? "#9a74b0" : "#927cb8";
+		const hemiGroundHex = isSciFi ? "#3e4c60" : "#644438";
+		const bounceHex = isSciFi ? "#74d8f2" : "#ffbe7d";
+		return {
+			clearColorHex: isUnderwater ? "#164d68" : "#3a2948",
+			fogColorHex: fogSpec.color,
+			fogNear: Math.max(fogSpec.near, isInterior ? 18 : 26),
+			fogFar: Math.max(fogSpec.far, isInterior ? 138 : 176),
+			keyHex,
+			keyIntensity: isInterior ? 1.44 : 1.76,
+			keyPos: [-18, 9.2, 13],
+			hemiSkyHex,
+			hemiGroundHex,
+			hemiIntensity: 0.94,
+			ambientIntensity: 0.17,
+			bounceHex,
+			bounceIntensity: isInterior ? 0.52 : 0.38,
+			practicalMul: isSciFi ? 1.28 : 1.24,
+			shaftOpacity: isInterior ? 0.16 : 0.06,
+			shaftHex: isSciFi ? "#9de6ff" : "#ffae62"
+		};
+	}
+	const nightKeyHex = isSciFi ? "#7ce4ff" : isNeon ? "#84b8ff" : isUnderwater ? "#5ec4de" : "#96b8ee";
+	const nightHemiSky = isSciFi ? "#3e6a8c" : isNeon ? "#5064a8" : "#44649c";
+	const nightHemiGround = isSciFi ? "#283848" : "#382c26";
+	const nightBounceHex = isSciFi ? "#52d8f0" : isNeon ? "#d48cff" : "#ffcb8c";
+	return {
+		clearColorHex: isUnderwater ? "#0b2a3e" : "#080d18",
 		fogColorHex: fogSpec.color,
 		fogNear: Math.max(fogSpec.near, isInterior ? 17 : 25),
-		fogFar: Math.max(fogSpec.far, isInterior ? 132 : 168),
-		keyHex: "#ff9d52",
-		keyIntensity: isInterior ? 1.38 : 1.68,
-		keyPos: [
-			-16,
-			11,
-			14
-		],
-		hemiSkyHex: "#8a7ab8",
-		hemiGroundHex: "#5e4238",
-		hemiIntensity: .88,
-		ambientIntensity: .28,
-		practicalMul: 1.15,
-		shaftOpacity: isInterior ? .16 : .07,
-		shaftHex: "#ffaf63"
-	};
-	return {
-		clearColorHex: "#070b14",
-		fogColorHex: fogSpec.color,
-		fogNear: Math.max(fogSpec.near, isInterior ? 16 : 24),
-		fogFar: Math.max(fogSpec.far, isInterior ? 124 : 160),
-		keyHex: isNeon ? "#86b5ff" : "#96b6eb",
-		keyIntensity: isInterior ? .84 : 1.02,
-		keyPos: [
-			-12,
-			18,
-			-10
-		],
-		hemiSkyHex: "#4b6ca3",
-		hemiGroundHex: "#382c25",
-		hemiIntensity: .78,
-		ambientIntensity: isInterior ? .34 : .3,
-		practicalMul: 1.65,
-		shaftOpacity: isInterior ? .07 : .02,
-		shaftHex: "#8bb2ec"
+		fogFar: Math.max(fogSpec.far, isInterior ? 128 : 166),
+		keyHex: nightKeyHex,
+		keyIntensity: isInterior ? (isSciFi || isArena ? 1.02 : 0.88) : 1.06,
+		keyPos: [-13, 17, -9],
+		hemiSkyHex: nightHemiSky,
+		hemiGroundHex: nightHemiGround,
+		hemiIntensity: 0.84,
+		ambientIntensity: isInterior ? 0.21 : 0.18,
+		bounceHex: nightBounceHex,
+		bounceIntensity: isInterior ? 0.56 : 0.40,
+		practicalMul: isSciFi ? 1.68 : isRooftop ? 1.75 : 1.70,
+		shaftOpacity: isInterior ? 0.07 : 0.02,
+		shaftHex: isSciFi ? "#7ae6ff" : "#8db4ee"
 	};
 }
 export function buildSceneLighting(
@@ -111,13 +128,14 @@ export function buildSceneLighting(
 	group.name = `lighting_${spec.id}`;
 	const maxSpan = Math.max(spec.dimsReal.w, spec.dimsReal.d);
 	const shadowSpan = Math.max(10, Math.min(24, maxSpan * .85));
-	const keyLight = new DirectionalLight("#fff4e0", 1.6);
+	const keyLight = new DirectionalLight("#fff4e0", 1.7);
 	keyLight.name = "key_directional";
 	keyLight.target.position.set(0, 0, 0);
 	group.add(keyLight);
 	group.add(keyLight.target);
 	if (options?.enableShadows) {
 		keyLight.castShadow = true;
+		keyLight.shadow.radius = 3.2;
 		stabilizeDirectionalShadowFrustum(keyLight, {
 			sceneCenter: [
 				0,
@@ -125,8 +143,8 @@ export function buildSceneLighting(
 				0
 			],
 			keyDir: [
-				.55,
-				.72,
+				.58,
+				.70,
 				.42
 			],
 			shadowSpanM: shadowSpan,
@@ -135,27 +153,45 @@ export function buildSceneLighting(
 			normalBias: .02
 		});
 	}
-	const hemi = new HemisphereLight("#d9ecff", "#7c6a55", .9);
+	const hemi = new HemisphereLight("#c6e2ff", "#886f54", 1.05);
 	hemi.name = "fill_hemisphere";
 	group.add(hemi);
-	const ambient = new AmbientLight("#f4eee4", .34);
+	const ambient = new AmbientLight("#f5efe6", 0.18);
 	ambient.name = "fill_ambient";
 	group.add(ambient);
+	// Subtle indirect sky/wall bounce fill (non-shadow PointLight, preserves Gate B-G9 directionalCount===1)
+	const bounceFill = new PointLight("#ffe6c4", 0.42, Math.max(16, maxSpan * 1.4), 1.2);
+	bounceFill.name = "natural_bounce_fill";
+	bounceFill.castShadow = false;
+	bounceFill.position.set(-Math.min(6, spec.dimsReal.w * 0.35), Math.min(spec.dimsReal.h * 0.72, 3.6), Math.min(5.5, spec.dimsReal.d * 0.32));
+	group.add(bounceFill);
 	const practicalLights = [];
 	const practicalAnchors = spec.lights.filter((l) => l.kind !== "window_sun").slice(0, 3);
 	if (practicalAnchors.length === 0) {
-		const pLight = new PointLight("#ffcf91", 1.2, Math.max(14, maxSpan * 1.15), 1.35);
+		const pColor = spec.id === "cyber_lab_sci_fi" ? "#67e8f9" : "#ffcf91";
+		const pLight = new PointLight(pColor, 1.25, Math.max(14, maxSpan * 1.15), 1.35);
 		pLight.position.set(0, Math.min(spec.dimsReal.h - .35, 3), 0);
 		pLight.name = "practical_center";
 		group.add(pLight);
 		practicalLights.push({
 			light: pLight,
-			baseIntensity: 1.2
+			baseIntensity: 1.25
 		});
 	} else practicalAnchors.forEach((anchor, idx) => {
-		const color = spec.id === "night_street_neon" ? idx % 2 === 0 ? "#ff70a6" : "#52e5ff" : anchor.kind === "street_lantern" ? "#ffbe70" : "#ffd296";
-		const baseInt = anchor.kind === "street_lantern" ? 1.65 : 1.4;
-		const pLight = new PointLight(color, baseInt, Math.max(12, maxSpan * .95), 1.35);
+		const color =
+			spec.id === "night_street_neon"
+				? idx % 2 === 0 ? "#ff70a6" : "#52e5ff"
+				: spec.id === "cyber_lab_sci_fi"
+				? idx % 2 === 0 ? "#5ce6ff" : "#ffd27d"
+				: spec.id === "gym_boxing_ring"
+				? "#fff0d1"
+				: spec.id === "rooftop_skyline"
+				? "#ffc978"
+				: anchor.kind === "street_lantern"
+				? "#ffbc6b"
+				: "#ffd294";
+		const baseInt = anchor.kind === "street_lantern" ? 1.72 : 1.48;
+		const pLight = new PointLight(color, baseInt, Math.max(13, maxSpan * 1.02), 1.32);
 		pLight.position.set(anchor.posM[0], anchor.posM[1], anchor.posM[2]);
 		pLight.name = `practical_${anchor.id}`;
 		group.add(pLight);
@@ -212,13 +248,13 @@ export function buildSceneLighting(
 		}
 	}
 	let currentState = {
-		clearColorHex: "#6fa4d4",
+		clearColorHex: "#70a6d8",
 		fogColorHex: spec.fog.day.color,
-		fogNear: 20,
-		fogFar: 150,
+		fogNear: 22,
+		fogFar: 155,
 		keyDir: [
-			.55,
-			.72,
+			.58,
+			.70,
 			.42
 		],
 		directionalCount: 1
@@ -233,20 +269,22 @@ export function buildSceneLighting(
 			p.keyPos[1] / kLen,
 			p.keyPos[2] / kLen
 		];
-		if (options?.enableShadows) stabilizeDirectionalShadowFrustum(keyLight, {
-			sceneCenter: [
-				0,
-				0,
-				0
-			],
-			keyDir: normKeyDir,
-			shadowSpanM: shadowSpan,
-			lightDistanceM: Math.max(18, kLen),
-			mapSize: 2048,
-			bias: -5e-4,
-			normalBias: .02
-		});
-		else {
+		if (options?.enableShadows) {
+			keyLight.shadow.radius = 3.2;
+			stabilizeDirectionalShadowFrustum(keyLight, {
+				sceneCenter: [
+					0,
+					0,
+					0
+				],
+				keyDir: normKeyDir,
+				shadowSpanM: shadowSpan,
+				lightDistanceM: Math.max(18, kLen),
+				mapSize: 2048,
+				bias: -5e-4,
+				normalBias: .02
+			});
+		} else {
 			keyLight.position.set(p.keyPos[0], p.keyPos[1], p.keyPos[2]);
 			keyLight.target.position.set(0, 0, 0);
 		}
@@ -254,6 +292,8 @@ export function buildSceneLighting(
 		hemi.groundColor.set(p.hemiGroundHex);
 		hemi.intensity = p.hemiIntensity;
 		ambient.intensity = p.ambientIntensity;
+		bounceFill.color.set(p.bounceHex);
+		bounceFill.intensity = p.bounceIntensity;
 		for (const item of practicalLights) item.light.intensity = item.baseIntensity * p.practicalMul;
 		for (const sm of shaftMats) {
 			sm.color.set(p.shaftHex);

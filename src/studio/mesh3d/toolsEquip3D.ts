@@ -265,11 +265,13 @@ export function buildToolOrEquipment3D(shape: string, ctx: BuildContext3D): Cate
     addMesh(doorG, new THREE.BoxGeometry(0.14, 0.16, 0.015), mats.yellow, [0.42, -0.14, 0.046], [0, 0, 0.08]);
     addMesh(doorG, new THREE.SphereGeometry(0.022, 8, 8), mats.red, [0.42, -0.07, 0.055]);
     addMesh(doorG, new THREE.SphereGeometry(0.022, 8, 8), mats.blue, [0.16, -0.22, 0.05]);
+    parts.groundedIdle = true;
     parts.doors.push(doorG);
     return { interactHeight: 0.88, handHoldScale: 0.18 };
   }
 
   if (shape === 'equip_washer') {
+    parts.groundedIdle = true;
     // Front-loading washing machine: detergent drawer, rotary program dial, LED display, glass porthole w/ spinning clothes drum!
     addMesh(bodyGroup, new THREE.BoxGeometry(0.68, 0.82, 0.62), mats.white, [0, 0.41, 0]);
     // Control panel strip at top
@@ -385,7 +387,8 @@ export function buildToolOrEquipment3D(shape: string, ctx: BuildContext3D): Cate
   }
 
   if (shape === 'equip_pump') {
-    // Agricultural Water Pump: finned blue/green motor drum, cast volute head, flanged intake/outtake pipes, pressure gauge & water arc!
+    parts.groundedIdle = true;
+    // Agricultural Water Pump: finned blue/green motor drum, cast volute head, flanged intake/outtake pipes, pressure gauge & live animated water arc!
     addMesh(bodyGroup, new THREE.BoxGeometry(0.56, 0.05, 0.34), mats.dark, [0, 0.025, 0]);
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.16, 0.16, 0.36, 16), mats.primary, [-0.08, 0.23, 0], [0, 0, Math.PI / 2]);
     // Cooling fins around motor
@@ -396,8 +399,29 @@ export function buildToolOrEquipment3D(shape: string, ctx: BuildContext3D): Cate
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.19, 0.19, 0.12, 16), mats.metal, [0.16, 0.24, 0], [0, 0, Math.PI / 2]);
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.055, 0.055, 0.28, 12), mats.metal, [0.16, 0.44, 0]);
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.085, 0.085, 0.025, 12), mats.dark, [0.16, 0.56, 0]);
-    const jet = addMesh(bodyGroup, new THREE.TorusGeometry(0.22, 0.042, 10, 18, Math.PI), mats.emissiveBlue, [0.38, 0.56, 0]);
+    const jet = addMesh(bodyGroup, new THREE.TorusGeometry(0.22, 0.036, 10, 18, Math.PI), mats.emissiveBlue, [0.38, 0.56, 0]);
     parts.lights.push(jet);
+    // 5 animated water stream droplets shooting along the parabolic discharge arc
+    for (let d = 0; d < 5; d++) {
+      const drop = addMesh(bodyGroup, new THREE.SphereGeometry(0.044, 8, 6), mats.glass, [0.38, 0.78, 0]);
+      drop.castShadow = false;
+      drop.userData = {
+        kind: 'arc',
+        baseX: 0.38,
+        baseY: 0.56,
+        baseZ: 0,
+        arcR: 0.22,
+        phase: d / 5,
+        baseScale: 1,
+      };
+      parts.waterStreams.push(drop);
+    }
+    // Splash foam where stream hits ground at x = 0.60
+    const splashMat = ctx.makeMat('#e0f2fe', { roughness: 0.3, transparent: true, opacity: 0.72 });
+    const splash = addMesh(bodyGroup, new THREE.SphereGeometry(0.075, 8, 6), splashMat, [0.6, 0.06, 0]);
+    splash.castShadow = false;
+    splash.userData = { kind: 'splash', baseX: 0.6, baseY: 0.06, baseZ: 0, phase: 0.25, baseScale: 0.9 };
+    parts.waterStreams.push(splash);
     return { interactHeight: 0.55, handHoldScale: 0.25 };
   }
 

@@ -26,6 +26,7 @@ export class LightingRig3D {
     this.keyLight = new THREE.DirectionalLight(palette.keyLightColor, palette.keyLightIntensity);
     this.keyLight.target.position.set(0, 0, 0);
     this.keyLight.castShadow = tier === 'high';
+    this.keyLight.shadow.radius = 3.2;
     stabilizeDirectionalShadowFrustum(this.keyLight, {
       sceneCenter: [0, 0, 0],
       keyDir: [5.5, 8.2, 5.2],

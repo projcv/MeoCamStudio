@@ -38,8 +38,8 @@ describe('Unified Project Registry & Workspace Manager', () => {
     });
 
     const byCat = (cat: string) => catalog.filter((r) => r.category === cat);
-    expect(byCat('character').length).toBe(24);
-    expect(byCat('scene').length).toBe(27);
+    expect(byCat('character').length).toBe(26);
+    expect(byCat('scene').length).toBe(36);
     expect(byCat('prop').length).toBe(38);
     expect(byCat('action').length).toBeGreaterThanOrEqual(40);
     expect(byCat('audio').length).toBe(

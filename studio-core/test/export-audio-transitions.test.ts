@@ -71,13 +71,13 @@ describe('CỤM 4 & CỤM 5 — SSOT Registry, 3-Track Audio Mix & Real Transiti
     expect(LIGHTING_PRESETS.length).toBe(13);
     expect(WEATHER_PRESETS.length).toBe(15);
     expect(CHARACTER_IDS.length).toBeGreaterThanOrEqual(20);
-    expect(SCENE_IDS.length).toBe(27);
+    expect(SCENE_IDS.length).toBe(36);
     expect(PROP_IDS.length).toBeGreaterThanOrEqual(30);
     expect(OBJECT_3D_IDS.length).toBeGreaterThanOrEqual(100);
     expect(FX_IDS.length).toBe(17);
     expect(SFX_IDS.length).toBe(21);
     expect(BGM_IDS.length).toBe(10);
-    expect(ACTION_IDS.length).toBe(42);
+    expect(ACTION_IDS.length).toBe(54);
     expect(ACT_VERBS.length).toBe(44);
 
     // @lighting standard 10 + neon + storm_dark + cool_indoor -> cold_indoor alias

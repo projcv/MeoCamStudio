@@ -785,6 +785,12 @@ export function CharacterCreatorDrawer({
                     ['drink_cup', 'Cầm cốc uống'],
                     ['sit_drink', 'Ngồi uống trà'],
                     ['wave', 'Vẫy tay'],
+                    ['clap', 'Vỗ tay'],
+                    ['arms_crossed', 'Khoanh tay'],
+                    ['salute', 'Chào nghiêm'],
+                    ['flex_muscles', 'Gồng cơ bắp'],
+                    ['boxing_punch', 'Đấm Boxing'],
+                    ['martial_stance', 'Thế võ thuật'],
                     ['cry', 'Khóc nức nở'],
                     ['dizzy', 'Xây xẩm'],
                   ] as const

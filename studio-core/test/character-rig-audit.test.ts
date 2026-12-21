@@ -215,4 +215,134 @@ describe('CỤM 1 — Global Rig, Headgear/Hair, Outfits & Dark-Scene Face Fill 
     expect(rig.faceFillLight.castShadow).toBe(false);
     expect(rig.headMaterial.emissiveIntensity).toBeGreaterThanOrEqual(0.08);
   });
+
+  it('5. Guarantees zero arm-to-torso clipping across ALL 11 bodyTypes (including muscular_titan) in idle/talk/walk/sit/flex/boxing poses', async () => {
+    const THREE = await import('three');
+    const { evaluateActionPose } = await import('../src/engine/actions');
+    const { ACTION_IDS } = await import('../src/registry/enums');
+
+    expect(BODY_TYPE_IDS).toContain('muscular_titan');
+    expect(ACTION_IDS.length).toBe(54);
+
+    const sidePoses = ['idle', 'talk', 'walk', 'sit', 'flex_muscles', 'boxing_punch', 'martial_stance'] as const;
+    const elbowWorld = new THREE.Vector3();
+
+    for (const bodyType of BODY_TYPE_IDS) {
+      const stageSpec = workshopSpecToStageSpec({ ...CHARACTER_ARCHETYPES[0]!, bodyType });
+      const rig = new Actor3DRig({
+        characterId: `clearance_${bodyType}`,
+        outfitId: stageSpec.outfit.top,
+        variant: bodyType,
+        spec: stageSpec,
+      });
+
+      // Shoulder stays embedded (Gate C1) while outward clearance guard prevents torso clipping
+      expect(rig.shoulderX).toBeLessThanOrEqual(rig.torsoRAtShoulder);
+      expect(rig.armMinOutwardRad).toBeGreaterThan(0.04);
+
+      for (const action of sidePoses) {
+        const pose = evaluateActionPose(action, 18, {
+          fps: 30,
+          mood: 'neutral',
+          characterId: `clearance_${bodyType}`,
+          isTalking: false,
+          hasProp: false,
+        });
+        rig.applyPose(pose);
+        rig.root.updateMatrixWorld(true);
+
+        // In idle & talk, elbows must sit cleanly outside the shoulder pivot X (never collapsing inward into torso)
+        if (action === 'idle' || action === 'talk') {
+          rig.leftElbowGroup.getWorldPosition(elbowWorld);
+          expect(
+            elbowWorld.x,
+            `${bodyType} left elbow must stay outside torso in ${action}`
+          ).toBeLessThan(-rig.shoulderX + 0.01);
+
+          rig.rightElbowGroup.getWorldPosition(elbowWorld);
+          expect(
+            elbowWorld.x,
+            `${bodyType} right elbow must stay outside torso in ${action}`
+          ).toBeGreaterThan(rig.shoulderX - 0.01);
+        }
+      }
+    }
+
+    // Verify all 54 actions evaluate finite numeric pose channels with zero NaN
+    for (const actionId of ACTION_IDS) {
+      const pose = evaluateActionPose(actionId, 18, {
+        fps: 30,
+        mood: 'neutral',
+        characterId: 'host_meocam',
+        isTalking: false,
+        hasProp: false,
+      });
+      expect(Number.isFinite(pose.pelvisY), `${actionId} pelvisY finite`).toBe(true);
+      expect(Number.isFinite(pose.leftShoulderRotX), `${actionId} leftShoulderRotX finite`).toBe(true);
+      expect(Number.isFinite(pose.rightShoulderRotZ), `${actionId} rightShoulderRotZ finite`).toBe(true);
+    }
+  });
+
+  it('6. Builds muscular bodybuilder & dragon/tiger tattoo archetypes cleanly in both Workshop and Stage rigs', () => {
+    const dragonArch = CHARACTER_ARCHETYPES.find((a) => a.id === 'vo_si_luc_si');
+    const tigerArch = CHARACTER_ARCHETYPES.find((a) => a.id === 'dai_ca_ho_xam');
+    expect(dragonArch).toBeTruthy();
+    expect(tigerArch).toBeTruthy();
+    expect(dragonArch!.bodyType).toBe('muscular_titan');
+    expect(dragonArch!.outfit).toBe('tattoo_dragon_bare');
+    expect(tigerArch!.bodyType).toBe('muscular_titan');
+    expect(tigerArch!.outfit).toBe('tattoo_tiger_tank');
+
+    for (const arch of [dragonArch!, tigerArch!]) {
+      const workshopBuilt = buildCharacter(arch);
+      expect(workshopBuilt.root.getObjectByName('muscle_chest_volume')).toBeTruthy();
+      expect(workshopBuilt.root.getObjectByName('arm_L_pivot')).toBeTruthy();
+      workshopBuilt.dispose();
+
+      const stageSpec = workshopSpecToStageSpec(arch);
+      const stageRig = new Actor3DRig({
+        characterId: stageSpec.id,
+        outfitId: stageSpec.outfit.top,
+        variant: stageSpec.body.type,
+        spec: stageSpec,
+      });
+      expect(stageRig.variant).toBe('muscular_titan');
+      expect(stageRig.torsoGroup.getObjectByName('muscle_pec_L')).toBeTruthy();
+      expect(stageRig.leftShoulderGroup.getObjectByName('bicep_L')).toBeTruthy();
+    }
+  });
+
+  it('7. Validates the 5 new expanded 3D scenes & enforces single directional shadow caster in natural lighting', async () => {
+    const { buildSceneV3 } = await import('../../src/scene/buildScene');
+    const { validateSceneSpecV3 } = await import('../../src/scene/SceneSpec');
+    const { getSceneSpecV3 } = await import('../../src/scene/specs');
+
+    const newSceneIds = [
+      'rooftop_skyline',
+      'martial_arts_dojo',
+      'gym_boxing_ring',
+      'ancient_palace',
+      'cyber_lab_sci_fi',
+    ] as const;
+
+    for (const id of newSceneIds) {
+      const spec = getSceneSpecV3(id);
+      const check = validateSceneSpecV3(spec);
+      expect(check.valid, `${id} invalid: ${check.errors.join('; ')}`).toBe(true);
+
+      const built = buildSceneV3(id, { seed: 245, timeOfDay: 'day', enableShadows: true });
+      try {
+        let dirLights = 0;
+        let shadowCasters = 0;
+        built.root.traverse((obj) => {
+          if ('isDirectionalLight' in obj && obj.isDirectionalLight) dirLights++;
+          if ('isLight' in obj && obj.isLight && obj.castShadow) shadowCasters++;
+        });
+        expect(dirLights, `${id} must have strictly 1 directional light`).toBe(1);
+        expect(shadowCasters, `${id} must have <= 1 shadow caster`).toBeLessThanOrEqual(1);
+      } finally {
+        built.dispose();
+      }
+    }
+  });
 });

@@ -24,7 +24,13 @@ export type CharacterActionMode =
   | 'wave'
   | 'sit_drink'
   | 'cry'
-  | 'dizzy';
+  | 'dizzy'
+  | 'flex_muscles'
+  | 'boxing_punch'
+  | 'martial_stance'
+  | 'arms_crossed'
+  | 'salute'
+  | 'clap';
 
 export interface CharacterAnimParts {
   readonly root: THREE.Group;
@@ -652,6 +658,73 @@ export function applyCharacterSecondaryAnim(
     if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -0.36 - Math.abs(swayX) * 0.22;
     if (parts.elbowPivotR) parts.elbowPivotR.rotation.x = -0.36 - Math.abs(swayZ) * 0.22;
     bodySpeed = 0.4;
+  } else if (action === 'flex_muscles') {
+    const pump = Math.sin(t * 4.5) * 0.5 + 0.5;
+    parts.hipPivot.rotation.set(baseLean - 0.08 - pump * 0.04, Math.sin(t * 1.8) * 0.14, 0);
+    parts.headPivot.rotation.set(-0.04, -Math.sin(t * 1.8) * 0.08, headTiltRad);
+    parts.armPivotL.rotation.set(-0.22, 0, -1.28 - pump * 0.14);
+    parts.armPivotR.rotation.set(-0.22, 0, 1.28 + pump * 0.14);
+    if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -1.68 - pump * 0.16;
+    if (parts.elbowPivotR) parts.elbowPivotR.rotation.x = -1.68 - pump * 0.16;
+    parts.legPivotL.rotation.z = -0.08;
+    parts.legPivotR.rotation.z = 0.08;
+    bodySpeed = 0.35;
+  } else if (action === 'boxing_punch') {
+    const cycle = t * 5.4;
+    const jabL = Math.max(0, Math.sin(cycle));
+    const crossR = Math.max(0, -Math.sin(cycle));
+    parts.hipPivot.rotation.set(baseLean + 0.10, (jabL - crossR) * 0.34, 0);
+    parts.headPivot.rotation.set(0.06, -(jabL - crossR) * 0.22, headTiltRad);
+    parts.armPivotL.rotation.set(-1.02 - jabL * 0.55, 0, -0.22);
+    parts.armPivotR.rotation.set(-1.02 - crossR * 0.58, 0, 0.22);
+    if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -1.42 + jabL * 1.22;
+    if (parts.elbowPivotR) parts.elbowPivotR.rotation.x = -1.42 + crossR * 1.24;
+    parts.legPivotL.rotation.x = -0.18;
+    parts.legPivotR.rotation.x = 0.18;
+    if (parts.kneePivotL) parts.kneePivotL.rotation.x = 0.24;
+    if (parts.kneePivotR) parts.kneePivotR.rotation.x = 0.24;
+    bodySpeed = 0.72;
+  } else if (action === 'martial_stance') {
+    const breath = Math.sin(t * 2.8);
+    parts.hipPivot.position.y = pelvisY - 0.09;
+    parts.hipPivot.rotation.set(baseLean + 0.06, -0.32, 0);
+    parts.headPivot.rotation.set(0.02, 0.28, headTiltRad);
+    parts.armPivotL.rotation.set(-1.18 + breath * 0.08, 0, -0.28);
+    parts.armPivotR.rotation.set(-0.48, 0, 0.34);
+    if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -0.68;
+    if (parts.elbowPivotR) parts.elbowPivotR.rotation.x = -1.38;
+    parts.legPivotL.rotation.set(-0.28, 0, -0.18);
+    parts.legPivotR.rotation.set(0.24, 0, 0.18);
+    if (parts.kneePivotL) parts.kneePivotL.rotation.x = 0.42;
+    if (parts.kneePivotR) parts.kneePivotR.rotation.x = 0.38;
+    bodySpeed = 0.22;
+  } else if (action === 'arms_crossed') {
+    const breath = Math.sin(t * 2.0);
+    parts.hipPivot.rotation.set(baseLean - 0.04 + breath * 0.015, 0.10, 0);
+    parts.headPivot.rotation.set(Math.sin(t * 1.3) * 0.03, -0.08, headTiltRad);
+    parts.armPivotL.rotation.set(-0.78, 0.36, 0.18);
+    parts.armPivotR.rotation.set(-0.82, -0.36, -0.18);
+    if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -1.48;
+    if (parts.elbowPivotR) parts.elbowPivotR.rotation.x = -1.48;
+    bodySpeed = 0.12;
+  } else if (action === 'salute') {
+    const breath = Math.sin(t * 2.0);
+    parts.hipPivot.rotation.set(baseLean - 0.02 + breath * 0.01, 0, 0);
+    parts.headPivot.rotation.set(-0.03, 0, headTiltRad);
+    parts.armPivotR.rotation.set(-1.68, 0, 0.44);
+    if (parts.elbowPivotR) parts.elbowPivotR.rotation.x = -1.56;
+    parts.armPivotL.rotation.set(0.04, 0, -0.12);
+    if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -0.14;
+    bodySpeed = 0.10;
+  } else if (action === 'clap') {
+    const clapWave = Math.sin(t * 9.0) * 0.5 + 0.5;
+    parts.hipPivot.rotation.set(baseLean + 0.03, 0, Math.sin(t * 4.5) * 0.03);
+    parts.headPivot.rotation.set(Math.sin(t * 4.5) * 0.05, 0, headTiltRad);
+    parts.armPivotL.rotation.set(-0.92, 0.24 - clapWave * 0.20, -0.14 + clapWave * 0.24);
+    parts.armPivotR.rotation.set(-0.92, -0.24 + clapWave * 0.20, 0.14 - clapWave * 0.24);
+    if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -1.16;
+    if (parts.elbowPivotR) parts.elbowPivotR.rotation.x = -1.16;
+    bodySpeed = 0.32;
   }
 
   // Deterministic scared tremble (Section 6.5 — zero Math.random!)

@@ -226,9 +226,9 @@ export function getCachedOutfitTexture(
   characterId: string,
   outfitId: string,
   variant: BodyVariant,
-  palette?: { main: string; secondary: string; accent: string }
+  palette?: { main: string; secondary: string; accent: string; skin?: string }
 ): THREE.Texture {
-  const palKey = palette ? `${palette.main}:${palette.secondary}:${palette.accent}` : 'default';
+  const palKey = palette ? `${palette.main}:${palette.secondary}:${palette.accent}:${palette.skin ?? ''}` : 'default';
   const cacheKey = `${characterId}:${outfitId}:${variant}:${palKey}`;
   const existing = outfitTextureCache.get(cacheKey);
   if (existing) {
@@ -281,7 +281,7 @@ export function getCachedOutfitTexture(
   const texture = getCachedOutfitTextureV2(
     `stage_${cacheKey}`,
     pattern,
-    { main, secondary, accent },
+    { main, secondary, accent, skin: palette?.skin },
     seedNum
   );
   outfitTextureCache.set(cacheKey, texture);

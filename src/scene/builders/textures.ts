@@ -407,3 +407,225 @@ export function measureTextureLaplacianVariance(tex) {
 	return Number(Math.max(0, sq / n - mean * mean).toFixed(2));
 }
 
+const SIGN_TEXTURE_CACHE = new Map();
+
+export interface VietnameseSignSpec {
+	id: string;
+	title: string;
+	subtitle?: string;
+	badge?: string;
+	bgHex: string;
+	borderHex: string;
+	textHex: string;
+	subHex?: string;
+	accentHex?: string;
+	canvasWidth?: number;
+	canvasHeight?: number;
+}
+
+/**
+ * Generates (or retrieves cached) crisp deterministic sRGB signboard texture with full Vietnamese diacritics.
+ * Supports custom aspect dimensions (e.g. 1024x256 wide fascia, 512x640 portrait A-frame, or default 512x256)
+ * so text is never stretched or squashed, plus a patterned DataTexture fallback in headless Node/Vitest.
+ */
+export function getVietnameseSignTexture(spec: VietnameseSignSpec): THREE.Texture {
+	const cw = spec.canvasWidth ?? 512;
+	const ch = spec.canvasHeight ?? 256;
+	const key = `vn_sign|${spec.id}|${spec.title}|${spec.subtitle ?? ''}|${cw}x${ch}`;
+	const cached = SIGN_TEXTURE_CACHE.get(key);
+	if (cached) return cached;
+
+	let tex: THREE.Texture;
+	if (typeof document !== 'undefined' && typeof document.createElement === 'function') {
+		const canvas = document.createElement('canvas');
+		canvas.width = cw;
+		canvas.height = ch;
+		const ctx = canvas.getContext('2d');
+		if (ctx) {
+			const minDim = Math.min(cw, ch);
+			const isPortrait = ch > cw * 1.05;
+			const padOuter = Math.max(10, Math.round(minDim * 0.04));
+			const padInner = Math.max(22, Math.round(minDim * 0.085));
+			const accent = spec.accentHex ?? spec.borderHex;
+
+			// Background fill with subtle retro warm gradient
+			const grad = ctx.createLinearGradient(0, 0, 0, ch);
+			grad.addColorStop(0, spec.bgHex);
+			grad.addColorStop(1, spec.bgHex);
+			ctx.fillStyle = grad;
+			ctx.fillRect(0, 0, cw, ch);
+
+			// Subtle painterly grain speckles (deterministic)
+			const rng = makePrng(spec.id.length * 7919 + spec.title.length * 1013);
+			ctx.fillStyle = 'rgba(0,0,0,0.045)';
+			for (let i = 0; i < 160; i++) {
+				const sx = Math.floor(rng() * cw);
+				const sy = Math.floor(rng() * ch);
+				const sw = 2 + Math.floor(rng() * 6);
+				ctx.fillRect(sx, sy, sw, 2);
+			}
+
+			// Classic Vietnamese double-line signboard border
+			ctx.strokeStyle = spec.borderHex;
+			ctx.lineWidth = Math.max(6, Math.round(minDim * 0.028));
+			ctx.strokeRect(padOuter, padOuter, cw - padOuter * 2, ch - padOuter * 2);
+			ctx.lineWidth = Math.max(2.5, Math.round(minDim * 0.01));
+			ctx.strokeRect(padInner, padInner, cw - padInner * 2, ch - padInner * 2);
+
+			// Corner accent medallions
+			const medInset = padInner + Math.max(12, Math.round(minDim * 0.04));
+			const medR = Math.max(5.5, Math.round(minDim * 0.02));
+			ctx.fillStyle = accent;
+			for (const [cx, cy] of [
+				[medInset, medInset],
+				[cw - medInset, medInset],
+				[medInset, ch - medInset],
+				[cw - medInset, ch - medInset],
+			]) {
+				ctx.beginPath();
+				ctx.arc(cx, cy, medR, 0, Math.PI * 2);
+				ctx.fill();
+			}
+
+			const maxTextW = cw - padInner * 2 - 44;
+
+			// Optional top retro badge ribbon
+			if (spec.badge) {
+				const badgeH = Math.max(28, Math.round(ch * (isPortrait ? 0.085 : 0.125)));
+				const badgeY = padInner + Math.round(ch * (isPortrait ? 0.055 : 0.045));
+				const badgeFont = Math.max(16, Math.round(badgeH * 0.56));
+				ctx.font = `800 ${badgeFont}px "Inter", "Segoe UI", system-ui, sans-serif`;
+				const measuredBadge = ctx.measureText(spec.badge).width;
+				const badgeW = Math.min(maxTextW, Math.max(Math.round(cw * 0.36), Math.round(measuredBadge + 48)));
+				ctx.fillStyle = accent;
+				ctx.fillRect((cw - badgeW) * 0.5, badgeY, badgeW, badgeH);
+				ctx.fillStyle = '#fff9ec';
+				ctx.textAlign = 'center';
+				ctx.textBaseline = 'middle';
+				ctx.fillText(spec.badge, cw * 0.5, badgeY + badgeH * 0.52);
+			}
+
+			// Main Vietnamese title — crisp single-line on landscape, stacked 2-line on portrait A-frames
+			let titleLines: string[] = [spec.title];
+			if (isPortrait && spec.title.includes(' ')) {
+				const words = spec.title.trim().split(/\s+/);
+				if (words.length >= 2) {
+					const mid = Math.ceil(words.length / 2);
+					titleLines = [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
+				}
+			}
+
+			let fontSize = isPortrait
+				? Math.round(ch * 0.145)
+				: Math.round(ch * (spec.badge && spec.subtitle ? 0.31 : 0.36));
+			const minFont = Math.max(24, Math.round(ch * 0.10));
+			const fitsAllLines = (size: number) => {
+				ctx.font = `900 ${size}px "Inter", "Segoe UI", system-ui, sans-serif`;
+				return titleLines.every((ln) => ctx.measureText(ln).width <= maxTextW);
+			};
+			while (fontSize > minFont && !fitsAllLines(fontSize)) {
+				fontSize -= 2;
+			}
+			ctx.font = `900 ${fontSize}px "Inter", "Segoe UI", system-ui, sans-serif`;
+			ctx.textAlign = 'center';
+			ctx.textBaseline = 'middle';
+
+			const lineGap = Math.round(fontSize * 1.15);
+			const centerY = isPortrait
+				? Math.round(ch * (spec.subtitle ? 0.48 : 0.54))
+				: Math.round(ch * (spec.badge ? (spec.subtitle ? 0.50 : 0.58) : (spec.subtitle ? 0.44 : 0.52)));
+			const startY = centerY - ((titleLines.length - 1) * lineGap) * 0.5;
+
+			titleLines.forEach((line, idx) => {
+				const ly = startY + idx * lineGap;
+				ctx.fillStyle = 'rgba(20, 14, 10, 0.28)';
+				ctx.fillText(line, cw * 0.5 + 3, ly + 4);
+				ctx.lineWidth = Math.max(4, Math.round(fontSize * 0.08));
+				ctx.strokeStyle = 'rgba(255, 252, 240, 0.90)';
+				ctx.strokeText(line, cw * 0.5, ly);
+				ctx.fillStyle = spec.textHex;
+				ctx.fillText(line, cw * 0.5, ly);
+			});
+
+			// Decorative horizontal divider & subtitle
+			if (spec.subtitle) {
+				const bottomTitleY = startY + (titleLines.length - 1) * lineGap + fontSize * 0.55;
+				const divY = Math.round(Math.min(ch - padInner - Math.round(ch * 0.19), bottomTitleY + Math.round(ch * 0.055)));
+				ctx.strokeStyle = spec.borderHex;
+				ctx.lineWidth = Math.max(2, Math.round(minDim * 0.008));
+				ctx.beginPath();
+				ctx.moveTo(padInner + Math.round(cw * 0.09), divY);
+				ctx.lineTo(cw - padInner - Math.round(cw * 0.09), divY);
+				ctx.stroke();
+
+				// On portrait signboards split ' · ' into two neat lines for effortless legibility
+				const subLines = isPortrait && spec.subtitle.includes('·')
+					? spec.subtitle.split('·').map((s) => s.trim()).filter(Boolean)
+					: [spec.subtitle];
+				const groupedSubLines = subLines.length > 2
+					? [subLines.slice(0, Math.ceil(subLines.length / 2)).join(' · '), subLines.slice(Math.ceil(subLines.length / 2)).join(' · ')]
+					: subLines;
+
+				let subSize = isPortrait ? Math.round(ch * 0.055) : Math.round(ch * 0.115);
+				const minSub = Math.max(14, Math.round(ch * 0.04));
+				const fitsSub = (size: number) => {
+					ctx.font = `700 ${size}px "Inter", "Segoe UI", system-ui, sans-serif`;
+					return groupedSubLines.every((ln) => ctx.measureText(ln).width <= maxTextW);
+				};
+				while (subSize > minSub && !fitsSub(subSize)) {
+					subSize -= 1;
+				}
+				ctx.font = `700 ${subSize}px "Inter", "Segoe UI", system-ui, sans-serif`;
+				ctx.fillStyle = spec.subHex ?? spec.borderHex;
+				const subGap = Math.round(subSize * 1.32);
+				const subBaseY = divY + Math.round((ch - padInner - divY) * 0.5) - ((groupedSubLines.length - 1) * subGap) * 0.5;
+				groupedSubLines.forEach((ln, idx) => {
+					ctx.fillText(ln, cw * 0.5, subBaseY + idx * subGap);
+				});
+			}
+		}
+		tex = new THREE.CanvasTexture(canvas);
+	} else {
+		// Deterministic headless Node/Vitest fallback DataTexture with crisp frame + letter band contrast
+		const width = 128;
+		const height = 64;
+		const data = new Uint8Array(width * height * 4);
+		const [bgR, bgG, bgB] = hexToSrgbBytes(spec.bgHex);
+		const [bdR, bdG, bdB] = hexToSrgbBytes(spec.borderHex);
+		const [txR, txG, txB] = hexToSrgbBytes(spec.textHex);
+		for (let y = 0; y < height; y++) {
+			for (let x = 0; x < width; x++) {
+				const o = (y * width + x) * 4;
+				const isOuter = x < 4 || x >= width - 4 || y < 4 || y >= height - 4;
+				const isInner = (x === 7 || x === width - 8 || y === 7 || y === height - 8) && x >= 7 && x <= width - 8 && y >= 7 && y <= height - 8;
+				const inTitleBand = y >= 22 && y <= 38 && x >= 14 && x <= width - 15 && ((x >> 2) % 2 === 0);
+				if (isOuter || isInner) {
+					data[o] = bdR; data[o + 1] = bdG; data[o + 2] = bdB;
+				} else if (inTitleBand) {
+					data[o] = txR; data[o + 1] = txG; data[o + 2] = txB;
+				} else {
+					const noise = (hash2i(x, y, spec.id.length * 131) - 0.5) * 14;
+					data[o] = clampByte(bgR + noise);
+					data[o + 1] = clampByte(bgG + noise);
+					data[o + 2] = clampByte(bgB + noise);
+				}
+				data[o + 3] = 255;
+			}
+		}
+		tex = new DataTexture(data, width, height, RGBAFormat);
+	}
+
+	configureStandardTexture(tex, {
+		isColorMap: true,
+		repeat: false,
+	});
+	tex.userData = {
+		signId: spec.id,
+		signTitle: spec.title,
+		signSubtitle: spec.subtitle ?? '',
+	};
+	SIGN_TEXTURE_CACHE.set(key, tex);
+	return tex;
+}
+
+

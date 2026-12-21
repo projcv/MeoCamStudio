@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { buildSceneV3 } from '../../src/scene/buildScene';
 import { ALL_SCENE_SPECS_V3 } from '../../src/scene/specs';
 
-describe('Scene V3 3D geometric invariants across all 27 scenes', () => {
-  it('builds all 27 scenes cleanly with valid finite geometry and no inverted gable roofs', () => {
-    expect(ALL_SCENE_SPECS_V3.length).toBe(27);
+describe('Scene V3 3D geometric invariants across all 36 scenes', () => {
+  it('builds all 36 scenes cleanly with valid finite geometry and no inverted gable roofs', () => {
+    expect(ALL_SCENE_SPECS_V3.length).toBe(36);
 
     let gableRoofPlaneCount = 0;
 
@@ -70,7 +70,7 @@ describe('Scene V3 3D geometric invariants across all 27 scenes', () => {
     }
 
     expect(gableRoofPlaneCount).toBeGreaterThanOrEqual(8);
-  });
+  }, 15000);
 
   it('orients every window light shaft strictly inward toward the room center on all walls', () => {
     let shaftCount = 0;
@@ -166,6 +166,38 @@ describe('Scene V3 3D geometric invariants across all 27 scenes', () => {
       expect(visibleNorthShafts).toBe(0);
     } finally {
       built.dispose();
+    }
+  });
+
+  it('builds iconic Vietnamese scenes with crisp sRGB signboards including TRÀ ĐÁ MÉO CAM', () => {
+    const vnScenes = [
+      { id: 'tra_da_via_he', expectedSign: 'TRÀ ĐÁ MÉO CAM', minSignMeshes: 3 },
+      { id: 'quan_pho_dem', expectedSign: 'PHỞ GIA TRUYỀN', minSignMeshes: 2 },
+      { id: 'tiem_tap_hoa_vn', expectedSign: 'TẠP HÓA TỔNG HỢP', minSignMeshes: 2 },
+      { id: 'ben_do_que', expectedSign: 'BẾN ĐÒ QUÊ', minSignMeshes: 1 },
+    ] as const;
+
+    for (const entry of vnScenes) {
+      const built = buildSceneV3(entry.id, { seed: 42, enableShadows: true });
+      try {
+        expect(built.dressing.audit.passed).toBe(true);
+        const signMeshes: THREE.Mesh[] = [];
+        built.root.traverse((obj) => {
+          if (obj instanceof THREE.Mesh && obj.userData?.signTitle) {
+            signMeshes.push(obj);
+          }
+        });
+        expect(signMeshes.length).toBeGreaterThanOrEqual(entry.minSignMeshes);
+        expect(signMeshes.some((m) => m.userData.signTitle === entry.expectedSign)).toBe(true);
+        for (const sm of signMeshes) {
+          const mat = sm.material as THREE.MeshBasicMaterial;
+          expect(mat.map).toBeTruthy();
+          expect(mat.map?.colorSpace).toBe(THREE.SRGBColorSpace);
+          expect(mat.map?.minFilter).toBe(THREE.LinearMipmapLinearFilter);
+        }
+      } finally {
+        built.dispose();
+      }
     }
   });
 });

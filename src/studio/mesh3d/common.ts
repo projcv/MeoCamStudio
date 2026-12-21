@@ -20,6 +20,14 @@ export interface Asset3DRigParts {
   umbrellaSlider?: THREE.Object3D;
   emissiveMaterials: THREE.MeshStandardMaterial[];
   lights: THREE.Object3D[];
+  /** Rising smoke / steam / vapor puffs (animated deterministically upward with curl & expansion) */
+  smokePlumes: THREE.Object3D[];
+  /** Flickering fire tongues & rising glowing embers/sparks */
+  fireFlames: THREE.Object3D[];
+  /** Flowing water elements (cascade streaks, arc jets, splash droplets, expanding ripples, floating items) */
+  waterStreams: THREE.Object3D[];
+  /** Keep grounded floor-standing objects firmly planted at y = 0 in idle/active states (no floating bob) */
+  groundedIdle?: boolean;
 }
 
 export interface MaterialSet {

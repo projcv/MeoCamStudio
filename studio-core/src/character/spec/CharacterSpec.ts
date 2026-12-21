@@ -18,6 +18,7 @@ export const BODY_TYPE_IDS = [
   'soldier_broad',
   'round_plump',
   'hunched_porter',
+  'muscular_titan',
 ] as const;
 export type BodyTypeId = (typeof BODY_TYPE_IDS)[number];
 
@@ -146,6 +147,9 @@ export const OUTFIT_IDS = [
   'diver_wetsuit',
   'pirate_captain',
   'mechanic_overalls',
+  'tattoo_dragon_bare',
+  'tattoo_tiger_tank',
+  'gym_tank_athlete',
 ] as const;
 export type OutfitId = (typeof OUTFIT_IDS)[number];
 

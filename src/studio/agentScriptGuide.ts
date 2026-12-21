@@ -220,6 +220,19 @@ const ACTION_DEFINITIONS: Readonly<
   photograph: { meaningVi: 'Nâng máy ảnh ngang mắt căn khung chụp', moods: ['happy', 'witty', 'neutral', 'mysterious'] },
   play: { meaningVi: 'Tương tác vui chơi năng động nhịp nhàng', moods: ['happy', 'witty', 'warm'] },
   dizzy: { meaningVi: 'Xây xẩm choáng váng, lảo đảo ôm đầu kèm sao quay quanh đầu', moods: ['witty', 'dramatic', 'intense', 'scared', 'surprised', 'sad'] },
+  // Phase 2 Interactive, Social, Martial & Muscular Actions (12 actions)
+  shake_hand: { meaningVi: 'Chìa tay bắt tay xã giao thân thiện với đối tác', moods: ['happy', 'warm', 'neutral', 'witty', 'dramatic'] },
+  high_five: { meaningVi: 'Giơ tay đập tay ăn mừng đầy hào hứng', moods: ['happy', 'witty', 'warm', 'surprised', 'neutral'] },
+  salute: { meaningVi: 'Đứng thẳng giơ tay chào nghiêm trang kiểu quân đội/kính lễ', moods: ['dramatic', 'neutral', 'warm', 'happy', 'intense', 'witty'] },
+  arms_crossed: { meaningVi: 'Khoanh tay trước ngực đầy tự tin, bản lĩnh hoặc đang đánh giá', moods: ['dramatic', 'intense', 'angry', 'mysterious', 'neutral', 'witty', 'sad'] },
+  thinking_chin: { meaningVi: 'Đưa tay chống cằm nghiêng đầu suy tư, phân tích vấn đề', moods: ['mysterious', 'neutral', 'witty', 'dramatic', 'sad'] },
+  pray_namaste: { meaningVi: 'Chắp hai tay trước ngực cúi nhẹ cảm ơn hoặc cầu nguyện', moods: ['warm', 'sad', 'neutral', 'happy', 'dramatic', 'scared'] },
+  flex_muscles: { meaningVi: 'Gồng hai tay khoe cơ bắp lực sĩ đầy uy lực (hợp dáng muscular_titan)', moods: ['intense', 'happy', 'witty', 'dramatic', 'angry', 'neutral'] },
+  boxing_punch: { meaningVi: 'Vào thế boxing tung cú đấm trái phải lách vai mạnh mẽ', moods: ['intense', 'angry', 'dramatic', 'neutral'] },
+  martial_stance: { meaningVi: 'Hạ tấn thủ thế võ thuật cổ truyền oai phong sẵn sàng giao đấu', moods: ['intense', 'dramatic', 'angry', 'mysterious', 'scared', 'surprised', 'neutral'] },
+  kick_strike: { meaningVi: 'Tung cú đá cao võ thuật dứt khoát và giữ thăng bằng', moods: ['intense', 'angry', 'dramatic', 'neutral'] },
+  check_phone: { meaningVi: 'Cầm điện thoại ngang ngực cúi đầu lướt xem tin nhắn', moods: ['neutral', 'witty', 'happy', 'warm', 'mysterious', 'surprised', 'sad'] },
+  stretch_yawn: { meaningVi: 'Giơ hai tay vươn vai ngả lưng thư giãn thoải mái', moods: ['happy', 'warm', 'witty', 'neutral'] },
 };
 
 const MOOD_FX_CAMERA_GUIDE: ReadonlyArray<{
@@ -497,6 +510,60 @@ const SCENE_META_EXTRAS: Readonly<Record<string, SceneMetaExtra>> = {
     eraTag: 'adventure / highland',
     safeBounds: 'x ∈ [-4.2, 4.2], z ∈ [-6.8, 6.8]',
     builtInObjects: ['cung đường đèo vách đá & thung lũng', 'điểm ngắm cảnh kính viễn vọng (overlook_spot)', 'cột mốc cây số (milestone_spot)', 'hộ lan đường đèo'],
+  },
+  rooftop_skyline: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / urban / lifestyle',
+    safeBounds: 'x ∈ [-5.2, 5.2], z ∈ [-4.0, 5.0]',
+    builtInObjects: ['lan can ngắm đường chân trời (overlook_edge)', 'khu sofa lounge & bàn lò sưởi (lounge_spot)', 'quầy bar sân thượng (bar_front)', 'giàn đèn dây ngoài trời'],
+  },
+  martial_arts_dojo: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'traditional / martial_arts',
+    safeBounds: 'x ∈ [-2.3, 2.4], z ∈ [-1.5, 2.1]',
+    builtInObjects: ['thảm tỷ võ giữa võ đường (center)', 'giá binh khí cổ', 'mộc nhân luyện quyền (dummy_front)', 'trống trận võ đường'],
+  },
+  gym_boxing_ring: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / sports / fitness',
+    safeBounds: 'x ∈ [-2.4, 2.5], z ∈ [-1.5, 2.1]',
+    builtInObjects: ['sàn võ đài boxing (center)', 'bao cát hạng nặng (bag_station)', 'giá tạ tay chrome', 'ghế đẩy tạ Olympic', 'cọc góc đài đỏ xanh'],
+  },
+  ancient_palace: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'historical / imperial',
+    safeBounds: 'x ∈ [-6.0, 6.0], z ∈ [-1.0, 7.2]',
+    builtInObjects: ['bình phong rồng vàng hoàng triều (throne_front)', 'điện hoàng cung hai tầng mái vàng', 'cặp đỉnh đồng lớn', 'hàng cờ phướn son đỏ'],
+  },
+  cyber_lab_sci_fi: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'sci_fi / tech / futuristic',
+    safeBounds: 'x ∈ [-2.3, 2.4], z ∈ [-1.4, 2.1]',
+    builtInObjects: ['trạm điều khiển hologram cyan (holo_station)', 'buồng năng lượng kính trụ (cryo_bay)', 'tủ máy chủ AI phát sáng'],
+  },
+  tra_da_via_he: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / vietnam_street',
+    safeBounds: 'x ∈ [-2.4, 2.4], z ∈ [-7.5, 7.5]',
+    builtInObjects: ['quầy trà đá vỉa hè bạt sọc biển hiệu "TRÀ ĐÁ MÉO CAM" (stall_front)', 'biển đứng vỉa hè "TRÀ ĐÁ MÉO CAM" (sign_spot)', 'bàn ghế nhựa xanh đỏ uống trà đá & hướng dương (east_table)', 'xe máy cổ đậu bên lề', 'cây xanh tỏa bóng mát'],
+  },
+  quan_pho_dem: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / vietnam_street',
+    safeBounds: 'x ∈ [-2.1, 2.4], z ∈ [-1.4, 2.2]',
+    builtInObjects: ['tủ kính phở gia truyền & nồi nước dùng bốc khói (pho_counter)', 'bảng thực đơn PHỞ BÒ GIA TRUYỀN', 'bàn inox & ghế nhựa xanh đỏ (table_seat)', 'lọ tương ớt, dấm tỏi & ống đũa'],
+  },
+  tiem_tap_hoa_vn: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / vietnam_street',
+    safeBounds: 'x ∈ [-2.0, 2.2], z ∈ [-1.3, 2.1]',
+    builtInObjects: ['quầy kính tạp hóa & cân Nhơn Hòa đỏ (counter_front)', 'kệ mì gói bánh kẹo đầy màu sắc (snack_aisle)', 'tủ mát nước ngọt', 'biển hiệu TẠP HÓA TỔNG HỢP'],
+  },
+  ben_do_que: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'rural / vietnam_heritage',
+    safeBounds: 'x ∈ [-4.2, 4.2], z ∈ [-6.2, 7.2]',
+    builtInObjects: ['cây đa cổ thụ rủ rễ (banyan_shade)', 'chòi lá nghỉ chân uống chè xanh (hut_front)', 'chiếc đò gỗ mui tre neo bến (ferry_edge)', 'biển gỗ BẾN ĐÒ QUÊ'],
   },
 };
 
@@ -1557,7 +1624,7 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push(`## 12. TRẠNG THÁI TÍNH NĂNG ENGINE (v3.1 — HOÀN THIỆN PHASE 1 & PHASE 2)`);
   lines.push(`### 12.1. Tất cả tính năng đã hỗ trợ đầy đủ (\`SUPPORTED\`)`);
   lines.push(`- \`SUPPORTED\` **${guide.scenes.length} bối cảnh 3D chuẩn mét thực** (bao gồm trọn bộ 10 bối cảnh Phase 2: \`kitchen_home\`, \`living_room_modern\`, \`rice_field_farm\`, \`workshop_garage\`, \`hospital_clinic\`, \`train_station\`, \`underwater_reef\`, \`city_street_day\`, \`park_garden\`, \`mountain_pass\`).`);
-  lines.push(`- \`SUPPORTED\` **${ACTION_IDS.length} hành động 3D (\`action=\`, gồm \`dizzy\` xây xẩm)**, **${guide.verbs.length} động từ IK (\`act=\`)** (bao gồm \`throw\` / \`catch\` với vật lý ném parabol, nảy mặt sàn/bàn có giảm chấn, xoay trên không và bắt tay tự động \`ThrowPhysics3D\`), **10 chế độ \`interact=\`** và hành động vật thể/thú cưng chuyên sâu (\`open\`, \`close\`, \`bark\`, \`pant\`, \`roll_over\`, \`sit\`, \`eat\`, \`sleep\`).`);
+  lines.push(`- \`SUPPORTED\` **${ACTION_IDS.length} hành động 3D (\`action=\`, gồm \`dizzy\` xây xẩm)**, **${guide.verbs.length} động từ IK (\`act=\`)** (bao gồm \`throw\` / \`catch\` với vật lý ném parabol, nảy mặt sàn/bàn có giảm chấn, xoay trên không và bắt tay tự động \`ThrowPhysics3D\`), **10 chế độ \`interact=\`** và hành động vật thể/thú cưng chuyên sâu (\`open\`, \`close\`, \`bark\`, \`pant\`, \`roll_over\`, \`sit\`, \`eat\`, \`sleep\`, \`smoke_rise\`, \`fire_burn\`, \`water_flow\`).`);
   lines.push(`- \`SUPPORTED\` **${MOOD_IDS.length} Mood**, **${expressionList.length} biểu cảm khuôn mặt (\`expression=\`, gồm \`crying\` nước mắt 3D, \`dizzy\` mắt xoáy ốc, \`love\`, \`shocked\`)** & **${guide.fxTypes.length} hiệu ứng FX2D/3D** (gồm vòng sao 3D quay quanh đầu \`dizzy_stars\`, \`tear_stream\`, \`lightbulb\`, \`music_note\`, \`broken_heart\`, \`gloom_cloud\`).`);
   lines.push(`- \`SUPPORTED\` **\`@weather\`** (${weatherList.length} loại thời tiết InstancedMesh 3D) & **\`@lighting\`** (${lightingList.length} preset + Kelvin \`temp=\` + hướng chiếu \`direction=\` + chuyển mượt \`duration=\`).`);
   lines.push(`- \`SUPPORTED\` **Camera nâng cao**: \`cam_target=\`, \`cam_duration=\`, \`cam_shake=\`, \`dolly=\`, \`pan=\`, \`tilt=\`, \`track=\`, \`dutch_angle=\`, \`close_up\`, \`two_shot\`, \`framing=\` (${framingList.length} khung hình chuẩn điện ảnh) với chống xuyên tường và bố cục riêng 16:9 / 9:16.`);
@@ -1565,11 +1632,11 @@ export function buildAgentScriptPromptMarkdown(params: {
   lines.push(`- \`SUPPORTED\` **Lip-Sync 9 visemes tiếng Việt & 5 kiểu phụ đề tùy chọn** (mặc định \`outline_yellow\` không nền viền đen tô vàng từ đang đọc, xem trước trực tiếp & xuất đồng bộ vào MP4).`);
   lines.push(`- \`SUPPORTED\` **Explainer Mode (\`@diagram\` + 36 mô hình 3D chuyên sâu)**: ${DIAGRAM_TYPES.length} loại biểu đồ/sơ đồ động (\`${DIAGRAM_TYPES.join('`, `')}\`), định dạng số thực tế (\`${DIAGRAM_NUMBER_FORMATS.join('`, `')}\`), ${ORBIT_DIAGRAM_PRESETS.length} mô phỏng vật lý–tài chính–khoa học thời gian thực (\`${ORBIT_DIAGRAM_PRESETS.join('`, `')}\`) và 4 bộ mô hình 3D Vũ trụ, Khoa học–Sinh học, Biểu đồ–Tài chính, Công nghệ–Lịch sử.`);
   lines.push(`### 12.2. 7 Gói Chủ Đề 3D (Theme Packs) gợi ý phối cảnh`);
-  lines.push(`- **Đời sống & Gia đình**: \`kitchen_home\`, \`living_room_modern\`, \`bedroom_old\`, \`cafe_corner\`.`);
-  lines.push(`- **Phố thị & Giao thông**: \`city_street_day\`, \`night_street_neon\`, \`train_station\`, \`alley_fog\`, \`market_edge\`.`);
-  lines.push(`- **Công sở, Học đường & Y tế**: \`modern_office\`, \`podcast_studio\`, \`classroom_vn\`, \`workshop_garage\`, \`hospital_clinic\`.`);
+  lines.push(`- **Đời sống & Gia đình**: \`kitchen_home\`, \`living_room_modern\`, \`bedroom_old\`, \`cafe_corner\`, \`tra_da_via_he\`, \`quan_pho_dem\`, \`tiem_tap_hoa_vn\`.`);
+  lines.push(`- **Phố thị & Giao thông**: \`city_street_day\`, \`night_street_neon\`, \`rooftop_skyline\`, \`train_station\`, \`alley_fog\`, \`market_edge\`.`);
+  lines.push(`- **Công sở, Thể thao & Khoa học**: \`modern_office\`, \`podcast_studio\`, \`classroom_vn\`, \`workshop_garage\`, \`hospital_clinic\`, \`gym_boxing_ring\`, \`cyber_lab_sci_fi\`.`);
   lines.push(`- **Thiên nhiên & Phiêu lưu**: \`park_garden\`, \`forest_clearing\`, \`mountain_pass\`, \`riverside_dock\`.`);
-  lines.push(`- **Làng quê & Cổ điển Việt Nam**: \`village_yard\`, \`rice_field_farm\`, \`old_study\`, \`temple_courtyard\`, \`corridor_night\`.`);
+  lines.push(`- **Làng quê, Võ đường & Cổ điển**: \`village_yard\`, \`rice_field_farm\`, \`ben_do_que\`, \`old_study\`, \`temple_courtyard\`, \`martial_arts_dojo\`, \`ancient_palace\`, \`corridor_night\`.`);
   lines.push(`- **Chiến tranh & Lịch sử**: \`war_battlefield\`.`);
   lines.push(`- **Tiền sử & Đại dương**: \`prehistoric_valley\`, \`tropical_island\`, \`underwater_reef\`.`);
   lines.push(`### 12.3. Lộ trình mở rộng tương lai (\`PROPOSED\` — chưa kích hoạt trong bản v3.1)`);

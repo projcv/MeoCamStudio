@@ -367,9 +367,29 @@ export function buildExplainerPackAsset3D(
     shadowMesh.scale.set(1.15, 1.15, 1);
     const bodyMat = makeMat(primaryHex, { roughness: 0.35, metalness: 0.22 });
     const noseMat = makeMat(accentHex, { roughness: 0.32, metalness: 0.18 });
-    // Launch flame & plume under nozzles
+    // Launch flame & billowing launchpad smoke plume under nozzles
     const flame = addMesh(bodyGroup, new THREE.ConeGeometry(0.16, 0.34, 12), mats.emissiveWarm, [0, 0.17, 0], [Math.PI, 0, 0]);
+    flame.castShadow = false;
+    flame.userData = { baseX: 0, baseY: 0.17, baseZ: 0, phase: 0.2, flickerSpeed: 14, inverted: true };
+    parts.fireFlames.push(flame);
     parts.lights.push(flame);
+    for (let s = 0; s < 4; s++) {
+      const a = (s / 4) * Math.PI * 2;
+      const puffMat = makeMat('#f1f5f9', { roughness: 0.92, transparent: true, opacity: 0.56 });
+      const puff = addMesh(bodyGroup, new THREE.SphereGeometry(0.08, 8, 6), puffMat, [Math.cos(a) * 0.14, 0.08, Math.sin(a) * 0.14]);
+      puff.castShadow = false;
+      puff.userData = {
+        baseX: Math.cos(a) * 0.14,
+        baseY: 0.08,
+        baseZ: Math.sin(a) * 0.14,
+        riseH: 0.38,
+        driftR: 0.16,
+        phase: s / 4,
+        baseScale: 1.0,
+        baseOpacity: 0.56,
+      };
+      parts.smokePlumes.push(puff);
+    }
     // Main engine bell + 2 side boosters
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.08, 0.13, 0.16, 12), mats.dark, [0, 0.34, 0]);
     // Main fuselage stages
@@ -1024,10 +1044,12 @@ export function buildExplainerPackAsset3D(
     const die = addMesh(bodyGroup, new THREE.BoxGeometry(0.38, 0.12, 0.38), mats.dark, [0, 0.22, 0]);
     parts.lights.push(die);
     addMesh(bodyGroup, new THREE.BoxGeometry(0.3, 0.03, 0.3), mats.emissiveBlue, [0, 0.29, 0]);
+    parts.groundedIdle = true;
     const ring = new THREE.Group();
     ring.position.set(0, 0.52, 0);
-    addMesh(ring, new THREE.TorusGeometry(0.28, 0.016, 8, 28), mats.emissiveBlue);
+    addMesh(ring, new THREE.TorusGeometry(0.28, 0.016, 8, 28), mats.emissiveBlue, [0, 0, 0], [Math.PI / 2, 0, 0]);
     addMesh(ring, new THREE.SphereGeometry(0.045, 10, 8), mats.emissiveWarm, [0.28, 0, 0]);
+    ring.userData = { spinAxis: 'y', spinSpeed: 0.5 };
     bodyGroup.add(ring);
     parts.rotors.push(ring);
     return { interactHeight: 0.5, handHoldScale: 0.36 };

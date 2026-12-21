@@ -72,7 +72,20 @@ export type ActionType =
   | 'cut'
   | 'write'
   | 'photograph'
-  | 'play';
+  | 'play'
+  // Phase 2 Interactive, Social, Martial & Muscular Actions
+  | 'shake_hand'
+  | 'high_five'
+  | 'salute'
+  | 'arms_crossed'
+  | 'thinking_chin'
+  | 'pray_namaste'
+  | 'flex_muscles'
+  | 'boxing_punch'
+  | 'martial_stance'
+  | 'kick_strike'
+  | 'check_phone'
+  | 'stretch_yawn';
 
 export type BodyVariant =
   | 'standard'
@@ -84,7 +97,8 @@ export type BodyVariant =
   | 'stocky_worker'
   | 'soldier_broad'
   | 'round_plump'
-  | 'hunched_porter';
+  | 'hunched_porter'
+  | 'muscular_titan';
 
 export type CameraIntent =
   | 'establishing_wide'
@@ -237,6 +251,15 @@ export const TOKENS = {
       shoulderRatio: 0.94,
       hipRatio: 0.90,
       depthRatio: 0.88,
+    },
+    muscular_titan: {
+      height: 1.30,
+      width: 1.06,
+      lean: -0.05,
+      bellyFactor: 0.78,
+      shoulderRatio: 1.18,
+      hipRatio: 0.74,
+      depthRatio: 0.94,
     },
   } as const satisfies Record<
     BodyVariant,
@@ -507,45 +530,56 @@ export const TOKENS = {
     minContrastRatioHeadBg: 3.0,
   },
 
-  /** Mood -> allowed ActionType whitelist (v2.0 + Phase 1 Engine Upgrade) */
+  /** Mood -> allowed ActionType whitelist (v2.0 + Phase 1 & Phase 2 Interactive Actions) */
   moodActions: {
     dramatic: [
       'walk', 'hold', 'point', 'talk', 'neutral', 'carry', 'shock_jump', 'idle', 'dizzy',
       'run', 'jump', 'kneel', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'push', 'pull', 'throw', 'catch', 'cut', 'write', 'photograph', 'walk_back', 'crouch',
+      'salute', 'arms_crossed', 'thinking_chin', 'pray_namaste', 'flex_muscles', 'boxing_punch', 'martial_stance', 'kick_strike', 'shake_hand',
     ],
     intense: [
       'shock_jump', 'point', 'walk', 'push_cart', 'talk', 'carry', 'hold', 'dizzy',
       'run', 'jump', 'crouch', 'crawl', 'walk_back', 'kneel', 'stand', 'push', 'pull', 'throw', 'catch', 'dig', 'cut', 'sweep',
+      'flex_muscles', 'boxing_punch', 'martial_stance', 'kick_strike', 'arms_crossed', 'salute',
     ],
     sad: [
       'cry', 'dizzy', 'neutral', 'idle', 'hold', 'walk', 'talk',
       'kneel', 'lie_down', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'hug', 'shrug', 'crouch', 'walk_back', 'write',
+      'pray_namaste', 'thinking_chin', 'arms_crossed', 'check_phone',
     ],
     witty: [
       'wave', 'laugh_bounce', 'point', 'talk', 'eat', 'idle', 'walk', 'hold', 'dizzy',
       'run', 'jump', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'clap', 'laugh', 'dance', 'celebrate', 'shrug', 'play', 'photograph', 'throw', 'catch',
+      'high_five', 'shake_hand', 'flex_muscles', 'arms_crossed', 'thinking_chin', 'check_phone', 'stretch_yawn', 'salute',
     ],
     neutral: [
       'idle', 'talk', 'walk', 'neutral', 'hold', 'carry', 'eat', 'point', 'wave', 'dizzy',
       'run', 'jump', 'crouch', 'crawl', 'walk_back', 'kneel', 'lie_down', 'bow', 'stand', 'sit', 'stand_up', 'nod', 'clap', 'hug', 'shrug', 'push', 'pull', 'throw', 'catch', 'sweep', 'dig', 'cut', 'write', 'photograph', 'play', 'push_cart',
+      'shake_hand', 'high_five', 'salute', 'arms_crossed', 'thinking_chin', 'pray_namaste', 'flex_muscles', 'boxing_punch', 'martial_stance', 'kick_strike', 'check_phone', 'stretch_yawn',
     ],
     happy: [
       'idle', 'talk', 'walk', 'wave', 'laugh_bounce', 'laugh', 'clap', 'dance', 'celebrate', 'hug', 'jump', 'run', 'nod', 'bow', 'eat', 'play', 'hold', 'carry', 'sit', 'stand', 'stand_up', 'photograph', 'point', 'throw', 'catch',
+      'shake_hand', 'high_five', 'salute', 'flex_muscles', 'stretch_yawn', 'check_phone', 'pray_namaste',
     ],
     scared: [
       'shock_jump', 'run', 'crouch', 'crawl', 'walk_back', 'kneel', 'cry', 'dizzy', 'idle', 'talk', 'walk', 'hold', 'shrug', 'jump', 'sit', 'stand', 'stand_up',
+      'pray_namaste', 'martial_stance',
     ],
     angry: [
       'point', 'talk', 'walk', 'run', 'push', 'pull', 'throw', 'shock_jump', 'push_cart', 'stand', 'stand_up', 'shrug', 'cut', 'dig', 'idle', 'hold', 'carry', 'jump',
+      'arms_crossed', 'flex_muscles', 'boxing_punch', 'martial_stance', 'kick_strike',
     ],
     warm: [
       'idle', 'talk', 'walk', 'wave', 'hug', 'nod', 'bow', 'clap', 'laugh', 'eat', 'hold', 'carry', 'sit', 'stand', 'stand_up', 'play', 'write', 'sweep', 'photograph', 'neutral', 'point',
+      'shake_hand', 'high_five', 'pray_namaste', 'stretch_yawn', 'salute', 'check_phone',
     ],
     mysterious: [
       'idle', 'talk', 'walk', 'neutral', 'hold', 'point', 'crouch', 'walk_back', 'sit', 'stand', 'stand_up', 'nod', 'bow', 'write', 'photograph', 'shrug', 'carry', 'dizzy',
+      'arms_crossed', 'thinking_chin', 'martial_stance', 'check_phone',
     ],
     surprised: [
       'shock_jump', 'jump', 'talk', 'idle', 'walk_back', 'point', 'wave', 'clap', 'shrug', 'stand', 'stand_up', 'sit', 'hold', 'catch', 'crouch', 'dizzy',
+      'high_five', 'martial_stance', 'check_phone',
     ],
   } as const satisfies Record<MoodType, readonly ActionType[]>,
 } as const;

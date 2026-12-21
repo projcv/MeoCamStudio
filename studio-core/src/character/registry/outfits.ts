@@ -41,7 +41,10 @@ export type OutfitPatternStyle =
   | 'island_tropical'
   | 'diver_neoprene'
   | 'pirate_coat'
-  | 'mechanic_denim';
+  | 'mechanic_denim'
+  | 'tattoo_dragon'
+  | 'tattoo_tiger'
+  | 'gym_tank_tattoo';
 
 export interface OutfitParams {
   readonly shellOffsetH: number;
@@ -723,6 +726,78 @@ const RECORDS: readonly OutfitRecord[] = [
       childAllowed: true,
       recommendedBodies: ['stocky_worker', 'standard', 'round_plump'],
       note: 'quần yếm jean túi dụng cụ + dây đeo vai thợ máy',
+    },
+  },
+  {
+    id: 'tattoo_dragon_bare',
+    label: 'Trần cơ bắp – Xăm Rồng',
+    silhouetteHint: 'bare_chest_dragon_tattoo',
+    requires: [],
+    conflicts: [],
+    minEffect: { slot: 'outfit', xorSilhouettePct: CHARACTER_TOKENS.gates.c1XorPct.outfitXor, regionPixelDiffPct: CHARACTER_TOKENS.gates.c1XorPct.outfitTorsoPixelDiff },
+    params: {
+      shellOffsetH: 0.018,
+      hemStyle: 'straight',
+      hemFlare: 0.02,
+      length: 'hip',
+      sleeves: 'none',
+      collar: 'none',
+      lower: 'pants',
+      hasSash: true,
+      sashStyle: 'cloth_tie',
+      overlays: ['muscle_chest_sculpt', 'wrist_wraps'],
+      pattern: 'tattoo_dragon',
+      childAllowed: false,
+      recommendedBodies: ['muscular_titan', 'soldier_broad', 'stocky_worker'],
+      note: 'thân trần cơ bắp + hình xăm Thanh Long cuộn ngực lưng & bắp tay + đai võ sĩ',
+    },
+  },
+  {
+    id: 'tattoo_tiger_tank',
+    label: 'Trần võ sĩ – Xăm Bạch Hổ',
+    silhouetteHint: 'bare_chest_tiger_tattoo',
+    requires: [],
+    conflicts: [],
+    minEffect: { slot: 'outfit', xorSilhouettePct: CHARACTER_TOKENS.gates.c1XorPct.outfitXor, regionPixelDiffPct: CHARACTER_TOKENS.gates.c1XorPct.outfitTorsoPixelDiff },
+    params: {
+      shellOffsetH: 0.018,
+      hemStyle: 'straight',
+      hemFlare: 0.03,
+      length: 'hip',
+      sleeves: 'none',
+      collar: 'none',
+      lower: 'pants_wide',
+      hasSash: true,
+      sashStyle: 'armor_belt',
+      overlays: ['muscle_chest_sculpt', 'wrist_wraps'],
+      pattern: 'tattoo_tiger',
+      childAllowed: false,
+      recommendedBodies: ['muscular_titan', 'stocky_worker', 'soldier_broad'],
+      note: 'thân trần võ sĩ + hình xăm Hổ gầm vằn ngực vai & tay + thắt lưng chiến đấu',
+    },
+  },
+  {
+    id: 'gym_tank_athlete',
+    label: 'Áo Gym Lực sĩ + Xăm tay',
+    silhouetteHint: 'sleeveless_gym_tank_tattoo',
+    requires: [],
+    conflicts: [],
+    minEffect: { slot: 'outfit', xorSilhouettePct: CHARACTER_TOKENS.gates.c1XorPct.outfitXor, regionPixelDiffPct: CHARACTER_TOKENS.gates.c1XorPct.outfitTorsoPixelDiff },
+    params: {
+      shellOffsetH: 0.024,
+      hemStyle: 'straight',
+      hemFlare: 0.01,
+      length: 'hip',
+      sleeves: 'none',
+      collar: 'round',
+      lower: 'legs_bare',
+      hasSash: true,
+      sashStyle: 'armor_belt',
+      overlays: ['muscle_chest_sculpt', 'gym_tank_straps'],
+      pattern: 'gym_tank_tattoo',
+      childAllowed: false,
+      recommendedBodies: ['muscular_titan', 'soldier_broad', 'standard'],
+      note: 'áo ba lỗ tập gym khoe cơ vai & bắp tay xăm rồng hổ + đai tập tạ',
     },
   },
 ];

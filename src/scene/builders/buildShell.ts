@@ -375,6 +375,114 @@ function getShellPalette(spec) {
 			glowHex: "#ffe29c",
 			apronHex: "#5f7349"
 		};
+		case "rooftop_skyline": return {
+			wallHex: "#cbd5e1",
+			wainscotHex: "#475569",
+			floorHex: "#8a857b",
+			rugHex: "#5b4a3a",
+			woodHex: "#634128",
+			stoneHex: "#7c838d",
+			tileHex: "#3b4452",
+			accentHex: "#f59e0b",
+			glowHex: "#ffd685",
+			apronHex: "#6e747e"
+		};
+		case "martial_arts_dojo": return {
+			wallHex: "#eadbb8",
+			wainscotHex: "#5e361e",
+			floorHex: "#9e6b3e",
+			rugHex: "#8c3528",
+			woodHex: "#4a2916",
+			stoneHex: "#8f887b",
+			tileHex: "#9e4128",
+			accentHex: "#d69232",
+			glowHex: "#ffd382",
+			apronHex: "#9e8d74"
+		};
+		case "gym_boxing_ring": return {
+			wallHex: "#adb6c2",
+			wainscotHex: "#374151",
+			floorHex: "#4b5563",
+			rugHex: "#2d4c7c",
+			woodHex: "#333c48",
+			stoneHex: "#64748b",
+			tileHex: "#2a323d",
+			accentHex: "#dc2626",
+			glowHex: "#fff2d1",
+			apronHex: "#525b68"
+		};
+		case "ancient_palace": return {
+			wallHex: "#efe0ba",
+			wainscotHex: "#9e251e",
+			floorHex: "#b8b09e",
+			rugHex: "#a8241d",
+			woodHex: "#6e2018",
+			stoneHex: "#a8a193",
+			tileHex: "#d49b24",
+			accentHex: "#eab308",
+			glowHex: "#ffdb78",
+			apronHex: "#a59d8d"
+		};
+		case "cyber_lab_sci_fi": return {
+			wallHex: "#cfdbe8",
+			wainscotHex: "#2c3d52",
+			floorHex: "#8d9ead",
+			rugHex: "#1e4b66",
+			woodHex: "#263648",
+			stoneHex: "#647a91",
+			tileHex: "#1e2e40",
+			accentHex: "#06b6d4",
+			glowHex: "#67e8f9",
+			apronHex: "#596e82"
+		};
+		case "tra_da_via_he": return {
+			wallHex: "#e5cf9b",
+			wainscotHex: "#7b6c58",
+			floorHex: "#b8b0a1",
+			rugHex: "#9b968a",
+			woodHex: "#5c3d22",
+			stoneHex: "#8d877c",
+			tileHex: "#bc5a36",
+			accentHex: "#ea580c",
+			glowHex: "#ffdf99",
+			apronHex: "#a8a195"
+		};
+		case "quan_pho_dem": return {
+			wallHex: "#f0e1be",
+			wainscotHex: "#658f74",
+			floorHex: "#d5cbb5",
+			rugHex: "#a83326",
+			woodHex: "#5e3c23",
+			stoneHex: "#979184",
+			tileHex: "#b84b30",
+			accentHex: "#d97706",
+			glowHex: "#ffe194",
+			apronHex: "#b6aa94"
+		};
+		case "tiem_tap_hoa_vn": return {
+			wallHex: "#eee2be",
+			wainscotHex: "#598a88",
+			floorHex: "#dbd1b8",
+			rugHex: "#c25236",
+			woodHex: "#634227",
+			stoneHex: "#949085",
+			tileHex: "#ba5635",
+			accentHex: "#dc2626",
+			glowHex: "#ffe7a3",
+			apronHex: "#baa98f"
+		};
+		case "ben_do_que": return {
+			wallHex: "#d8c499",
+			wainscotHex: "#6d4c2f",
+			floorHex: "#8c6742",
+			rugHex: "#755537",
+			woodHex: "#593b21",
+			stoneHex: "#8d8679",
+			tileHex: "#b05130",
+			accentHex: "#c98a38",
+			glowHex: "#ffd686",
+			apronHex: "#7a7568"
+		};
 		default: return {
 			wallHex: "#e5d4aa",
 			wainscotHex: "#6d4529",
@@ -1029,7 +1137,166 @@ function buildExteriorArchitecture(spec, pal, seed, receiveShadow) {
 		color: "#dfd6b8",
 		layer: "back"
 	});
-	if (spec.kind === "alley" || spec.kind === "street" || spec.kind === "market") {
+	if (spec.id === "tra_da_via_he") {
+		// Dedicated, focused Vietnamese sidewalk iced-tea corner ("Quán Trà Đá Vỉa Hè"):
+		// Clean tiled sidewalk at y=0, weathered yellow-ochre garden wall with clay-tile coping & old Hanoi house behind,
+		// real brick sidewalk tree planter, clean grey stone curb + quiet narrow lane on east — ZERO neon highway clutter.
+		const totalLen = d + 6;
+		const ochreWallMat = pool.getToon({
+			color: "#dfc78e",
+			map: plasterTex,
+			layer: "back"
+		});
+		const oldHouseMat = pool.getToon({
+			color: "#e6d5ab",
+			map: plasterTex,
+			layer: "back"
+		});
+		const oppHouseMat = pool.getToon({
+			color: "#d9cbb0",
+			map: plasterTex,
+			layer: "back"
+		});
+		const shutterGreenMat = pool.getToon({
+			color: "#2c5b49",
+			layer: "back"
+		});
+		const trimCreamMat = pool.getToon({
+			color: "#efe4ca",
+			layer: "back"
+		});
+		const brickPlanterMat = pool.getToon({
+			color: "#9f4d35",
+			map: brickTex,
+			layer: "back"
+		});
+		const soilMat = pool.getToon({
+			color: "#4d3826",
+			layer: "back"
+		});
+		const asphaltTex = getCrispSceneTexture("asphalt_road", "#555b63", seed + 97);
+		const quietLaneMat = pool.getToon({
+			color: "#575d66",
+			map: asphaltTex,
+			layer: "back"
+		});
+
+		// 1. WEST SIDE (x = -4.58): Timeless weathered yellow-ochre Vietnamese garden wall + clay-tile coping + pilasters
+		const wallX = -hw - .08;
+		const wallH = 3.15;
+		solidBatch.add(ochreWallMat, makeTexturedBox(.34, wallH, totalLen, .95), {
+			pos: [wallX - .17, wallH * .5, 0]
+		});
+		// Stone damp-proof plinth base along bottom of wall (proud by 4cm, zero overlap)
+		solidBatch.add(stoneMat, new BoxGeometry(.08, .44, totalLen - .08), {
+			pos: [wallX + .03, .225, 0]
+		});
+		// Sloped terracotta tile coping capping the garden wall
+		detailBatch.add(tileMat, makeTexturedBox(.52, .12, totalLen + .04, .55), {
+			pos: [wallX - .12, wallH + .06, 0],
+			rot: [0, 0, -.18]
+		});
+		// Evenly spaced plaster wall pilasters breaking up the span naturally
+		for (let pz = -10.5; pz <= 10.5; pz += 4.2) {
+			solidBatch.add(trimCreamMat, new BoxGeometry(.14, wallH - .42, .26), {
+				pos: [wallX + .05, .44 + (wallH - .42) * .5, pz]
+			});
+		}
+
+		// Subtle old Hanoi 2-story ochre-cream house rising behind the garden wall behind the stall (z ∈ [-5.6, +3.0])
+		const houseW = 3.6;
+		const houseH = 6.2;
+		const houseD = 8.8;
+		const houseX = wallX - .36 - houseW * .5;
+		solidBatch.add(oldHouseMat, makeTexturedBox(houseW, houseH, houseD, 1.0), {
+			pos: [houseX, houseH * .5, -1.2]
+		});
+		// Pitched terracotta clay-tile gable roof on old house
+		detailBatch.add(tileMat, makeTexturedBox(houseW + .42, .18, houseD + .35, .65), {
+			pos: [houseX, houseH + .14, -1.2],
+			rot: [0, 0, -.16]
+		});
+		// 2 classic upper-floor green louvered wooden shutter windows (cửa chớp xanh) — calm, authentic, zero neon
+		for (const wz of [-3.3, .85]) {
+			const winFaceX = wallX - .34;
+			solidBatch.add(trimCreamMat, new BoxGeometry(.1, 1.56, 1.24), {
+				pos: [winFaceX, 4.45, wz]
+			});
+			solidBatch.add(shutterGreenMat, new BoxGeometry(.08, 1.38, 1.04), {
+				pos: [winFaceX + .05, 4.45, wz]
+			});
+			detailBatch.add(trimCreamMat, new BoxGeometry(.18, .1, 1.36), {
+				pos: [winFaceX + .06, 3.66, wz]
+			});
+		}
+		// Subtle green foliage + soft bougainvillea peeking gently over the garden wall at north & south ends
+		for (const [bz, hasBloom] of [[-7.2, true], [5.8, false]]) {
+			detailBatch.add(foliageA, new DodecahedronGeometry(.82, 0), { pos: [wallX - .1, wallH + .55, bz] });
+			detailBatch.add(foliageB, new DodecahedronGeometry(.62, 0), { pos: [wallX + .15, wallH + .28, bz + .65] });
+			if (hasBloom) {
+				detailBatch.add(bougainvilleaMat, new SphereGeometry(.26, 7, 5), { pos: [wallX + .24, wallH + .22, bz - .2] });
+				detailBatch.add(bougainvilleaMat, new SphereGeometry(.2, 7, 5), { pos: [wallX + .3, wallH + .45, bz + .42] });
+			}
+		}
+
+		// 2. SIDEWALK BRICK TREE PLANTER around tra_da_shade_tree at [2.05, 0, -4.9]
+		const planterX = 2.05;
+		const planterZ = -4.9;
+		solidBatch.add(brickPlanterMat, makeTexturedBox(.98, .18, .98, .35), {
+			pos: [planterX, .09, planterZ]
+		});
+		solidBatch.add(soilMat, new BoxGeometry(.82, .05, .82), {
+			pos: [planterX, .17, planterZ]
+		});
+
+		// 3. EAST SIDEWALK EDGE (x = +2.88): Clean grey stone curbstones + quiet neighborhood asphalt lane (NO zebra crosswalks!)
+		const curbX = 2.9;
+		const curbCount = Math.floor(totalLen / 1.45);
+		const curbStep = totalLen / curbCount;
+		for (let c = 0; c < curbCount; c++) {
+			const cz = -totalLen * .5 + (c + .5) * curbStep;
+			const cMat = c % 2 === 0 ? curbLightMat : stoneMat;
+			detailBatch.add(cMat, new BoxGeometry(.14, .095, curbStep - .04), {
+				pos: [curbX, .052, cz]
+			});
+		}
+		// Quiet narrow asphalt lane right outside the curb (x ∈ [2.98, 9.2])
+		solidBatch.add(quietLaneMat, makeTexturedBox(6.2, .024, totalLen, .85), {
+			pos: [6.08, .014, 0]
+		});
+
+		// 4. ACROSS THE QUIET LANE (x = +9.1): Understated cream-ochre neighborhood wall & 2 calm low-rise houses (provides depth with zero noise)
+		const oppWallX = 9.1;
+		solidBatch.add(oppHouseMat, makeTexturedBox(.32, 2.75, totalLen, .95), {
+			pos: [oppWallX, 1.375, 0]
+		});
+		detailBatch.add(tileMat, makeTexturedBox(.46, .1, totalLen, .55), {
+			pos: [oppWallX - .06, 2.8, 0],
+			rot: [0, 0, .16]
+		});
+		for (const hz of [-5.8, 2.2]) {
+			const ohH = hz < 0 ? 5.6 : 5.1;
+			solidBatch.add(hz < 0 ? oppHouseMat : oldHouseMat, makeTexturedBox(3.4, ohH, 6.2, 1.0), {
+				pos: [oppWallX + 1.86, ohH * .5, hz]
+			});
+			detailBatch.add(tileMat, makeTexturedBox(3.7, .16, 6.4, .65), {
+				pos: [oppWallX + 1.82, ohH + .12, hz],
+				rot: [0, 0, .16]
+			});
+			for (const oz of [hz - 1.5, hz + 1.5]) {
+				solidBatch.add(shutterGreenMat, new BoxGeometry(.08, 1.25, .92), {
+					pos: [oppWallX + .12, 3.9, oz]
+				});
+			}
+		}
+
+		// 5. Single understated vintage dark-iron sidewalk lamp post at far curb edge (z = +5.6)
+		const lampX = 2.66;
+		const lampZ = 5.6;
+		detailBatch.add(ironDarkMat, new CylinderGeometry(.055, .08, 3.85, 8), { pos: [lampX, 1.925, lampZ] });
+		detailBatch.add(ironDarkMat, new BoxGeometry(.52, .05, .05), { pos: [lampX - .24, 3.82, lampZ] });
+		detailBatch.add(warmGlowMat, new SphereGeometry(.13, 8, 7), { pos: [lampX - .46, 3.74, lampZ] });
+	} else if (spec.kind === "alley" || spec.kind === "street" || spec.kind === "market") {
 		const styles = getShophouseStyles(spec.kind);
 		const sidewalkW = spec.kind === "alley" ? .75 : 1.75;
 		const totalLen = d + 8;
@@ -1576,6 +1843,84 @@ function buildExteriorArchitecture(spec, pal, seed, receiveShadow) {
 				kz
 			] });
 		}
+	} else if (spec.id === "rooftop_skyline") {
+		const parapetMat = pool.getToon({
+			color: "#525c6b",
+			map: stoneTex,
+			layer: "back"
+		});
+		const glassRailMat = pool.getToon({
+			color: "#93c5fd",
+			transparent: true,
+			opacity: 0.42,
+			layer: "mid"
+		});
+		const steelMat = pool.getToon({
+			color: "#2a323e",
+			layer: "mid"
+		});
+		const towerA = pool.getToon({
+			color: "#43536b",
+			layer: "back"
+		});
+		const towerB = pool.getToon({
+			color: "#576882",
+			layer: "back"
+		});
+		const warmBulbMat = pool.getToon({
+			color: "#ffe49e",
+			emissive: "#f59e0b",
+			emissiveIntensity: 0.85,
+			layer: "mid"
+		});
+		// Perimeter rooftop concrete curb & sleek glass balustrade around the terrace
+		const pW = w * 0.86;
+		const pD = d * 0.86;
+		const hPW = pW * 0.5;
+		const hPD = pD * 0.5;
+		for (const sz of [-hPD, hPD]) {
+			solidBatch.add(parapetMat, new BoxGeometry(pW + 0.4, 0.42, 0.34), { pos: [0, 0.21, sz] });
+			detailBatch.add(glassRailMat, new BoxGeometry(pW, 0.72, 0.05), { pos: [0, 0.78, sz] });
+			detailBatch.add(steelMat, new BoxGeometry(pW + 0.2, 0.06, 0.09), { pos: [0, 1.15, sz] });
+		}
+		for (const sx of [-hPW, hPW]) {
+			solidBatch.add(parapetMat, new BoxGeometry(0.34, 0.42, pD), { pos: [sx, 0.21, 0] });
+			detailBatch.add(glassRailMat, new BoxGeometry(0.05, 0.72, pD), { pos: [sx, 0.78, 0] });
+			detailBatch.add(steelMat, new BoxGeometry(0.09, 0.06, pD), { pos: [sx, 1.15, 0] });
+		}
+		// Timber rooftop pergola pavilion on west lounge side + warm overhead bistro string lights
+		const pergX = -5.6;
+		const pergZ = -2.4;
+		for (const dx of [-2.4, 2.4]) {
+			for (const dz of [-2.2, 2.2]) {
+				solidBatch.add(woodDarkMat, new BoxGeometry(0.18, 3.25, 0.18), { pos: [pergX + dx, 1.625, pergZ + dz] });
+			}
+		}
+		for (let sl = -2.2; sl <= 2.2; sl += 0.55) {
+			detailBatch.add(woodDarkMat, new BoxGeometry(5.1, 0.11, 0.10), { pos: [pergX, 3.25, pergZ + sl] });
+		}
+		for (let b = -4.5; b <= 4.5; b += 1.5) {
+			detailBatch.add(warmBulbMat, new SphereGeometry(0.11, 8, 6), { pos: [b, 3.35, -4.2] });
+			detailBatch.add(warmBulbMat, new SphereGeometry(0.11, 8, 6), { pos: [b, 3.35, 3.8] });
+		}
+		// Rooftop stairwell / bar penthouse bulkhead on east-north corner
+		solidBatch.add(parapetMat, new BoxGeometry(3.8, 3.4, 3.2), { pos: [7.6, 1.7, -7.2] });
+		detailBatch.add(steelMat, new BoxGeometry(4.1, 0.22, 3.5), { pos: [7.6, 3.45, -7.2] });
+		// Neighboring mid-distance skyline glass skyscrapers outside parapet
+		const skylineSpecs = [
+			[-17, -18, 5.2, 16, 5.2],
+			[-8, -22, 6.0, 21, 5.5],
+			[4, -24, 6.4, 24, 6.0],
+			[15, -19, 5.5, 18, 5.2],
+			[-20, -4, 5.0, 14, 5.5],
+			[20, -2, 5.4, 17, 5.8],
+			[-15, 18, 5.8, 15, 5.2],
+			[14, 19, 5.6, 19, 5.6]
+		];
+		skylineSpecs.forEach(([tx, tz, tw, th, td], idx) => {
+			detailBatch.add(idx % 2 === 0 ? towerA : towerB, new BoxGeometry(tw, th, td), { pos: [tx, th * 0.5 - 3.0, tz] });
+			detailBatch.add(warmBulbMat, new BoxGeometry(tw * 0.72, 0.32, td * 1.01), { pos: [tx, th - 4.2, tz] });
+		});
 	} else if (spec.kind === "yard" || spec.kind === "temple") {
 		const houseW = Math.min(w * .74, 14.6);
 		const houseD = 5;

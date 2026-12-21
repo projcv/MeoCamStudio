@@ -30,9 +30,9 @@ const PHASE2_NEW_SCENES = [
 ] as const;
 
 describe('Phase 2: 10 New 3D Scenes, ThrowPhysics3D, Theme Packs & Zero-Error Validation', () => {
-  it('registers all 27 canonical scenes, validates every spec within ±10% real dims, and builds/disposes cleanly', () => {
-    expect(CANONICAL_SCENE_IDS).toHaveLength(27);
-    expect(ALL_SCENE_SPECS_V3).toHaveLength(27);
+  it('registers all 36 canonical scenes, validates every spec within ±10% real dims, and builds/disposes cleanly', () => {
+    expect(CANONICAL_SCENE_IDS).toHaveLength(36);
+    expect(ALL_SCENE_SPECS_V3).toHaveLength(36);
 
     // Every Phase 2 scene validates, builds genuine 3D meshes, has stageMarks, and disposes without error
     for (const id of PHASE2_NEW_SCENES) {
@@ -63,13 +63,13 @@ describe('Phase 2: 10 New 3D Scenes, ThrowPhysics3D, Theme Packs & Zero-Error Va
     expect(resolveCanonicalSceneId('ocean_reef')).toBe('underwater_reef');
   });
 
-  it('covers all 27 canonical scenes in THEME_PACKS and promotes throw/catch to SUPPORTED in CommandRegistry', () => {
+  it('covers all 36 canonical scenes in THEME_PACKS and promotes throw/catch to SUPPORTED in CommandRegistry', () => {
     expect(COMMAND_REGISTRY.version).toBe('3.1.0-phase2');
     expect(COMMAND_REGISTRY.verbs.throw.status).toBe('SUPPORTED');
     expect(COMMAND_REGISTRY.verbs.catch.status).toBe('SUPPORTED');
 
     const covered = new Set(THEME_PACKS.flatMap((pack) => pack.scenes));
-    expect(covered.size).toBe(27);
+    expect(covered.size).toBe(36);
     for (const id of CANONICAL_SCENE_IDS) {
       expect(covered.has(id), `THEME_PACKS should include ${id}`).toBe(true);
     }

@@ -52,6 +52,8 @@ export function buildPlantPropFurnEnv3D(
       for (const [fx, fy, fz] of [[-0.26, 0.18, 0.46], [0.34, 0.26, 0.32], [-0.36, 0.34, -0.18]] as const) {
         addMesh(crown, new THREE.SphereGeometry(0.055, 8, 8), mats.red, [fx, fy, fz]);
       }
+      parts.groundedIdle = true;
+      crown.userData = { swayKind: 'tree' };
       parts.swayParts.push(crown);
       return { interactHeight: 0.95, handHoldScale: 0.18 };
     }
@@ -78,6 +80,8 @@ export function buildPlantPropFurnEnv3D(
           [1.1, 0.18, 1.35]
         );
       }
+      parts.groundedIdle = true;
+      foliage.userData = { swayKind: 'tree' };
       parts.swayParts.push(foliage);
       return metrics;
     }
@@ -265,13 +269,34 @@ export function buildPlantPropFurnEnv3D(
       addMesh(bodyGroup, new THREE.TorusGeometry(0.14, 0.012, 8, 20), mats.yellow, [0, 0.25, 0], [Math.PI / 2, 0, 0]);
       addMesh(bodyGroup, new THREE.CylinderGeometry(0.125, 0.125, 0.02, 16), mats.wood, [0, 0.225, 0]);
       addMesh(bodyGroup, new THREE.TorusGeometry(0.072, 0.019, 8, 16, Math.PI), mats.primary, [0.135, 0.14, 0], [0, 0, -Math.PI / 2]);
-      // Gentle rising steam wisps
-      const steam = new THREE.Group();
-      steam.position.set(0, 0.29, 0);
-      bodyGroup.add(steam);
-      addCurvedTube(steam, [[-0.03, 0, 0], [0.02, 0.08, 0], [-0.02, 0.16, 0]], 0.012, mats.glass, 8, 6);
-      addCurvedTube(steam, [[0.04, 0.02, 0], [0.01, 0.1, 0], [0.05, 0.18, 0]], 0.01, mats.glass, 8, 6);
-      parts.swayParts.push(steam);
+      parts.groundedIdle = true;
+      // Continuous curling rising steam puffs from hot tea
+      for (let s = 0; s < 4; s++) {
+        const a = (s / 4) * Math.PI * 2;
+        const puffMat = ctx.makeMat('#f8fafc', {
+          roughness: 0.92,
+          transparent: true,
+          opacity: 0.44,
+        });
+        const puff = addMesh(
+          bodyGroup,
+          new THREE.SphereGeometry(0.026 + (s % 2) * 0.008, 8, 6),
+          puffMat,
+          [Math.cos(a) * 0.032, 0.27, Math.sin(a) * 0.032]
+        );
+        puff.castShadow = false;
+        puff.userData = {
+          baseX: Math.cos(a) * 0.032,
+          baseY: 0.27,
+          baseZ: Math.sin(a) * 0.032,
+          riseH: 0.28,
+          driftR: 0.036,
+          phase: s / 4,
+          baseScale: 0.9,
+          baseOpacity: 0.44,
+        };
+        parts.smokePlumes.push(puff);
+      }
       return metrics;
     }
 
@@ -495,6 +520,7 @@ export function buildPlantPropFurnEnv3D(
   // ==================== 7. FURNITURE (8 BESPOKE ITEMS) ====================
   if (shape.startsWith('furn_')) {
     shadowMesh.scale.setScalar(1.38);
+    parts.groundedIdle = true;
 
     const woodTex = ctx.makeCanvasTexture(256, 128, (c, w, h) => {
       c.fillStyle = ctx.primaryHex;
@@ -725,41 +751,113 @@ export function buildPlantPropFurnEnv3D(
   }
 
   if (shape === 'env_fire') {
-    // Stone ring campfire + stacked crossed firewood logs + glowing ember coals + 3-layer flickering yellow/orange/red flames!
+    parts.groundedIdle = true;
+    // Stone ring campfire + stacked crossed firewood logs + glowing ember coals + layered flickering flames + rising sparks + billowing campfire smoke!
     for (let i = 0; i < 9; i++) {
       const a = (i * Math.PI * 2) / 9;
       addMesh(bodyGroup, new THREE.DodecahedronGeometry(0.11, 0), mats.metal, [Math.cos(a) * 0.38, 0.07, Math.sin(a) * 0.38], [0, a, 0], [1.2, 0.72, 1]);
     }
     // Glowing red ember bed
-    addMesh(bodyGroup, new THREE.CylinderGeometry(0.28, 0.32, 0.05, 14), mats.emissiveRed, [0, 0.03, 0]);
+    const emberBed = addMesh(bodyGroup, new THREE.CylinderGeometry(0.28, 0.32, 0.05, 14), mats.emissiveRed, [0, 0.03, 0]);
+    parts.lights.push(emberBed);
     // 4 stacked crossed logs
     for (let i = 0; i < 4; i++) {
       const a = (i * Math.PI) / 4;
       addMesh(bodyGroup, new THREE.CylinderGeometry(0.052, 0.058, 0.62, 10), mats.wood, [0, 0.09, 0], [0, a, Math.PI / 2 - 0.12]);
     }
-    // 3-layer sculpted flames
-    const f1 = addMesh(bodyGroup, new THREE.ConeGeometry(0.21, 0.58, 10), mats.emissiveRed, [0, 0.35, 0]);
-    const f2 = addMesh(bodyGroup, new THREE.ConeGeometry(0.15, 0.44, 10), mats.emissive, [0.05, 0.29, 0.04], [0, 0, -0.12]);
-    const f3 = addMesh(bodyGroup, new THREE.ConeGeometry(0.095, 0.32, 8), mats.emissiveWarm, [-0.04, 0.23, -0.02], [0, 0, 0.1]);
-    parts.lights.push(f1, f2, f3);
+    // 5-layer sculpted flickering flames
+    const flameSpecs: Array<[number, number, number, number, number, THREE.Material]> = [
+      [0, 0.34, 0, 0.21, 0.56, mats.emissiveRed],
+      [0.07, 0.29, 0.05, 0.15, 0.44, mats.emissive],
+      [-0.06, 0.26, -0.04, 0.14, 0.4, mats.emissive],
+      [0.02, 0.24, -0.05, 0.1, 0.32, mats.emissiveWarm],
+      [-0.04, 0.23, 0.05, 0.095, 0.3, mats.emissiveWarm],
+    ];
+    flameSpecs.forEach(([fx, fy, fz, r, h, m], idx) => {
+      const fl = addMesh(bodyGroup, new THREE.ConeGeometry(r, h, 9), m, [fx, fy, fz]);
+      fl.castShadow = false;
+      fl.userData = { baseX: fx, baseY: fy, baseZ: fz, phase: idx * 1.45, flickerSpeed: 10 + (idx % 3) * 1.6 };
+      parts.fireFlames.push(fl);
+      parts.lights.push(fl);
+    });
+    // 4 rising glowing embers / sparks
+    for (let e = 0; e < 4; e++) {
+      const ember = addMesh(bodyGroup, new THREE.SphereGeometry(0.022, 6, 5), mats.emissiveWarm, [0, 0.34, 0]);
+      ember.castShadow = false;
+      ember.userData = { baseX: 0, baseY: 0.34, baseZ: 0, phase: e / 4, isEmber: true, riseH: 0.85, driftR: 0.16 };
+      parts.fireFlames.push(ember);
+    }
+    // 5 rising curling campfire smoke puffs
+    for (let s = 0; s < 5; s++) {
+      const smokeMat = ctx.makeMat('#cbd5e1', { roughness: 0.95, transparent: true, opacity: 0.42 });
+      const puff = addMesh(bodyGroup, new THREE.SphereGeometry(0.08 + (s % 2) * 0.024, 8, 6), smokeMat, [0, 0.62, 0]);
+      puff.castShadow = false;
+      puff.userData = { baseX: 0, baseY: 0.62, baseZ: 0, riseH: 0.92, driftR: 0.14, phase: s / 5, baseScale: 1.0, baseOpacity: 0.42 };
+      parts.smokePlumes.push(puff);
+    }
     return { interactHeight: 0.48, handHoldScale: 0.25 };
   }
 
   if (shape === 'env_water') {
-    // Sparkling stream pond: sandy pebble rim, crystal blue translucent water, animated white ripples, floating lily pad & pink lotus!
+    // Sparkling stream pond: sandy pebble rim, crystal blue translucent water, expanding concentric ripples, flowing shimmer droplets, and gently floating lily pad & pink lotus!
     shadowMesh.visible = false;
+    parts.groundedIdle = true;
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.92, 0.98, 0.05, 22), mats.glass, [0, 0.028, 0], [0, 0, 0], [1.35, 1, 0.78]);
     for (let i = 0; i < 8; i++) {
       const a = (i * Math.PI * 2) / 8;
       addMesh(bodyGroup, new THREE.DodecahedronGeometry(0.09, 0), mats.metal, [Math.cos(a) * 1.15, 0.05, Math.sin(a) * 0.72], [0, a, 0], [1.2, 0.6, 1]);
     }
-    const ripple = new THREE.Group();
-    bodyGroup.add(ripple);
-    addMesh(ripple, new THREE.TorusGeometry(0.45, 0.016, 6, 22), mats.white, [0, 0.06, 0], [Math.PI / 2, 0, 0]);
-    // Floating green lily pad + pink lotus flower!
-    addMesh(ripple, new THREE.CylinderGeometry(0.17, 0.17, 0.016, 16, 1, false, 0.2, Math.PI * 1.82), mats.green, [0.42, 0.065, 0.14]);
-    addMesh(ripple, new THREE.SphereGeometry(0.055, 10, 8), mats.pink, [0.42, 0.1, 0.14], [0, 0, 0], [1, 0.75, 1]);
-    parts.swayParts.push(ripple);
+    // 3 staggered expanding water ripple rings
+    for (let r = 0; r < 3; r++) {
+      const rMat = ctx.makeMat('#f0f9ff', { roughness: 0.2, transparent: true, opacity: 0.68 });
+      const ring = addMesh(
+        bodyGroup,
+        new THREE.TorusGeometry(0.46, 0.014, 6, 24),
+        rMat,
+        [-0.12 + r * 0.14, 0.058, (r - 1) * 0.08],
+        [Math.PI / 2, 0, 0]
+      );
+      ring.castShadow = false;
+      ring.userData = {
+        kind: 'ripple',
+        baseX: -0.12 + r * 0.14,
+        baseY: 0.058,
+        baseZ: (r - 1) * 0.08,
+        phase: r / 3,
+        baseScale: 1,
+        baseOpacity: 0.68,
+      };
+      parts.waterStreams.push(ring);
+    }
+    // 4 flowing surface shimmer waves gliding across stream
+    for (let w = 0; w < 4; w++) {
+      const wMat = ctx.makeMat('#e0f2fe', { roughness: 0.18, transparent: true, opacity: 0.7 });
+      const wave = addMesh(
+        bodyGroup,
+        new THREE.BoxGeometry(0.22, 0.012, 0.04),
+        wMat,
+        [-0.65, 0.06, -0.3 + w * 0.2]
+      );
+      wave.castShadow = false;
+      wave.userData = {
+        kind: 'stream_x',
+        baseX: -0.68,
+        baseY: 0.06,
+        baseZ: -0.28 + w * 0.19,
+        flowDist: 1.32,
+        phase: w / 4,
+        baseOpacity: 0.7,
+      };
+      parts.waterStreams.push(wave);
+    }
+    // Gently bobbing floating green lily pad + pink lotus flower!
+    const lotusGroup = new THREE.Group();
+    lotusGroup.position.set(0.42, 0.065, 0.14);
+    addMesh(lotusGroup, new THREE.CylinderGeometry(0.17, 0.17, 0.016, 16, 1, false, 0.2, Math.PI * 1.82), mats.green, [0, 0, 0]);
+    addMesh(lotusGroup, new THREE.SphereGeometry(0.055, 10, 8), mats.pink, [0, 0.035, 0], [0, 0, 0], [1, 0.75, 1]);
+    lotusGroup.userData = { kind: 'float', baseX: 0.42, baseY: 0.065, baseZ: 0.14, phase: 0.35 };
+    bodyGroup.add(lotusGroup);
+    parts.waterStreams.push(lotusGroup);
     return { interactHeight: 0.15, handHoldScale: 0.18 };
   }
 

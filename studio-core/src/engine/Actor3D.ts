@@ -17,6 +17,7 @@ import { createStyleToonMesh, type StyleToonBundle } from './style/ToonMaterialF
 import { createBlobShadowMesh, getCachedOutfitTexture } from './toonMaterials';
 import { getInteractivePropMeta } from '../packs/storytelling/propCatalog';
 import { OUTFITS_REGISTRY } from '../character/registry/outfits';
+import { getCachedArmTattooTexture } from '../character/builders/textures';
 import type { OutfitId } from '../character/spec/CharacterSpec';
 import {
   computeFaceFillProfile,
@@ -77,6 +78,7 @@ export class Actor3DRig {
   private readonly faceRig: FaceRig3D;
   private readonly baseSkinColor: THREE.Color;
   private readonly armBellySpreadRad: number;
+  public readonly armMinOutwardRad: number;
   private readonly scarfTailGroup: THREE.Group | null = null;
   private readonly earGroups: THREE.Group[] = [];
   private readonly leftThumbMesh: THREE.Mesh;
@@ -134,15 +136,27 @@ export class Actor3DRig {
     const hipR = bodySpec.hipRatio;
     const depthRatio = bodySpec.depthRatio;
 
-    const lathePoints = [
-      new THREE.Vector2(0.01, 0),
-      new THREE.Vector2(halfW * 0.86 * hipR, 0.03),
-      new THREE.Vector2(halfW * 0.96 * belly, h * 0.28),
-      new THREE.Vector2(halfW * 0.90 * belly, h * 0.58),
-      new THREE.Vector2(halfW * 0.84 * shR, h * 0.84),
-      new THREE.Vector2(halfW * 0.48 * shR, h * 0.98),
-      new THREE.Vector2(0.01, h),
-    ];
+    const isMuscular = this.variant === 'muscular_titan';
+    const lathePoints = isMuscular
+      ? [
+          new THREE.Vector2(0.01, 0),
+          new THREE.Vector2(halfW * 0.72, 0.03),
+          new THREE.Vector2(halfW * 0.68, h * 0.28),
+          new THREE.Vector2(halfW * 0.76, h * 0.50),
+          new THREE.Vector2(halfW * 1.12, h * 0.78),
+          new THREE.Vector2(halfW * 0.96, h * 0.91),
+          new THREE.Vector2(halfW * 0.48, h * 0.98),
+          new THREE.Vector2(0.01, h),
+        ]
+      : [
+          new THREE.Vector2(0.01, 0),
+          new THREE.Vector2(halfW * 0.86 * hipR, 0.03),
+          new THREE.Vector2(halfW * 0.96 * belly, h * 0.28),
+          new THREE.Vector2(halfW * 0.90 * belly, h * 0.58),
+          new THREE.Vector2(halfW * 0.84 * shR, h * 0.84),
+          new THREE.Vector2(halfW * 0.48 * shR, h * 0.98),
+          new THREE.Vector2(0.01, h),
+        ];
     const sampleTorsoRadius = (targetY: number): number => {
       for (let i = 0; i < lathePoints.length - 1; i++) {
         const a = lathePoints[i]!;
@@ -162,7 +176,7 @@ export class Actor3DRig {
       `${this.spec.id}_${pal.primary}`,
       this.spec.outfit.top,
       this.variant,
-      { main: pal.primary, secondary: pal.secondary, accent: pal.accent }
+      { main: pal.primary, secondary: pal.secondary, accent: pal.accent, skin: pal.skin }
     );
     this.outfitTexturePattern = String(outfitTex.userData?.pattern ?? 'plain_buttons');
 
@@ -443,45 +457,95 @@ export class Actor3DRig {
     );
 
     // 5. Closed-Joint Volumetric Tapered Arms + Rounded Shoulder Caps + Articulated Mitten Hands
-    const armRadiusTop = headR * 2 * 0.056;
-    const armRadiusMid = headR * 2 * 0.048;
-    const armRadiusWrist = headR * 2 * 0.042;
+    const muscleArmMul = isMuscular ? 1.28 : 1.0;
+    const armRadiusTop = headR * 2 * 0.056 * muscleArmMul;
+    const armRadiusMid = headR * 2 * 0.048 * muscleArmMul;
+    const armRadiusWrist = headR * 2 * 0.042 * (isMuscular ? 1.16 : 1.0);
     const upperArmGeo = new THREE.CylinderGeometry(armRadiusTop, armRadiusMid, armLen * 0.5, 12);
     upperArmGeo.translate(0, -armLen * 0.25, 0);
     const lowerArmGeo = new THREE.CylinderGeometry(armRadiusMid, armRadiusWrist, armLen * 0.5, 12);
     lowerArmGeo.translate(0, -armLen * 0.25, 0);
     const jointGeo = new THREE.SphereGeometry(armRadiusMid * 1.06, 10, 8);
-    const shoulderCapGeo = new THREE.SphereGeometry(armRadiusTop * 1.48, 12, 10);
-    shoulderCapGeo.scale(1.12, 1.0, 0.98);
+    const shoulderCapGeo = new THREE.SphereGeometry(armRadiusTop * (isMuscular ? 1.56 : 1.48), 12, 10);
+    shoulderCapGeo.scale(isMuscular ? 1.2 : 1.12, isMuscular ? 1.08 : 1.0, isMuscular ? 1.08 : 0.98);
 
     // Dynamically calculate shoulderX strictly INSIDE torso surface at shoulderY -> ZERO see-through gap!
     const shoulderY = h * TOKENS.limb.shoulderYRatio;
     this.torsoRAtShoulder = sampleTorsoRadius(shoulderY);
-    this.shoulderX = Math.max(0.18, this.torsoRAtShoulder - armRadiusTop * 0.28);
+    this.shoulderX = Math.max(0.18, this.torsoRAtShoulder - armRadiusTop * 0.26);
 
+    // Sample full torso profile from hip to chest so arms ALWAYS clear ribs/belly/hips with natural outward abduction
+    let maxTorsoSideR = this.torsoRAtShoulder;
+    for (let frac = 0.16; frac <= 0.78; frac += 0.10) {
+      maxTorsoSideR = Math.max(maxTorsoSideR, sampleTorsoRadius(h * frac));
+    }
     const maxBellyR = Math.max(sampleTorsoRadius(h * 0.28), sampleTorsoRadius(h * 0.45));
     this.armBellySpreadRad = Math.min(
-      0.26,
-      Math.max(0, (maxBellyR - this.torsoRAtShoulder) * 0.75)
+      0.34,
+      Math.max(0, (maxBellyR - this.torsoRAtShoulder) * 0.95)
+    );
+    const neededElbowClearDx = Math.max(0, (maxTorsoSideR + armRadiusMid * 1.25 + 0.025) - this.shoulderX);
+    const computedMinClear = Math.asin(Math.min(0.82, neededElbowClearDx / Math.max(0.22, armLen * 0.55)));
+    this.armMinOutwardRad = THREE.MathUtils.clamp(
+      Math.max(0.18, computedMinClear),
+      0.18,
+      0.48
     );
 
     const sleeveStyle = regOutfit?.params.sleeves ?? 'long';
+    const armTattooStyle =
+      topId === 'tattoo_dragon_bare'
+        ? 'dragon'
+        : topId === 'tattoo_tiger_tank'
+          ? 'tiger'
+          : topId === 'gym_tank_athlete'
+            ? 'tribal'
+            : null;
+    const armTattooTex = armTattooStyle
+      ? getCachedArmTattooTexture(`${this.spec.id}_${topId}`, armTattooStyle, pal.skin)
+      : null;
+
     const upperSleeveColor =
-      topId === 'vest_scarf_host' || this.isHost
-        ? pal.accent
-        : topId === 'blouse_bac_si' || topId === 'tap_de_dau_bep' || topId === 'dong_phuc_hoc_sinh'
-          ? '#f8fafc'
-          : sleeveStyle === 'none'
-            ? pal.skin
-            : pal.primary;
+      armTattooTex && sleeveStyle === 'none'
+        ? '#ffffff'
+        : topId === 'vest_scarf_host' || this.isHost
+          ? pal.accent
+          : topId === 'blouse_bac_si' || topId === 'tap_de_dau_bep' || topId === 'dong_phuc_hoc_sinh'
+            ? '#f8fafc'
+            : sleeveStyle === 'none'
+              ? pal.skin
+              : pal.primary;
     const lowerSleeveColor =
-      sleeveStyle === 'none' || sleeveStyle === 'short'
-        ? pal.skin
-        : topId === 'blouse_bac_si' || topId === 'tap_de_dau_bep' || topId === 'dong_phuc_hoc_sinh'
-          ? '#f1f5f9'
-          : topId === 'vest_com_le' || topId === 'ao_khoac_shipper' || topId === 'hoodie' || topId === 'ao_dai_nu'
-            ? pal.primary
-            : pal.secondary;
+      armTattooTex && (sleeveStyle === 'none' || sleeveStyle === 'short')
+        ? '#ffffff'
+        : sleeveStyle === 'none' || sleeveStyle === 'short'
+          ? pal.skin
+          : topId === 'blouse_bac_si' || topId === 'tap_de_dau_bep' || topId === 'dong_phuc_hoc_sinh'
+            ? '#f1f5f9'
+            : topId === 'vest_com_le' || topId === 'ao_khoac_shipper' || topId === 'hoodie' || topId === 'ao_dai_nu'
+              ? pal.primary
+              : pal.secondary;
+
+    // Muscular bare-chest sculpted 3D pectorals & traps accent
+    if (isMuscular || topId === 'tattoo_dragon_bare' || topId === 'tattoo_tiger_tank') {
+      const chestZ = sampleTorsoRadius(h * 0.72) * depthRatio;
+      const pecColor = topId === 'tattoo_dragon_bare' || topId === 'tattoo_tiger_tank' ? pal.skin : pal.primary;
+      if (topId === 'tattoo_dragon_bare' || topId === 'tattoo_tiger_tank') {
+        for (const side of [-1, 1]) {
+          const pec = createStyleToonMesh(new THREE.SphereGeometry(0.145, 10, 8), {
+            color: pecColor,
+            layer: 'char',
+            outline: false,
+            qualityTier: this.qualityTier,
+            name: side < 0 ? 'muscle_pec_L' : 'muscle_pec_R',
+          });
+          pec.group.scale.set(1.18, 0.72, 0.42);
+          pec.group.position.set(side * 0.16, h * 0.72, chestZ - 0.01);
+          this.toonBundles.push(pec);
+          this.outfitDetailGroup.add(pec.group);
+        }
+      }
+    }
 
     const buildMittenHand = (side: -1 | 1): { group: THREE.Group; thumb: THREE.Mesh; fingers: THREE.Mesh } => {
       const hg = new THREE.Group();
@@ -518,11 +582,14 @@ export class Actor3DRig {
       return { group: hg, thumb: thumb.mainMesh, fingers: fingers.mainMesh };
     };
 
+    const hasWristWraps = Boolean(regOutfit?.params.overlays.includes('wrist_wraps'));
+
     // Left arm + rounded shoulder cap seated cleanly into torso edge
     this.leftShoulderGroup.position.set(-this.shoulderX, shoulderY, 0);
     this.torsoGroup.add(this.leftShoulderGroup);
     const lShoulderCap = createStyleToonMesh(shoulderCapGeo, {
       color: upperSleeveColor,
+      map: sleeveStyle === 'none' ? armTattooTex : null,
       layer: 'char',
       qualityTier: this.qualityTier,
       name: 'shoulder_cap_L',
@@ -533,6 +600,7 @@ export class Actor3DRig {
 
     const lUpper = createStyleToonMesh(upperArmGeo, {
       color: upperSleeveColor,
+      map: sleeveStyle === 'none' ? armTattooTex : null,
       layer: 'char',
       qualityTier: this.qualityTier,
       name: 'upper_arm_L',
@@ -540,10 +608,26 @@ export class Actor3DRig {
     this.toonBundles.push(lUpper);
     this.leftShoulderGroup.add(lUpper.group);
 
+    if (isMuscular) {
+      const lBicep = createStyleToonMesh(new THREE.SphereGeometry(armRadiusTop * 1.12, 10, 8), {
+        color: upperSleeveColor,
+        map: sleeveStyle === 'none' ? armTattooTex : null,
+        layer: 'char',
+        outline: false,
+        qualityTier: this.qualityTier,
+        name: 'bicep_L',
+      });
+      lBicep.group.scale.set(1.06, 1.32, 1.1);
+      lBicep.group.position.set(-0.008, -armLen * 0.24, 0.012);
+      this.toonBundles.push(lBicep);
+      this.leftShoulderGroup.add(lBicep.group);
+    }
+
     this.leftElbowGroup.position.set(0, -armLen * 0.5, 0);
     this.leftShoulderGroup.add(this.leftElbowGroup);
     const lElbowJoint = createStyleToonMesh(jointGeo, {
       color: lowerSleeveColor,
+      map: sleeveStyle === 'none' || sleeveStyle === 'short' ? armTattooTex : null,
       layer: 'char',
       outline: false,
       qualityTier: this.qualityTier,
@@ -551,12 +635,25 @@ export class Actor3DRig {
     this.leftElbowGroup.add(lElbowJoint.group);
     const lLower = createStyleToonMesh(lowerArmGeo, {
       color: lowerSleeveColor,
+      map: sleeveStyle === 'none' || sleeveStyle === 'short' ? armTattooTex : null,
       layer: 'char',
       qualityTier: this.qualityTier,
       name: 'lower_arm_L',
     });
     this.toonBundles.push(lLower);
     this.leftElbowGroup.add(lLower.group);
+    if (hasWristWraps) {
+      const lWrap = createStyleToonMesh(new THREE.CylinderGeometry(armRadiusWrist * 1.24, armRadiusWrist * 1.18, 0.075, 10), {
+        color: pal.accent,
+        layer: 'char',
+        outline: false,
+        qualityTier: this.qualityTier,
+        name: 'wrist_wrap_L',
+      });
+      lWrap.group.position.set(0, -armLen * 0.42, 0);
+      this.toonBundles.push(lWrap);
+      this.leftElbowGroup.add(lWrap.group);
+    }
     this.leftHandGroup.position.set(0, -armLen * 0.5, 0);
     this.leftHandGroup.name = 'hand_l_mount';
     this.leftElbowGroup.add(this.leftHandGroup);
@@ -570,6 +667,7 @@ export class Actor3DRig {
     this.torsoGroup.add(this.rightShoulderGroup);
     const rShoulderCap = createStyleToonMesh(shoulderCapGeo, {
       color: upperSleeveColor,
+      map: sleeveStyle === 'none' ? armTattooTex : null,
       layer: 'char',
       qualityTier: this.qualityTier,
       name: 'shoulder_cap_R',
@@ -580,6 +678,7 @@ export class Actor3DRig {
 
     const rUpper = createStyleToonMesh(upperArmGeo, {
       color: upperSleeveColor,
+      map: sleeveStyle === 'none' ? armTattooTex : null,
       layer: 'char',
       qualityTier: this.qualityTier,
       name: 'upper_arm_R',
@@ -587,10 +686,26 @@ export class Actor3DRig {
     this.toonBundles.push(rUpper);
     this.rightShoulderGroup.add(rUpper.group);
 
+    if (isMuscular) {
+      const rBicep = createStyleToonMesh(new THREE.SphereGeometry(armRadiusTop * 1.12, 10, 8), {
+        color: upperSleeveColor,
+        map: sleeveStyle === 'none' ? armTattooTex : null,
+        layer: 'char',
+        outline: false,
+        qualityTier: this.qualityTier,
+        name: 'bicep_R',
+      });
+      rBicep.group.scale.set(1.06, 1.32, 1.1);
+      rBicep.group.position.set(0.008, -armLen * 0.24, 0.012);
+      this.toonBundles.push(rBicep);
+      this.rightShoulderGroup.add(rBicep.group);
+    }
+
     this.rightElbowGroup.position.set(0, -armLen * 0.5, 0);
     this.rightShoulderGroup.add(this.rightElbowGroup);
     const rElbowJoint = createStyleToonMesh(jointGeo, {
       color: lowerSleeveColor,
+      map: sleeveStyle === 'none' || sleeveStyle === 'short' ? armTattooTex : null,
       layer: 'char',
       outline: false,
       qualityTier: this.qualityTier,
@@ -598,12 +713,25 @@ export class Actor3DRig {
     this.rightElbowGroup.add(rElbowJoint.group);
     const rLower = createStyleToonMesh(lowerArmGeo, {
       color: lowerSleeveColor,
+      map: sleeveStyle === 'none' || sleeveStyle === 'short' ? armTattooTex : null,
       layer: 'char',
       qualityTier: this.qualityTier,
       name: 'lower_arm_R',
     });
     this.toonBundles.push(rLower);
     this.rightElbowGroup.add(rLower.group);
+    if (hasWristWraps) {
+      const rWrap = createStyleToonMesh(new THREE.CylinderGeometry(armRadiusWrist * 1.24, armRadiusWrist * 1.18, 0.075, 10), {
+        color: pal.accent,
+        layer: 'char',
+        outline: false,
+        qualityTier: this.qualityTier,
+        name: 'wrist_wrap_R',
+      });
+      rWrap.group.position.set(0, -armLen * 0.42, 0);
+      this.toonBundles.push(rWrap);
+      this.rightElbowGroup.add(rWrap.group);
+    }
 
     this.rightHandGroup.position.set(0, -armLen * 0.5, 0);
     this.rightHandGroup.name = 'hand_r_mount';
@@ -1977,11 +2105,25 @@ export class Actor3DRig {
       pose.headTiltZ + headTiltExtra
     );
 
-    // Seated resting arm targets: hands rest naturally on thighs / armrests when NOT holding props
+    // Seated resting arm targets: hands rest naturally on thighs / armrests with OUTWARD torso clearance
+    // Three.js convention: Left arm (at -X) abducts OUTWARD with NEGATIVE rotZ; Right arm (at +X) abducts OUTWARD with POSITIVE rotZ!
     const sitRestShoulderX = -0.44;
     const sitRestElbowBend = 0.78;
-    const sitRestShoulderZL = 0.10 - this.armBellySpreadRad;
-    const sitRestShoulderZR = -0.10 + this.armBellySpreadRad;
+    const sitRestShoulderZL = -Math.max(0.14, this.armMinOutwardRad * 0.85);
+    const sitRestShoulderZR = Math.max(0.14, this.armMinOutwardRad * 0.85);
+
+    // Anti-torso-clipping guard: smoothly enforces outward Z clearance whenever the arm is near the torso sides
+    // (relaxes naturally when arm swings forward in front of chest, i.e., shoulderX <= -0.70, for hugging/clapping/cross-arms)
+    const guardLeftShoulderZ = (rotX: number, rawZ: number): number => {
+      const forwardClear01 = THREE.MathUtils.clamp((-rotX - 0.52) / 0.55, 0, 1);
+      const requiredOutward = this.armMinOutwardRad * (1 - forwardClear01 * 0.78);
+      return Math.min(rawZ, -requiredOutward);
+    };
+    const guardRightShoulderZ = (rotX: number, rawZ: number): number => {
+      const forwardClear01 = THREE.MathUtils.clamp((-rotX - 0.52) / 0.55, 0, 1);
+      const requiredOutward = this.armMinOutwardRad * (1 - forwardClear01 * 0.78);
+      return Math.max(rawZ, requiredOutward);
+    };
 
     if (actingOpts?.leftArmOverride) {
       const l = actingOpts.leftArmOverride;
@@ -1994,12 +2136,14 @@ export class Actor3DRig {
       this.setLeftHandPose(sitBlend > 0.5 ? 'relaxed' : (pose.leftHandPose ?? 'relaxed'));
       const walkArmL = walkWeight * -Math.sin(walkPhase) * 0.46;
       const baseLeftX = THREE.MathUtils.lerp(pose.leftShoulderRotX, walkArmL, walkWeight);
-      const baseLeftZ = pose.leftShoulderRotZ + shoulderDrop - this.armBellySpreadRad;
+      const finalLeftX = THREE.MathUtils.lerp(baseLeftX, sitRestShoulderX, sitBlend);
+      const rawLeftZ = pose.leftShoulderRotZ - Math.abs(shoulderDrop) - this.armBellySpreadRad;
+      const finalLeftZ = guardLeftShoulderZ(finalLeftX, THREE.MathUtils.lerp(rawLeftZ, sitRestShoulderZL, sitBlend));
       const baseLeftElbow = THREE.MathUtils.lerp(pose.leftElbowBend, 0.32, walkWeight);
       this.leftShoulderGroup.rotation.set(
-        THREE.MathUtils.lerp(baseLeftX, sitRestShoulderX, sitBlend),
+        finalLeftX,
         0,
-        THREE.MathUtils.lerp(baseLeftZ, sitRestShoulderZL, sitBlend)
+        finalLeftZ
       );
       this.leftElbowGroup.rotation.set(
         -THREE.MathUtils.lerp(baseLeftElbow, sitRestElbowBend, sitBlend),
@@ -2020,17 +2164,19 @@ export class Actor3DRig {
         this.setHandPose(sitBlend > 0.5 ? 'relaxed' : (pose.rightHandPose ?? 'relaxed'));
       }
       const holdAdjustX = this.currentHoldingPropId ? -0.22 : 0;
-      const holdAdjustZ = this.currentHoldingPropId ? -0.18 : 0;
+      const holdAdjustZ = this.currentHoldingPropId ? 0.04 : 0;
       const walkArmR = this.currentHoldingPropId ? -0.78 : Math.sin(walkPhase) * 0.46;
       const baseRightX = THREE.MathUtils.lerp(pose.rightShoulderRotX + holdAdjustX, walkArmR, walkWeight);
-      const baseRightZ = pose.rightShoulderRotZ + holdAdjustZ - shoulderDrop + this.armBellySpreadRad;
+      const rawRightZ = pose.rightShoulderRotZ + holdAdjustZ + Math.abs(shoulderDrop) + this.armBellySpreadRad;
       const baseRightElbow = THREE.MathUtils.lerp(pose.rightElbowBend, this.currentHoldingPropId ? 0.92 : 0.32, walkWeight);
       if (this.currentHoldingPropId) {
         // Seated while holding a prop: hold steadily in front of torso without walk/idle sway
+        const finalHoldX = THREE.MathUtils.lerp(baseRightX, -0.58, sitBlend);
+        const finalHoldZ = guardRightShoulderZ(finalHoldX, THREE.MathUtils.lerp(rawRightZ, 0.14 + this.armBellySpreadRad, sitBlend));
         this.rightShoulderGroup.rotation.set(
-          THREE.MathUtils.lerp(baseRightX, -0.58, sitBlend),
+          finalHoldX,
           0,
-          THREE.MathUtils.lerp(baseRightZ, -0.14 + this.armBellySpreadRad, sitBlend)
+          finalHoldZ
         );
         this.rightElbowGroup.rotation.set(
           -THREE.MathUtils.lerp(baseRightElbow, 0.96, sitBlend),
@@ -2038,10 +2184,12 @@ export class Actor3DRig {
           0
         );
       } else {
+        const finalRightX = THREE.MathUtils.lerp(baseRightX, sitRestShoulderX, sitBlend);
+        const finalRightZ = guardRightShoulderZ(finalRightX, THREE.MathUtils.lerp(rawRightZ, sitRestShoulderZR, sitBlend));
         this.rightShoulderGroup.rotation.set(
-          THREE.MathUtils.lerp(baseRightX, sitRestShoulderX, sitBlend),
+          finalRightX,
           0,
-          THREE.MathUtils.lerp(baseRightZ, sitRestShoulderZR, sitBlend)
+          finalRightZ
         );
         this.rightElbowGroup.rotation.set(
           -THREE.MathUtils.lerp(baseRightElbow, sitRestElbowBend, sitBlend),

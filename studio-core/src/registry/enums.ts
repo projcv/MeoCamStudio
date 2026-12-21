@@ -212,6 +212,19 @@ export const ACTION_IDS = [
   'write',
   'photograph',
   'play',
+  // Phase 2 Interactive, Social, Martial & Muscular Actions (12 actions)
+  'shake_hand',
+  'high_five',
+  'salute',
+  'arms_crossed',
+  'thinking_chin',
+  'pray_namaste',
+  'flex_muscles',
+  'boxing_punch',
+  'martial_stance',
+  'kick_strike',
+  'check_phone',
+  'stretch_yawn',
 ] as const;
 
 export const ACT_VERBS = [

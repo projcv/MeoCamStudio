@@ -240,4 +240,110 @@ describe('Shared Asset Library System (8 Categories, Keyframes, Import/Export)',
     expect(mid.rotationY).toBeCloseTo(45, 1);
     expect(mid.scale).toBeCloseTo(1.2, 2);
   });
+
+  it('spins DJ deck platters and horizontal rotors strictly around Y axis while staying grounded on floor', async () => {
+    const { buildAssetMesh3D, animateAssetMesh3D } = await import('../../src/studio/assetMesh3D');
+
+    const djAsset = BUILTIN_STUDIO_ASSETS.find((a) => a.shapeKind === 'music_dj_deck')!;
+    expect(djAsset).toBeDefined();
+    const dj = buildAssetMesh3D(djAsset);
+    expect(dj.parts.rotors).toHaveLength(2);
+    expect(dj.parts.groundedIdle).toBe(true);
+
+    for (const st of ['idle', 'activate', 'interact', 'rotate'] as const) {
+      animateAssetMesh3D(dj, st, 24, 24, 1);
+      expect(dj.parts.bodyGroup.position.y).toBe(0);
+      for (const platter of dj.parts.rotors) {
+        expect(platter.rotation.x).toBe(0);
+        expect(platter.rotation.z).toBe(0);
+        expect(Math.abs(platter.rotation.y)).toBeGreaterThan(0.1);
+      }
+    }
+    animateAssetMesh3D(dj, 'deactivate', 24, 24, 1);
+    for (const platter of dj.parts.rotors) {
+      expect(platter.rotation.y).toBe(0);
+    }
+    dj.dispose();
+
+    // Verify other horizontal rotors also spin on Y (never flipping vertically on Z)
+    for (const shape of [
+      'work_construction_crane',
+      'nat_beehive_tree',
+      'myth_sword_stone',
+      'tech_ai_chip_core',
+    ]) {
+      const item = BUILTIN_STUDIO_ASSETS.find((a) => a.shapeKind === shape)!;
+      expect(item, `asset ${shape} should exist`).toBeDefined();
+      const built = buildAssetMesh3D(item);
+      animateAssetMesh3D(built, 'activate', 30, 24, 1);
+      expect(built.parts.bodyGroup.position.y).toBe(0);
+      for (const rotor of built.parts.rotors) {
+        expect(rotor.rotation.z, `${shape} rotor must not flip vertically on Z`).toBe(0);
+        expect(Math.abs(rotor.rotation.y), `${shape} rotor must spin horizontally on Y`).toBeGreaterThan(0.01);
+      }
+      built.dispose();
+    }
+  });
+
+  it('animates smoke_rise, fire_burn, and water_flow deterministically and deactivates cleanly', async () => {
+    const { buildAssetMesh3D, animateAssetMesh3D } = await import('../../src/studio/assetMesh3D');
+
+    // Fire + smoke: env_fire (env_campfire)
+    const fireAsset = BUILTIN_STUDIO_ASSETS.find((a) => a.shapeKind === 'env_fire')!;
+    expect(fireAsset.animationList).toContain('fire_burn');
+    expect(fireAsset.animationList).toContain('smoke_rise');
+    const fireBuilt = buildAssetMesh3D(fireAsset);
+    expect(fireBuilt.parts.fireFlames.length).toBeGreaterThanOrEqual(5);
+    expect(fireBuilt.parts.smokePlumes.length).toBeGreaterThanOrEqual(4);
+
+    animateAssetMesh3D(fireBuilt, 'fire_burn', 10, 24, 1);
+    const flameY1 = fireBuilt.parts.fireFlames[0]!.scale.y;
+    const smokeY1 = fireBuilt.parts.smokePlumes[0]!.position.y;
+    animateAssetMesh3D(fireBuilt, 'fire_burn', 26, 24, 1);
+    const flameY2 = fireBuilt.parts.fireFlames[0]!.scale.y;
+    const smokeY2 = fireBuilt.parts.smokePlumes[0]!.position.y;
+    expect(flameY2).not.toBeCloseTo(flameY1, 3);
+    expect(smokeY2).not.toBeCloseTo(smokeY1, 3);
+    expect(fireBuilt.parts.bodyGroup.position.y).toBe(0);
+
+    animateAssetMesh3D(fireBuilt, 'deactivate', 26, 24, 1);
+    expect(fireBuilt.parts.fireFlames.every((f) => !f.visible)).toBe(true);
+    expect(fireBuilt.parts.smokePlumes.every((s) => !s.visible)).toBe(true);
+    fireBuilt.dispose();
+
+    // Water flow: nat_waterfall_rock, env_water, equip_pump
+    for (const shape of ['nat_waterfall_rock', 'env_water', 'equip_pump']) {
+      const waterAsset = BUILTIN_STUDIO_ASSETS.find((a) => a.shapeKind === shape)!;
+      expect(waterAsset.animationList).toContain('water_flow');
+      const waterBuilt = buildAssetMesh3D(waterAsset);
+      expect(waterBuilt.parts.waterStreams.length).toBeGreaterThanOrEqual(4);
+
+      animateAssetMesh3D(waterBuilt, 'water_flow', 8, 24, 1);
+      const p1 = waterBuilt.parts.waterStreams[0]!.position.clone();
+      const s1 = waterBuilt.parts.waterStreams[0]!.scale.clone();
+      animateAssetMesh3D(waterBuilt, 'water_flow', 22, 24, 1);
+      const p2 = waterBuilt.parts.waterStreams[0]!.position.clone();
+      const s2 = waterBuilt.parts.waterStreams[0]!.scale.clone();
+      const moved = p1.distanceTo(p2) + s1.distanceTo(s2);
+      expect(moved, `${shape} water_flow should animate smoothly across frames`).toBeGreaterThan(0.01);
+      expect(waterBuilt.parts.bodyGroup.position.y).toBe(0);
+      waterBuilt.dispose();
+    }
+
+    // Steaming / smoke rise: food_pho_bowl, env_volcano_lava
+    for (const shape of ['food_pho_bowl', 'env_volcano_lava']) {
+      const smokeAsset = BUILTIN_STUDIO_ASSETS.find((a) => a.shapeKind === shape)!;
+      expect(smokeAsset.animationList).toContain('smoke_rise');
+      const smokeBuilt = buildAssetMesh3D(smokeAsset);
+      expect(smokeBuilt.parts.smokePlumes.length).toBeGreaterThanOrEqual(5);
+
+      animateAssetMesh3D(smokeBuilt, 'smoke_rise', 6, 24, 1);
+      const sy1 = smokeBuilt.parts.smokePlumes[0]!.position.y;
+      animateAssetMesh3D(smokeBuilt, 'smoke_rise', 18, 24, 1);
+      const sy2 = smokeBuilt.parts.smokePlumes[0]!.position.y;
+      expect(sy2).not.toBeCloseTo(sy1, 3);
+      smokeBuilt.dispose();
+    }
+  });
 });
+

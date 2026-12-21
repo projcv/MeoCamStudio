@@ -481,9 +481,26 @@ export function buildVehicle3D(shape: string, ctx: BuildContext3D): CategoryBuil
     }
     // Steam dome & brass bell
     addMesh(bodyGroup, new THREE.SphereGeometry(0.14, 14, 10), mats.yellow, [0, 1.03, 0.12]);
-    // Iconic flared smokestack chimney
+    // Iconic flared smokestack chimney + continuous rising locomotive steam puffs
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.14, 0.085, 0.38, 14), mats.dark, [0, 1.16, 0.64]);
     addMesh(bodyGroup, new THREE.TorusGeometry(0.135, 0.025, 8, 16), mats.yellow, [0, 1.34, 0.64], [Math.PI / 2, 0, 0]);
+    for (let s = 0; s < 5; s++) {
+      const smokeMat = ctx.makeMat('#e2e8f0', { roughness: 0.92, transparent: true, opacity: 0.6 });
+      const puff = addMesh(bodyGroup, new THREE.SphereGeometry(0.085 + (s % 2) * 0.025, 8, 6), smokeMat, [0, 1.42, 0.64]);
+      puff.castShadow = false;
+      puff.userData = {
+        baseX: 0,
+        baseY: 1.42,
+        baseZ: 0.64,
+        riseH: 0.75,
+        driftR: 0.12,
+        driftZ: -0.35,
+        phase: s / 5,
+        baseScale: 1.0,
+        baseOpacity: 0.6,
+      };
+      parts.smokePlumes.push(puff);
+    }
     // Big glowing front locomotive headlamp
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.12, 0.12, 0.08, 14), mats.yellow, [0, 0.72, 0.89], [Math.PI / 2, 0, 0]);
     const hl = addMesh(bodyGroup, new THREE.CylinderGeometry(0.095, 0.095, 0.1, 14), mats.emissiveWarm, [0, 0.72, 0.9], [Math.PI / 2, 0, 0]);

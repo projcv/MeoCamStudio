@@ -263,6 +263,15 @@ function drawProceduralShape(
   const isMoving = state === 'move' || state === 'walk' || state === 'run';
   const speedMul = state === 'run' ? 2.1 : state === 'walk' || state === 'move' ? 1.35 : 1;
   const phase = t * 4.2 * speedMul;
+  const isGrounded2D =
+    shape.startsWith('furn_') ||
+    shape.startsWith('equip_') ||
+    shape.startsWith('env_') ||
+    shape.startsWith('food_') ||
+    shape.startsWith('nat_') ||
+    shape.startsWith('work_') ||
+    shape === 'music_dj_deck' ||
+    shape === 'prop_cup';
   const bob =
     state === 'jump'
       ? -Math.abs(Math.sin(t * 5.2)) * 28
@@ -272,7 +281,9 @@ function drawProceduralShape(
           ? 10
           : isMoving
             ? -Math.abs(Math.sin(phase)) * 6
-            : Math.sin(t * 2.4) * 2.5;
+            : isGrounded2D
+              ? 0
+              : Math.sin(t * 2.4) * 2.5;
   const legSwing = isMoving
     ? Math.sin(phase) * 14
     : state === 'interact' || state === 'roll_over'
@@ -284,7 +295,14 @@ function drawProceduralShape(
       : state === 'sleep'
         ? 0.04
         : Math.sin(t * 5) * 0.24;
-  const isActive = state === 'activate' || state === 'interact' || state === 'rotate' || state === 'open';
+  const isActive =
+    state === 'activate' ||
+    state === 'interact' ||
+    state === 'rotate' ||
+    state === 'open' ||
+    state === 'smoke_rise' ||
+    state === 'fire_burn' ||
+    state === 'water_flow';
   const isOff = state === 'deactivate' || state === 'close';
   const blinkClosed = state === 'sleep' || Math.sin(t * 1.4) > 0.96;
 

@@ -207,7 +207,8 @@ function buildOutfitLayers(resolved, _ownedTextures) {
 	const shellMat = createCharacterToonMat("#ffffff", { map: getCachedOutfitTextureV2(resolved.slotCacheKeys.outfitTexture, o.pattern, {
 		main: pal.main,
 		secondary: pal.secondary,
-		accent: pal.accent
+		accent: pal.accent,
+		skin: pal.skin
 	}, resolved.spec.seed) });
 	const secMat = createCharacterToonMat(pal.secondary);
 	const accMat = createCharacterToonMat(pal.accent);
@@ -415,6 +416,44 @@ function buildOutfitLayers(resolved, _ownedTextures) {
 		pkt.scale(1, 1, depthRatio);
 		pkt.translate(0, torsoH * .27, .01);
 		secDetailParts.push(pkt);
+	} else if (ov === "muscle_chest_sculpt") {
+		// Subtle 3D pectoral & trapezius volume boost for muscular/tattooed bare chests (uses skin tone, zero clipping)
+		const skinMat = createCharacterToonMat(pal.skin);
+		const isMuscular = resolved.body.id === "muscular_titan" || resolved.body.id === "soldier_broad" || resolved.body.id === "stocky_worker";
+		const pecScale = isMuscular ? 1.16 : 0.92;
+		const chestZ = torsoFrontZ(.73) + .004;
+		const pecParts = [];
+		for (const side of [-1, 1]) {
+			const pec = new SphereGeometry(.135 * pecScale, 10, 8);
+			pec.scale(1.18, .72, .44);
+			pec.translate(side * (.145 * pecScale), torsoH * .73, chestZ);
+			pecParts.push(pec);
+			// Sculpted trapezius shoulder slopes
+			const trap = new SphereGeometry(.11 * pecScale, 8, 6);
+			trap.scale(1.25, .62, .78);
+			trap.rotateZ(-side * .38);
+			trap.translate(side * (torsoR(.90) * .62), torsoH * .93, 0);
+			pecParts.push(trap);
+		}
+		if (o.pattern === "tattoo_dragon" || o.pattern === "tattoo_tiger") {
+			const muscleMesh = new Mesh(mergeParts(pecParts), createCharacterToonMat(pal.skin));
+			muscleMesh.name = "muscle_chest_volume";
+			muscleMesh.castShadow = true;
+			group.add(muscleMesh);
+		} else {
+			const trapOnly = pecParts.filter((_, idx) => idx % 2 === 1);
+			const trapMesh = new Mesh(mergeParts(trapOnly), skinMat);
+			trapMesh.name = "muscle_traps_volume";
+			trapMesh.castShadow = true;
+			group.add(trapMesh);
+		}
+	} else if (ov === "gym_tank_straps") {
+		const shR = torsoR(.84);
+		for (const side of [-1, 1]) {
+			const strap = new BoxGeometry(.075, torsoH * .24, .035);
+			strap.translate(side * (shR * .48), torsoH * .86, torsoFrontZ(.84) + .008);
+			secDetailParts.push(strap);
+		}
 	} else if (ov === "reflective_stripe") {
 		const rStr = torsoR(.48) + .014;
 		const bar = new CylinderGeometry(rStr, rStr, .06, 18, 1, true);

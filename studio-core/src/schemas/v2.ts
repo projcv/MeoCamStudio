@@ -87,6 +87,7 @@ export const CharacterSpecSchema = z.object({
       'soldier_broad',
       'round_plump',
       'hunched_porter',
+      'muscular_titan',
     ]),
     scale: Vec3TupleSchema.default([1, 1, 1]),
   }),
@@ -98,7 +99,7 @@ export const CharacterSpecSchema = z.object({
       'ao_dai_scholar',
       'tunic_merchant',
       'vest_village',
-      // Canonical 28 Workshop Outfit IDs
+      // Canonical 31 Workshop Outfit IDs
       'vest_scarf_host',
       'ao_nau_song',
       'ao_tu_than',
@@ -126,6 +127,9 @@ export const CharacterSpecSchema = z.object({
       'diver_wetsuit',
       'pirate_captain',
       'mechanic_overalls',
+      'tattoo_dragon_bare',
+      'tattoo_tiger_tank',
+      'gym_tank_athlete',
     ]),
     bottom: z.enum(['pants_dark', 'pants_brown', 'skirt_traditional']),
     shoes: z.enum(['boots_dark', 'sandals_wood', 'cloth_shoes']),

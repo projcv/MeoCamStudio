@@ -19,6 +19,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { sampleBodyProfileRadius } from '../registry/bodyTypes';
 import { createCharacterToonMat } from './toonHelpers';
+import { getCachedArmTattooTexture } from './textures';
 
 /**
 * BUILDER 6.1b & 6.9 — ADAPTIVE LIMBS, 6 SCULPTED HAND GEOMETRIES & 6 FOOTWEAR GEOMETRIES
@@ -207,13 +208,35 @@ export function buildLimbs(resolved) {
 	const skinMat = createCharacterToonMat(resolved.spec.palette.skin);
 	const legMat = createCharacterToonMat(lowerStyle === "legs_bare" ? resolved.spec.palette.skin : resolved.spec.palette.secondary);
 	const sleeveMat = createCharacterToonMat(resolved.outfit.id === "vest_scarf_host" ? resolved.spec.palette.accent : resolved.spec.palette.main);
+	const isMuscular = resolved.body.id === "muscular_titan";
+	const outfitPattern = resolved.outfit.params.pattern;
+	const armTattooStyle = outfitPattern === "tattoo_dragon" ? "dragon" : outfitPattern === "tattoo_tiger" ? "tiger" : outfitPattern === "gym_tank_tattoo" ? "tribal" : null;
+	const bareArmMat = armTattooStyle
+		? createCharacterToonMat("#ffffff", {
+			map: getCachedArmTattooTexture(resolved.slotCacheKeys.outfitTexture, armTattooStyle, resolved.spec.palette.skin)
+		})
+		: skinMat;
+	const wrapMat = createCharacterToonMat(resolved.spec.palette.accent);
+	const hasWristWraps = resolved.outfit.params.overlays.includes("wrist_wraps");
+	const shellOff = resolved.outfit.params.shellOffsetH;
+	// Sample MAXIMUM torso + outfit shell radius across ribcage, belly, and hips so arms NEVER stick or sink into torso!
+	let maxBodyShellR = torsoRAtShoulder + shellOff;
+	for (let st = .12; st <= .78; st += .11) {
+		const flare = (1 - st) * resolved.outfit.params.hemFlare * .28;
+		maxBodyShellR = Math.max(maxBodyShellR, sampleBodyProfileRadius(profile, st) + shellOff + flare);
+	}
 	const buildOneArm = (side) => {
 		const pivot = new Group();
 		pivot.name = side < 0 ? "arm_L_pivot" : "arm_R_pivot";
 		pivot.position.set(side * shoulderX, shoulderYLocal, 0);
-		const midTorsoR = sampleBodyProfileRadius(profile, .45) * .94;
-		const bellyClearance = Math.max(0, midTorsoR - torsoRAtShoulder);
-		const curve = new QuadraticBezierCurve3(new Vector3(0, 0, 0), new Vector3(side * (.12 + bellyClearance * .85), -armLen * .46, .025), new Vector3(side * (.145 + bellyClearance * .95), -armLen, .055));
+		const requiredClearance = Math.max(0, maxBodyShellR - shoulderX) + armR * (isMuscular ? 1.85 : 1.45);
+		const elbowOutX = Math.max(.155, requiredClearance + .045);
+		const handOutX = Math.max(.185, requiredClearance + .075);
+		const curve = new QuadraticBezierCurve3(
+			new Vector3(0, 0, 0),
+			new Vector3(side * elbowOutX, -armLen * .46, .035),
+			new Vector3(side * handOutX, -armLen, .065)
+		);
 		const elbowPt = curve.getPoint(.5);
 		const endPt = curve.getPoint(1);
 		const upperMid = curve.getPoint(.25);
@@ -227,21 +250,39 @@ export function buildLimbs(resolved) {
 		pivot.add(elbowPivot);
 		if (!(sleeveStyle === "long" || sleeveStyle === "wide")) {
 			if (sleeveStyle === "none") {
-				const bareCapGeo = new SphereGeometry(armR * 1.48, 12, 8);
-				bareCapGeo.scale(1.12, 1, .98);
-				bareCapGeo.translate(-side * .018, .008, 0);
-				const upperParts = [new TubeGeometry(upperCurve, 7, armR, 10, false), bareCapGeo];
-				const upperMesh = new Mesh(mergeParts(upperParts), skinMat);
+				const bareCapGeo = new SphereGeometry(armR * (isMuscular ? 1.82 : 1.5), 12, 8);
+				bareCapGeo.scale(isMuscular ? 1.24 : 1.12, isMuscular ? 1.12 : 1, isMuscular ? 1.12 : .98);
+				bareCapGeo.translate(-side * .014, .012, 0);
+				const upperParts = [new TubeGeometry(upperCurve, 8, armR * (isMuscular ? 1.24 : 1.04), 10, false), bareCapGeo];
+				if (isMuscular) {
+					// Sculpted bicep peak bulge
+					const bicepGeo = new SphereGeometry(armR * 1.42, 10, 8);
+					bicepGeo.scale(1.05, 1.32, 1.12);
+					bicepGeo.translate(upperMid.x, upperMid.y, upperMid.z + .012);
+					upperParts.push(bicepGeo);
+				}
+				const upperMesh = new Mesh(mergeParts(upperParts), bareArmMat);
 				upperMesh.name = side < 0 ? "arm_upper_L" : "arm_upper_R";
 				upperMesh.castShadow = true;
 				pivot.add(upperMesh);
 			}
 			const bareLowerCurve = sleeveStyle === "short" ? new QuadraticBezierCurve3(curve.getPoint(.36).clone().sub(elbowPt), lowerMidLocal, handLocal) : lowerCurve;
-			const lowerParts = [new TubeGeometry(bareLowerCurve, 7, armR * .96, 10, false), new SphereGeometry(armR * 1.04, 10, 8)];
-			const lowerMesh = new Mesh(mergeParts(lowerParts), skinMat);
+			const lowerParts = [
+				new TubeGeometry(bareLowerCurve, 7, armR * (isMuscular ? 1.12 : .96), 10, false),
+				new SphereGeometry(armR * (isMuscular ? 1.18 : 1.04), 10, 8)
+			];
+			const lowerMesh = new Mesh(mergeParts(lowerParts), bareArmMat);
 			lowerMesh.name = side < 0 ? "arm_tube_L" : "arm_tube_R";
 			lowerMesh.castShadow = true;
 			elbowPivot.add(lowerMesh);
+			if (hasWristWraps) {
+				const wrapPt = bareLowerCurve.getPoint(.82);
+				const wrapGeo = new CylinderGeometry(armR * 1.26, armR * 1.18, .075, 10);
+				wrapGeo.translate(wrapPt.x, wrapPt.y, wrapPt.z);
+				const wrapMesh = new Mesh(wrapGeo, wrapMat);
+				wrapMesh.name = side < 0 ? "wrist_wrap_L" : "wrist_wrap_R";
+				elbowPivot.add(wrapMesh);
+			}
 		}
 		const sleeveGroup = new Group();
 		sleeveGroup.name = side < 0 ? "sleeve_L_group" : "sleeve_R_group";

@@ -50,8 +50,8 @@ describe('Studio 3D Engine — Phase 1 Upgrade (10 Mandatory Verification Scenar
   // =========================================================================
   // TEST 1: ANIMATION SYSTEM (42 Actions, Blending, Grounding, Fallback)
   // =========================================================================
-  it('Test 1 (Animation): evaluates all 42 3D actions cleanly, supports smooth blending & safe fallback', () => {
-    expect(ALL_ACTIONS.length).toBe(42);
+  it('Test 1 (Animation): evaluates all 54 3D actions cleanly, supports smooth blending & safe fallback', () => {
+    expect(ALL_ACTIONS.length).toBe(54);
 
     const signatures = new Set<string>();
     for (const action of ALL_ACTIONS) {

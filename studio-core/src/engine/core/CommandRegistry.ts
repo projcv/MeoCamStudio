@@ -44,19 +44,19 @@ export const THEME_PACKS: readonly ThemePackSpec[] = [
   {
     id: 'daily_home',
     labelVi: 'Đời sống & Gia đình',
-    scenes: ['kitchen_home', 'living_room_modern', 'bedroom_old', 'cafe_corner'],
+    scenes: ['kitchen_home', 'living_room_modern', 'bedroom_old', 'cafe_corner', 'tra_da_via_he', 'quan_pho_dem', 'tiem_tap_hoa_vn'],
     moodHints: ['warm', 'happy', 'neutral'],
   },
   {
     id: 'urban_transport',
     labelVi: 'Phố thị & Giao thông',
-    scenes: ['city_street_day', 'night_street_neon', 'train_station', 'alley_fog', 'market_edge'],
+    scenes: ['city_street_day', 'night_street_neon', 'rooftop_skyline', 'train_station', 'alley_fog', 'market_edge'],
     moodHints: ['neutral', 'intense', 'mysterious', 'dramatic'],
   },
   {
     id: 'work_study_care',
-    labelVi: 'Công sở, Học đường & Y tế',
-    scenes: ['modern_office', 'podcast_studio', 'classroom_vn', 'workshop_garage', 'hospital_clinic'],
+    labelVi: 'Công sở, Thể thao & Khoa học',
+    scenes: ['modern_office', 'podcast_studio', 'classroom_vn', 'workshop_garage', 'hospital_clinic', 'gym_boxing_ring', 'cyber_lab_sci_fi'],
     moodHints: ['neutral', 'warm', 'dramatic', 'witty'],
   },
   {
@@ -67,8 +67,8 @@ export const THEME_PACKS: readonly ThemePackSpec[] = [
   },
   {
     id: 'heritage_rural',
-    labelVi: 'Làng quê & Cổ điển Việt Nam',
-    scenes: ['village_yard', 'rice_field_farm', 'old_study', 'temple_courtyard', 'corridor_night'],
+    labelVi: 'Làng quê, Võ đường & Cổ điển',
+    scenes: ['village_yard', 'rice_field_farm', 'ben_do_que', 'old_study', 'temple_courtyard', 'martial_arts_dojo', 'ancient_palace', 'corridor_night'],
     moodHints: ['warm', 'sad', 'mysterious', 'neutral'],
   },
   {

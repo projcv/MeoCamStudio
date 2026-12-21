@@ -452,6 +452,18 @@ const STAGE_ACTION_LABEL: Readonly<Record<ActionType, string>> = {
   photograph: 'Giơ máy chụp ảnh',
   play: 'Chơi đùa năng động',
   dizzy: 'Xây xẩm choáng váng',
+  shake_hand: 'Bắt tay thân thiện',
+  high_five: 'Đập tay ăn mừng',
+  salute: 'Chào kiểu nhà binh',
+  arms_crossed: 'Khoanh tay tự tin',
+  thinking_chin: 'Chống cằm suy tư',
+  pray_namaste: 'Chắp tay cảm ơn / cầu nguyện',
+  flex_muscles: 'Gồng cơ bắp lực sĩ',
+  boxing_punch: 'Tung cú đấm Boxing',
+  martial_stance: 'Thủ thế võ thuật',
+  kick_strike: 'Đá cao võ thuật',
+  check_phone: 'Xem điện thoại',
+  stretch_yawn: 'Vươn vai thư giãn',
 };
 
 const WORKSHOP_ACTION_ITEMS: readonly {
@@ -465,6 +477,12 @@ const WORKSHOP_ACTION_ITEMS: readonly {
   { id: 'drink_cup', labelVi: 'Xưởng: Cầm cốc uống', hintVi: 'Kiểm tra tay cong uống trà không xuyên đầu/bụng' },
   { id: 'sit_drink', labelVi: 'Xưởng: Ngồi ghế uống trà', hintVi: 'Kiểm tra ghế đẩu tự khớp hông & động tác nhấp trà' },
   { id: 'wave', labelVi: 'Xưởng: Vẫy tay chào', hintVi: 'Kiểm tra biên độ khớp vai và khuỷu tay' },
+  { id: 'clap', labelVi: 'Xưởng: Vỗ tay cổ vũ', hintVi: 'Kiểm tra vỗ tay nhịp nhàng trước ngực' },
+  { id: 'arms_crossed', labelVi: 'Xưởng: Khoanh tay tự tin', hintVi: 'Kiểm tra tư thế khoanh tay bản lĩnh' },
+  { id: 'salute', labelVi: 'Xưởng: Chào nghiêm', hintVi: 'Kiểm tra cử chỉ chào trang trọng' },
+  { id: 'flex_muscles', labelVi: 'Xưởng: Gồng cơ bắp', hintVi: 'Kiểm tra dáng lực sĩ khoe bắp tay & hình xăm' },
+  { id: 'boxing_punch', labelVi: 'Xưởng: Đấm Boxing', hintVi: 'Kiểm tra tung đòn tay trái phải nhịp nhàng' },
+  { id: 'martial_stance', labelVi: 'Xưởng: Thế võ thuật', hintVi: 'Kiểm tra hạ tấn thủ thế võ cổ truyền' },
   { id: 'cry', labelVi: 'Xưởng: Khóc nức nở', hintVi: 'Kiểm tra biểu cảm nước mắt 3D và cử chỉ dụi mắt' },
   { id: 'dizzy', labelVi: 'Xưởng: Xây xẩm', hintVi: 'Kiểm tra mắt xoáy ốc và dáng lảo đảo ôm đầu' },
 ];

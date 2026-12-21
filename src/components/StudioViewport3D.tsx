@@ -1856,6 +1856,9 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               'sit',
               'eat',
               'sleep',
+              'smoke_rise',
+              'fire_burn',
+              'water_flow',
               'custom',
             ] as const
           ).includes(obj.anim as AssetAnimationState)

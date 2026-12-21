@@ -287,10 +287,10 @@ describe('Character Workshop Contract Suite (Gates C1–C11)', () => {
     });
   });
 
-  // === GATE C6: 24 ARCHETYPES SILHOUETTE DISTINCTNESS ===
-  describe('Gate C6 — 24 Archetypes Silhouette Distinctness & Value Hierarchy', () => {
-    it('all 24 archetypes build cleanly, pass palette hierarchy, and maintain best-view IoU <= 0.85', () => {
-      expect(CHARACTER_ARCHETYPES.length).toBe(24);
+  // === GATE C6: 26 ARCHETYPES SILHOUETTE DISTINCTNESS ===
+  describe('Gate C6 — 26 Archetypes Silhouette Distinctness & Value Hierarchy', () => {
+    it('all 26 archetypes build cleanly, pass palette hierarchy, and maintain best-view IoU <= 0.85', () => {
+      expect(CHARACTER_ARCHETYPES.length).toBe(26);
       const rendered = CHARACTER_ARCHETYPES.map((spec) => {
         const built = buildCharacter(spec, { strictCompat: true });
         const pal = evaluatePaletteHierarchy(spec.palette);

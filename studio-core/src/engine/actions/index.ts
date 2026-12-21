@@ -25,10 +25,10 @@ function baseGroundedPose(action: ActionType): ActorPose {
     headTurnY: 0,
     headTiltZ: 0,
     leftShoulderRotX: 0.06,
-    leftShoulderRotZ: 0.14,
+    leftShoulderRotZ: -0.18,
     leftElbowBend: 0.16,
     rightShoulderRotX: 0.06,
-    rightShoulderRotZ: -0.14,
+    rightShoulderRotZ: 0.18,
     rightElbowBend: 0.16,
     leftHipRotX: 0,
     leftHipRotZ: 0,
@@ -53,8 +53,8 @@ export const idleAction: ActionFn = (frame, params) => {
   pose.bodyTiltX = breath * 0.015;
   pose.headNodX = Math.sin(t * 1.4) * 0.03;
   pose.headTurnY = Math.sin(t * 0.75) * 0.08;
-  pose.leftShoulderRotZ = 0.14 + breath * 0.025;
-  pose.rightShoulderRotZ = -0.14 - breath * 0.025;
+  pose.leftShoulderRotZ = -0.18 - breath * 0.025;
+  pose.rightShoulderRotZ = 0.18 + breath * 0.025;
   return pose;
 };
 
@@ -73,10 +73,10 @@ export const talkAction: ActionFn = (frame, params) => {
   pose.headTurnY = accent * 0.145;
   pose.headTiltZ = -accent * 0.055;
   pose.leftShoulderRotX = -0.46 + cadence * 0.22;
-  pose.leftShoulderRotZ = 0.24 + accent * 0.06;
+  pose.leftShoulderRotZ = -0.26 - accent * 0.06;
   pose.leftElbowBend = 0.86 + accent * 0.22;
   pose.rightShoulderRotX = params.hasProp ? -0.78 : -0.44 - cadence * 0.24;
-  pose.rightShoulderRotZ = -0.22 - accent * 0.06;
+  pose.rightShoulderRotZ = 0.24 + accent * 0.06;
   pose.rightElbowBend = params.hasProp ? 1.05 : 0.82 - accent * 0.20;
   pose.leftHandPose = cadence > 0.35 ? 'open' : 'relaxed';
   pose.rightHandPose = params.hasProp ? 'grip_handle' : cadence < -0.35 ? 'open' : 'relaxed';
@@ -177,7 +177,7 @@ export const shockJumpAction: ActionFn = (frame, params) => {
   pose.bodyTiltX = crouchIn * 0.09 - arc * 0.14 + landComp * 0.08;
   pose.leftShoulderRotX = -2.05 * arc - smooth01(0.50, 0.64, u) * (1 - smooth01(0.84, 1.0, u)) * 0.65;
   pose.rightShoulderRotX = pose.leftShoulderRotX;
-  pose.leftShoulderRotZ = 0.14 + crouchIn * 0.22 + arc * 0.50 + landComp * 0.18;
+  pose.leftShoulderRotZ = -(0.18 + crouchIn * 0.22 + arc * 0.50 + landComp * 0.18);
   pose.rightShoulderRotZ = -pose.leftShoulderRotZ;
   pose.leftElbowBend = 0.16 + crouchIn * 0.28 + smooth01(0.50, 0.64, u) * (1 - smooth01(0.84, 1.0, u)) * 0.72;
   pose.rightElbowBend = pose.leftElbowBend;
@@ -195,9 +195,9 @@ export const waveAction: ActionFn = (frame, params) => {
   pose.bodyTiltZ = -0.06;
   pose.headTiltZ = 0.09 + wag * 0.04;
   pose.rightShoulderRotX = -2.25;
-  pose.rightShoulderRotZ = -0.45 + wag * 0.28;
+  pose.rightShoulderRotZ = 0.45 + wag * 0.28;
   pose.rightElbowBend = 0.52 + wag * 0.18;
-  pose.leftShoulderRotZ = 0.18;
+  pose.leftShoulderRotZ = -0.22;
   pose.rightHandPose = 'open';
   return pose;
 };
@@ -931,7 +931,258 @@ export const playAction: ActionFn = (frame, params) => {
 };
 
 // ============================================================================
-// REGISTRY & METADATA (41 / 41 FULL COVERAGE)
+// PHASE 2 INTERACTIVE, SOCIAL, MARTIAL & MUSCULAR ACTIONS (12 NEW ACTIONS)
+// ============================================================================
+
+export const shakeHandAction: ActionFn = (frame, params) => {
+  const t = frame / params.fps;
+  const pump = Math.sin(t * 6.4);
+  const pose = baseGroundedPose('shake_hand');
+  pose.bodyTiltX = 0.06;
+  pose.bodyYaw = -0.14;
+  pose.headNodX = 0.05 + pump * 0.04;
+  pose.headTurnY = 0.12;
+  pose.rightShoulderRotX = -0.96 + pump * 0.16;
+  pose.rightShoulderRotZ = 0.16;
+  pose.rightElbowBend = 0.58 - pump * 0.14;
+  pose.rightHandPose = 'grip_small';
+  pose.leftShoulderRotX = 0.08;
+  pose.leftShoulderRotZ = -0.22;
+  pose.leftElbowBend = 0.24;
+  return pose;
+};
+
+export const highFiveAction: ActionFn = (frame, params) => {
+  const cycleFrames = Math.max(24, Math.round(params.fps * 1.2));
+  const u = (frame % cycleFrames) / cycleFrames;
+  const swing = smooth01(0.15, 0.45, u) * (1 - smooth01(0.65, 0.92, u));
+  const slap = Math.sin(Math.min(1, Math.max(0, (u - 0.35) / 0.2)) * Math.PI);
+  const pose = baseGroundedPose('high_five');
+  pose.pelvisY += swing * 0.05;
+  pose.bodyTiltX = -0.06 * swing;
+  pose.bodyYaw = -0.18 * swing;
+  pose.headNodX = -0.10 * swing;
+  pose.rightShoulderRotX = -1.95 - swing * 0.55 + slap * 0.24;
+  pose.rightShoulderRotZ = 0.36;
+  pose.rightElbowBend = 0.38 - slap * 0.22;
+  pose.rightHandPose = 'open';
+  pose.leftShoulderRotZ = -0.26;
+  pose.leftElbowBend = 0.32;
+  return pose;
+};
+
+export const saluteAction: ActionFn = (frame, params) => {
+  const t = frame / params.fps;
+  const breath = Math.sin(t * 2.0);
+  const pose = baseGroundedPose('salute');
+  pose.bodyTiltX = -0.02 + breath * 0.01;
+  pose.headNodX = -0.03;
+  pose.rightShoulderRotX = -1.78;
+  pose.rightShoulderRotZ = 0.52;
+  pose.rightElbowBend = 1.62;
+  pose.rightHandPose = 'open';
+  pose.leftShoulderRotX = 0.04;
+  pose.leftShoulderRotZ = -0.20;
+  pose.leftElbowBend = 0.14;
+  return pose;
+};
+
+export const armsCrossedAction: ActionFn = (frame, params) => {
+  const t = frame / params.fps;
+  const breath = Math.sin(t * 2.0);
+  const nod = Math.sin(t * 1.2) * 0.04;
+  const pose = baseGroundedPose('arms_crossed');
+  pose.bodyTiltX = -0.04 + breath * 0.014;
+  pose.bodyYaw = 0.10;
+  pose.headTurnY = -0.08;
+  pose.headNodX = nod;
+  pose.leftShoulderRotX = -0.78;
+  pose.leftShoulderRotZ = 0.24;
+  pose.leftElbowBend = 1.56;
+  pose.rightShoulderRotX = -0.82;
+  pose.rightShoulderRotZ = -0.24;
+  pose.rightElbowBend = 1.56;
+  pose.leftHandPose = 'relaxed';
+  pose.rightHandPose = 'relaxed';
+  return pose;
+};
+
+export const thinkingChinAction: ActionFn = (frame, params) => {
+  const t = frame / params.fps;
+  const ponder = Math.sin(t * 1.6);
+  const pose = baseGroundedPose('thinking_chin');
+  pose.bodyTiltX = 0.03;
+  pose.bodyTiltZ = 0.04;
+  pose.headTiltZ = 0.12 + ponder * 0.04;
+  pose.headNodX = 0.08 + ponder * 0.03;
+  pose.rightShoulderRotX = -1.16;
+  pose.rightShoulderRotZ = 0.14;
+  pose.rightElbowBend = 1.68;
+  pose.rightHandPose = 'grip_small';
+  pose.leftShoulderRotX = -0.68;
+  pose.leftShoulderRotZ = 0.16;
+  pose.leftElbowBend = 1.42;
+  return pose;
+};
+
+export const prayNamasteAction: ActionFn = (frame, params) => {
+  const t = frame / params.fps;
+  const bow = Math.sin(t * 2.2) * 0.5 + 0.5;
+  const pose = baseGroundedPose('pray_namaste');
+  pose.bodyTiltX = 0.10 + bow * 0.12;
+  pose.headNodX = 0.14 + bow * 0.14;
+  pose.leftShoulderRotX = -0.94;
+  pose.leftShoulderRotZ = 0.22;
+  pose.leftElbowBend = 1.48;
+  pose.rightShoulderRotX = -0.94;
+  pose.rightShoulderRotZ = -0.22;
+  pose.rightElbowBend = 1.48;
+  pose.leftHandPose = 'open';
+  pose.rightHandPose = 'open';
+  return pose;
+};
+
+export const flexMusclesAction: ActionFn = (frame, params) => {
+  const t = frame / params.fps;
+  const pump = Math.sin(t * 4.5) * 0.5 + 0.5;
+  const pose = baseGroundedPose('flex_muscles');
+  pose.pelvisY += 0.015 + pump * 0.012;
+  pose.bodyTiltX = -0.09 - pump * 0.05;
+  pose.bodyYaw = Math.sin(t * 1.8) * 0.16;
+  pose.headNodX = -0.05;
+  pose.headTurnY = -pose.bodyYaw * 0.5;
+  // Classic double-bicep bodybuilder flex: arms wide out to sides, elbows curled tightly!
+  pose.leftShoulderRotX = -0.25;
+  pose.leftShoulderRotZ = -1.32 - pump * 0.16;
+  pose.leftElbowBend = 1.72 + pump * 0.16;
+  pose.rightShoulderRotX = -0.25;
+  pose.rightShoulderRotZ = 1.32 + pump * 0.16;
+  pose.rightElbowBend = 1.72 + pump * 0.16;
+  pose.leftHipRotZ = -0.10;
+  pose.rightHipRotZ = 0.10;
+  pose.leftKneeBend = 0.14;
+  pose.rightKneeBend = 0.14;
+  pose.leftHandPose = 'grip_handle';
+  pose.rightHandPose = 'grip_handle';
+  return pose;
+};
+
+export const boxingPunchAction: ActionFn = (frame, params) => {
+  const t = frame / params.fps;
+  const cycle = t * 5.2;
+  const jabL = Math.max(0, Math.sin(cycle));
+  const crossR = Math.max(0, -Math.sin(cycle));
+  const bounce = Math.abs(Math.cos(cycle)) * 0.025;
+  const pose = baseGroundedPose('boxing_punch');
+  pose.pelvisY += bounce - 0.03;
+  pose.bodyTiltX = 0.12;
+  pose.bodyYaw = (jabL - crossR) * 0.42;
+  pose.headNodX = 0.08;
+  pose.headTurnY = -pose.bodyYaw * 0.65;
+  // Alternating guard & snap punch
+  pose.leftShoulderRotX = -1.08 - jabL * 0.58;
+  pose.leftShoulderRotZ = -0.28 + jabL * 0.12;
+  pose.leftElbowBend = 1.48 - jabL * 1.32;
+  pose.rightShoulderRotX = -1.08 - crossR * 0.62;
+  pose.rightShoulderRotZ = 0.28 - crossR * 0.12;
+  pose.rightElbowBend = 1.48 - crossR * 1.34;
+  pose.leftHipRotX = -0.22;
+  pose.rightHipRotX = 0.24;
+  pose.leftKneeBend = 0.28;
+  pose.rightKneeBend = 0.28;
+  pose.leftHandPose = 'grip_handle';
+  pose.rightHandPose = 'grip_handle';
+  return pose;
+};
+
+export const martialStanceAction: ActionFn = (frame, params) => {
+  const t = frame / params.fps;
+  const breath = Math.sin(t * 2.8);
+  const pose = baseGroundedPose('martial_stance');
+  pose.pelvisY -= 0.11 + breath * 0.012;
+  pose.bodyTiltX = 0.08;
+  pose.bodyYaw = -0.34;
+  pose.headTurnY = 0.30;
+  // Classic Kung-Fu / Vo Co Truyen crane-tiger guard
+  pose.leftShoulderRotX = -1.24 + breath * 0.08;
+  pose.leftShoulderRotZ = -0.32;
+  pose.leftElbowBend = 0.72;
+  pose.rightShoulderRotX = -0.52;
+  pose.rightShoulderRotZ = 0.38;
+  pose.rightElbowBend = 1.45;
+  pose.leftHipRotX = -0.36;
+  pose.leftHipRotZ = -0.20;
+  pose.rightHipRotX = 0.32;
+  pose.rightHipRotZ = 0.20;
+  pose.leftKneeBend = 0.52;
+  pose.rightKneeBend = 0.48;
+  pose.leftHandPose = 'open';
+  pose.rightHandPose = 'grip_handle';
+  return pose;
+};
+
+export const kickStrikeAction: ActionFn = (frame, params) => {
+  const cycleFrames = Math.max(24, Math.round(params.fps * 1.1));
+  const u = (frame % cycleFrames) / cycleFrames;
+  const kick = smooth01(0.18, 0.42, u) * (1 - smooth01(0.56, 0.84, u));
+  const pose = baseGroundedPose('kick_strike');
+  pose.pelvisY -= 0.04;
+  pose.bodyTiltX = -0.18 * kick;
+  pose.bodyTiltZ = -0.16 * kick;
+  pose.bodyYaw = -0.28 * kick;
+  pose.headTurnY = 0.22 * kick;
+  pose.leftShoulderRotX = -0.95;
+  pose.leftShoulderRotZ = -0.38;
+  pose.leftElbowBend = 1.25;
+  pose.rightShoulderRotX = -0.85;
+  pose.rightShoulderRotZ = 0.42;
+  pose.rightElbowBend = 1.15;
+  pose.rightHipRotX = -1.32 * kick;
+  pose.rightKneeBend = 0.12 + (1 - kick) * 0.25;
+  pose.rightFootY = kick * 0.42;
+  pose.leftKneeBend = 0.16;
+  pose.leftHandPose = 'grip_handle';
+  pose.rightHandPose = 'grip_handle';
+  return pose;
+};
+
+export const checkPhoneAction: ActionFn = (frame, params) => {
+  const t = frame / params.fps;
+  const scroll = Math.sin(t * 5.0) * 0.05;
+  const pose = baseGroundedPose('check_phone');
+  pose.bodyTiltX = 0.07;
+  pose.headNodX = 0.28;
+  pose.leftShoulderRotX = -0.82;
+  pose.leftShoulderRotZ = -0.14;
+  pose.leftElbowBend = 1.38;
+  pose.rightShoulderRotX = -0.86 + scroll;
+  pose.rightShoulderRotZ = 0.14;
+  pose.rightElbowBend = 1.44 + scroll;
+  pose.leftHandPose = 'grip_small';
+  pose.rightHandPose = 'point';
+  return pose;
+};
+
+export const stretchYawnAction: ActionFn = (frame, params) => {
+  const t = frame / params.fps;
+  const stretch = Math.sin(t * 2.2) * 0.5 + 0.5;
+  const pose = baseGroundedPose('stretch_yawn');
+  pose.pelvisY += stretch * 0.025;
+  pose.bodyTiltX = -0.12 * stretch;
+  pose.headNodX = -0.16 * stretch;
+  pose.leftShoulderRotX = -2.25 * stretch - 0.18;
+  pose.leftShoulderRotZ = -0.45 - stretch * 0.25;
+  pose.leftElbowBend = 0.35 + (1 - stretch) * 0.4;
+  pose.rightShoulderRotX = -2.25 * stretch - 0.18;
+  pose.rightShoulderRotZ = 0.45 + stretch * 0.25;
+  pose.rightElbowBend = 0.35 + (1 - stretch) * 0.4;
+  pose.leftHandPose = 'open';
+  pose.rightHandPose = 'open';
+  return pose;
+};
+
+// ============================================================================
+// REGISTRY & METADATA (54 / 54 FULL COVERAGE)
 // ============================================================================
 
 export const ACTION_REGISTRY: Record<ActionType, ActionFn> = {
@@ -977,6 +1228,18 @@ export const ACTION_REGISTRY: Record<ActionType, ActionFn> = {
   write: writeAction,
   photograph: photographAction,
   play: playAction,
+  shake_hand: shakeHandAction,
+  high_five: highFiveAction,
+  salute: saluteAction,
+  arms_crossed: armsCrossedAction,
+  thinking_chin: thinkingChinAction,
+  pray_namaste: prayNamasteAction,
+  flex_muscles: flexMusclesAction,
+  boxing_punch: boxingPunchAction,
+  martial_stance: martialStanceAction,
+  kick_strike: kickStrikeAction,
+  check_phone: checkPhoneAction,
+  stretch_yawn: stretchYawnAction,
 };
 
 export const ACTION_METADATA: Record<ActionType, ActionMetadata> = {
@@ -1022,6 +1285,18 @@ export const ACTION_METADATA: Record<ActionType, ActionMetadata> = {
   write: { id: 'write', loopMode: 'continuous', posture: 'interacting', hasAnticipation: false, category: 'prop' },
   photograph: { id: 'photograph', loopMode: 'continuous', posture: 'interacting', hasAnticipation: false, category: 'prop' },
   play: { id: 'play', loopMode: 'continuous', posture: 'interacting', hasAnticipation: false, category: 'prop' },
+  shake_hand: { id: 'shake_hand', loopMode: 'continuous', posture: 'interacting', hasAnticipation: true, category: 'social' },
+  high_five: { id: 'high_five', loopMode: 'one_shot', posture: 'interacting', hasAnticipation: true, category: 'social' },
+  salute: { id: 'salute', loopMode: 'continuous', posture: 'standing', hasAnticipation: true, category: 'social' },
+  arms_crossed: { id: 'arms_crossed', loopMode: 'continuous', posture: 'standing', hasAnticipation: false, category: 'posture' },
+  thinking_chin: { id: 'thinking_chin', loopMode: 'continuous', posture: 'standing', hasAnticipation: false, category: 'expressive' },
+  pray_namaste: { id: 'pray_namaste', loopMode: 'continuous', posture: 'standing', hasAnticipation: true, category: 'social' },
+  flex_muscles: { id: 'flex_muscles', loopMode: 'continuous', posture: 'standing', hasAnticipation: true, category: 'expressive' },
+  boxing_punch: { id: 'boxing_punch', loopMode: 'continuous', posture: 'interacting', hasAnticipation: true, category: 'physical' },
+  martial_stance: { id: 'martial_stance', loopMode: 'continuous', posture: 'standing', hasAnticipation: true, category: 'physical' },
+  kick_strike: { id: 'kick_strike', loopMode: 'one_shot', posture: 'interacting', hasAnticipation: true, category: 'physical' },
+  check_phone: { id: 'check_phone', loopMode: 'continuous', posture: 'interacting', hasAnticipation: false, category: 'prop' },
+  stretch_yawn: { id: 'stretch_yawn', loopMode: 'continuous', posture: 'standing', hasAnticipation: true, category: 'expressive' },
 };
 
 export function getActionMetadata(action: ActionType): ActionMetadata {

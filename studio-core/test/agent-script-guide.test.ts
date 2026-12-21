@@ -202,10 +202,10 @@ highlights:
     expect(badParsed.issues.some((i) => i.code === 'UNKNOWN_OBJECT_3D')).toBe(true);
   });
 
-  it('validates all 27 canonical 3D scenes and parses War, Prehistoric & Ocean scripts with zero errors', async () => {
+  it('validates all 36 canonical 3D scenes and parses War, Prehistoric & Ocean scripts with zero errors', async () => {
     const { ALL_SCENE_SPECS_V3 } = await import('../../src/scene/specs');
     const { validateSceneSpecV3 } = await import('../../src/scene/SceneSpec');
-    expect(ALL_SCENE_SPECS_V3).toHaveLength(27);
+    expect(ALL_SCENE_SPECS_V3).toHaveLength(36);
     for (const sceneSpec of ALL_SCENE_SPECS_V3) {
       expect(validateSceneSpecV3(sceneSpec).valid, `scene ${sceneSpec.id} must validate`).toBe(true);
     }

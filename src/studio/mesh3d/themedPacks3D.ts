@@ -878,7 +878,6 @@ export function buildThemedPackAsset3D(
     shadowMesh.scale.set(2.3, 2.3, 1);
     const basaltM = makeMat(primaryHex, { roughness: 0.92 });
     const lavaM = makeMat('#f97316', { roughness: 0.3, emissive: '#ea580c', emissiveIntensity: 1.0 });
-    const smokeM = makeMat('#64748b', { roughness: 0.95, transparent: true, opacity: 0.78 });
 
     // Jagged volcanic mountain cone + rocky buttress ridges
     addMesh(bodyGroup, new THREE.CylinderGeometry(0.36, 1.18, 1.48, 11), basaltM, [0, 0.74, 0]);
@@ -903,14 +902,37 @@ export function buildThemedPackAsset3D(
         6
       );
     }
-    // Rising ash plume cloud puffs
-    const plume = new THREE.Group();
-    plume.position.set(0, 1.62, 0);
-    addMesh(plume, new THREE.DodecahedronGeometry(0.22, 0), smokeM, [0, 0.06, 0]);
-    addMesh(plume, new THREE.DodecahedronGeometry(0.28, 0), smokeM, [0.1, 0.32, -0.06]);
-    addMesh(plume, new THREE.DodecahedronGeometry(0.24, 0), smokeM, [-0.12, 0.56, 0.08]);
-    bodyGroup.add(plume);
-    parts.swayParts.push(plume);
+    parts.groundedIdle = true;
+    // Glowing eruption magma embers launching upward from caldera
+    const emberMat = makeMat('#fde047', { roughness: 0.2, emissive: '#f97316', emissiveIntensity: 1.2 });
+    for (let e = 0; e < 4; e++) {
+      const ember = addMesh(bodyGroup, new THREE.SphereGeometry(0.04, 6, 5), emberMat, [0, 1.52, 0]);
+      ember.castShadow = false;
+      ember.userData = { baseX: 0, baseY: 1.52, baseZ: 0, phase: e / 4, isEmber: true, riseH: 0.92, driftR: 0.22 };
+      parts.fireFlames.push(ember);
+    }
+    // 6 billowing rising volcanic ash & smoke puffs
+    for (let s = 0; s < 6; s++) {
+      const puffMat = makeMat('#64748b', { roughness: 0.95, transparent: true, opacity: 0.72 });
+      const puff = addMesh(
+        bodyGroup,
+        new THREE.DodecahedronGeometry(0.18 + (s % 2) * 0.05, 0),
+        puffMat,
+        [0, 1.56, 0]
+      );
+      puff.castShadow = false;
+      puff.userData = {
+        baseX: 0,
+        baseY: 1.56,
+        baseZ: 0,
+        riseH: 1.15,
+        driftR: 0.22,
+        phase: s / 6,
+        baseScale: 1.0,
+        baseOpacity: 0.72,
+      };
+      parts.smokePlumes.push(puff);
+    }
     return { interactHeight: 1.0, handHoldScale: 0.16 };
   }
 
@@ -1028,14 +1050,26 @@ export function buildThemedPackAsset3D(
     parts.tail = tail;
     // Expressive eyes
     addExpressiveEyes(whale, mats, { x: 0.34, y: 0.08, z: 0.64, radius: 0.036 });
-    // Iconic twin sparkling water spout jet!
+    // Iconic twin sparkling water spout jet + animated spray droplets!
     const spout = new THREE.Group();
     spout.position.set(0, 0.44, 0.54);
     for (const side of [-1, 1]) {
       addCurvedTube(spout, [[0, 0, 0], [side * 0.08, 0.26, 0], [side * 0.22, 0.34, 0], [side * 0.3, 0.22, 0]], 0.036, spoutM, 10, 6);
+      for (let d = 0; d < 2; d++) {
+        const drop = addMesh(spout, new THREE.SphereGeometry(0.042, 7, 6), spoutM, [side * 0.14, 0.22, 0]);
+        drop.castShadow = false;
+        drop.userData = {
+          kind: 'splash',
+          baseX: side * (0.14 + d * 0.09),
+          baseY: 0.22 + d * 0.08,
+          baseZ: 0,
+          phase: d * 0.5 + (side > 0 ? 0.25 : 0),
+          baseScale: 1,
+        };
+        parts.waterStreams.push(drop);
+      }
     }
     whale.add(spout);
-    parts.swayParts.push(spout);
     bodyGroup.add(whale);
     return { seatHeight: 0.9, interactHeight: 0.72, handHoldScale: 0.18 };
   }

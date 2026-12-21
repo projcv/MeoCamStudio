@@ -10,6 +10,7 @@ import { seededRandom } from '../../../studio-core/src/engine/random';
 import { SCENE_TOKENS } from '../../../studio-core/src/tokens/scene.tokens';
 import type { SceneSpecV3 } from '../SceneSpec';
 import { SceneGeometryBatcher, SceneMaterialPool } from '../builders/sceneGeoUtils';
+import { getVietnameseSignTexture } from '../builders/textures';
 import {
   auditDressingLayout,
   computePropFootprint,
@@ -1534,6 +1535,924 @@ function createCompositePropMesh(
         pos: [0, h + 0.34, 0.06],
         rot: [Math.PI * 0.5, 0, 0],
       });
+      break;
+    }
+
+    case 'rooftop_lounge_sofa': {
+      // Sleek outdoor lounge sofa with teak timber frame, plush weather cushions & accent pillows
+      batch.add(woodDark, new THREE.BoxGeometry(w, 0.24, d), { pos: [0, 0.16, 0] });
+      batch.add(cream, new THREE.BoxGeometry(w - 0.14, 0.18, d - 0.12), { pos: [0, 0.37, 0.04] });
+      batch.add(woodDark, new THREE.BoxGeometry(w, h * 0.56, 0.14), { pos: [0, 0.24 + h * 0.28, -d * 0.44] });
+      batch.add(cream, new THREE.BoxGeometry(w - 0.18, h * 0.44, 0.16), { pos: [0, 0.46 + h * 0.2, -d * 0.30] });
+      for (const sx of [-1, 1]) {
+        batch.add(woodDark, new THREE.BoxGeometry(0.14, h * 0.58, d), { pos: [sx * (w * 0.5 - 0.07), h * 0.32, 0] });
+        batch.add(tealCloth, new THREE.BoxGeometry(0.32, 0.32, 0.14), {
+          pos: [sx * (w * 0.34), 0.62, -d * 0.18],
+          rot: [-0.18, sx * 0.22, 0],
+        });
+      }
+      break;
+    }
+
+    case 'rooftop_firepit_table': {
+      // Contemporary stone firepit lounge table with glowing amber flame coals
+      batch.add(stoneMat, new THREE.BoxGeometry(w, h * 0.72, d), { pos: [0, h * 0.36, 0] });
+      batch.add(darkMetal, new THREE.BoxGeometry(w * 0.62, 0.08, d * 0.62), { pos: [0, h * 0.74, 0] });
+      batch.add(flameMat, new THREE.ConeGeometry(w * 0.16, 0.26, 7), { pos: [0, h * 0.88, 0] });
+      batch.add(warmGlow, new THREE.DodecahedronGeometry(w * 0.12, 0), { pos: [-0.14, h * 0.81, 0.08] });
+      batch.add(warmGlow, new THREE.DodecahedronGeometry(w * 0.11, 0), { pos: [0.15, h * 0.80, -0.06] });
+      break;
+    }
+
+    case 'dojo_weapon_rack': {
+      // Traditional martial arts weapon stand holding bo staffs, guandao polearm & wooden swords
+      for (const sx of [-1, 1]) {
+        batch.add(woodDark, new THREE.BoxGeometry(0.08, h, 0.08), { pos: [sx * (w * 0.42), h * 0.5, 0] });
+        batch.add(woodDark, new THREE.BoxGeometry(0.10, 0.08, d), { pos: [sx * (w * 0.42), 0.04, 0] });
+      }
+      for (const ry of [0.35, 0.88, 1.38]) {
+        batch.add(woodWarm, new THREE.BoxGeometry(w * 0.92, 0.055, 0.06), { pos: [0, ry, 0] });
+      }
+      // Horizontal staff, wooden sword, and gleaming spear resting across rack
+      batch.add(oakLight, new THREE.CylinderGeometry(0.022, 0.022, w * 1.08, 8), {
+        pos: [0, 1.44, 0.04],
+        rot: [0, 0, Math.PI * 0.5],
+      });
+      batch.add(woodWarm, new THREE.BoxGeometry(w * 0.78, 0.045, 0.028), { pos: [-0.05, 0.94, 0.04] });
+      batch.add(brassMat, new THREE.BoxGeometry(0.04, 0.11, 0.06), { pos: [w * 0.22, 0.94, 0.04] });
+      batch.add(chromeMat, new THREE.ConeGeometry(0.042, 0.26, 6), {
+        pos: [w * 0.52, 0.42, 0.04],
+        rot: [0, 0, -Math.PI * 0.5],
+      });
+      batch.add(woodDark, new THREE.CylinderGeometry(0.02, 0.02, w * 0.95, 8), {
+        pos: [-0.04, 0.42, 0.04],
+        rot: [0, 0, Math.PI * 0.5],
+      });
+      break;
+    }
+
+    case 'wooden_training_dummy': {
+      // Classic Wing Chun Muk Yan Jong wooden training dummy with staggered arms & lower leg
+      batch.add(woodDark, new THREE.BoxGeometry(w * 0.9, 0.09, d * 0.9), { pos: [0, 0.045, 0] });
+      batch.add(woodWarm, new THREE.CylinderGeometry(0.13, 0.14, h * 0.92, 12), { pos: [0, h * 0.50, 0] });
+      // Two upper peg arms + middle arm + bent lower leg
+      batch.add(oakLight, new THREE.CylinderGeometry(0.026, 0.032, 0.42, 8), {
+        pos: [-0.09, h * 0.76, 0.22],
+        rot: [Math.PI * 0.5, 0, 0.14],
+      });
+      batch.add(oakLight, new THREE.CylinderGeometry(0.026, 0.032, 0.42, 8), {
+        pos: [0.09, h * 0.73, 0.22],
+        rot: [Math.PI * 0.5, 0, -0.14],
+      });
+      batch.add(oakLight, new THREE.CylinderGeometry(0.028, 0.034, 0.38, 8), {
+        pos: [0, h * 0.58, 0.20],
+        rot: [Math.PI * 0.52, 0, 0],
+      });
+      batch.add(woodDark, new THREE.BoxGeometry(0.075, 0.075, 0.34), { pos: [0, h * 0.34, 0.18], rot: [0.32, 0, 0] });
+      batch.add(woodDark, new THREE.BoxGeometry(0.075, 0.36, 0.075), { pos: [0, h * 0.18, 0.30] });
+      break;
+    }
+
+    case 'dojo_taiko_drum': {
+      // Ceremonial vermilion martial arts war drum on crossed timber trestle
+      for (const sx of [-1, 1]) {
+        batch.add(woodDark, new THREE.BoxGeometry(0.08, h * 0.72, 0.08), {
+          pos: [sx * 0.28, h * 0.34, 0],
+          rot: [0, 0, sx * 0.24],
+        });
+      }
+      batch.add(vermilion, new THREE.CylinderGeometry(w * 0.42, w * 0.42, d * 0.74, 14), {
+        pos: [0, h * 0.64, 0],
+        rot: [Math.PI * 0.5, 0, 0],
+      });
+      batch.add(cream, new THREE.CylinderGeometry(w * 0.39, w * 0.39, d * 0.78, 14), {
+        pos: [0, h * 0.64, 0],
+        rot: [Math.PI * 0.5, 0, 0],
+      });
+      batch.add(brassMat, new THREE.TorusGeometry(w * 0.41, 0.025, 6, 14), {
+        pos: [0, h * 0.64, d * 0.34],
+      });
+      break;
+    }
+
+    case 'heavy_punching_bag': {
+      // Heavy leather boxing bag suspended on steel tripod/gallows stand
+      batch.add(darkMetal, new THREE.BoxGeometry(w * 0.92, 0.08, d * 0.92), { pos: [0, 0.04, 0] });
+      batch.add(darkMetal, new THREE.BoxGeometry(0.09, h, 0.09), { pos: [0, h * 0.5, -d * 0.36] });
+      batch.add(darkMetal, new THREE.BoxGeometry(0.09, 0.09, d * 0.54), { pos: [0, h - 0.06, -d * 0.12] });
+      batch.add(chromeMat, new THREE.CylinderGeometry(0.014, 0.014, 0.42, 6), { pos: [0, h - 0.28, d * 0.08] });
+      const bagLeather = pool.getToon({ color: '#8f1d1d', layer: 'mid' });
+      batch.add(bagLeather, new THREE.CylinderGeometry(0.19, 0.19, 1.22, 12), { pos: [0, h - 1.08, d * 0.08] });
+      batch.add(darkMetal, new THREE.CylinderGeometry(0.195, 0.195, 0.12, 12), { pos: [0, h - 0.55, d * 0.08] });
+      break;
+    }
+
+    case 'dumbbell_rack': {
+      // Two-tier steel gym dumbbell rack stocked with chrome & iron weight pairs
+      for (const sx of [-1, 1]) {
+        batch.add(darkMetal, new THREE.BoxGeometry(0.08, h, d * 0.85), { pos: [sx * (w * 0.46), h * 0.5, 0] });
+      }
+      for (const ty of [0.36, 0.78]) {
+        batch.add(darkMetal, new THREE.BoxGeometry(w * 0.96, 0.06, d * 0.72), { pos: [0, ty, 0] });
+        for (let i = -2; i <= 2; i++) {
+          const dx = i * (w * 0.17);
+          const plateR = 0.075 + Math.abs(i) * 0.012;
+          batch.add(chromeMat, new THREE.CylinderGeometry(0.018, 0.018, 0.28, 7), {
+            pos: [dx, ty + plateR + 0.02, 0],
+            rot: [Math.PI * 0.5, 0, 0],
+          });
+          for (const sz of [-0.11, 0.11]) {
+            batch.add(darkMetal, new THREE.CylinderGeometry(plateR, plateR, 0.055, 8), {
+              pos: [dx, ty + plateR + 0.02, sz],
+              rot: [Math.PI * 0.5, 0, 0],
+            });
+          }
+        }
+      }
+      break;
+    }
+
+    case 'boxing_ring_corner_post': {
+      // Padded boxing ring steel corner turnbuckle post with colored corner cushion
+      const padMat = pool.getToon({ color: prop.colorHex ?? '#dc2626', layer: 'mid' });
+      batch.add(darkMetal, new THREE.CylinderGeometry(0.075, 0.09, h, 10), { pos: [0, h * 0.5, 0] });
+      batch.add(padMat, new THREE.CylinderGeometry(0.11, 0.11, h * 0.78, 10), { pos: [0, h * 0.56, 0] });
+      batch.add(darkMetal, new THREE.BoxGeometry(w * 0.72, 0.12, d * 0.72), { pos: [0, 0.06, 0] });
+      for (const ry of [0.55, 0.92, 1.28]) {
+        batch.add(chromeMat, new THREE.TorusGeometry(0.125, 0.018, 6, 10), {
+          pos: [0, ry, 0],
+          rot: [Math.PI * 0.5, 0, 0],
+        });
+      }
+      break;
+    }
+
+    case 'gym_weight_bench': {
+      // Barbell bench press frame with padded bench, upright rack & loaded Olympic barbell
+      batch.add(darkMetal, new THREE.BoxGeometry(w * 0.85, 0.06, 0.10), { pos: [0, 0.24, 0] });
+      batch.add(darkMetal, new THREE.BoxGeometry(0.08, 0.44, d * 0.75), { pos: [-w * 0.36, 0.22, 0] });
+      batch.add(darkMetal, new THREE.BoxGeometry(0.08, h * 1.05, 0.08), { pos: [w * 0.36, h * 0.52, -d * 0.34] });
+      batch.add(darkMetal, new THREE.BoxGeometry(0.08, h * 1.05, 0.08), { pos: [w * 0.36, h * 0.52, d * 0.34] });
+      batch.add(vermilion, new THREE.BoxGeometry(w * 0.78, 0.09, 0.32), { pos: [-0.04, 0.46, 0] });
+      // Loaded barbell across uprights
+      batch.add(chromeMat, new THREE.CylinderGeometry(0.018, 0.018, d * 1.42, 8), {
+        pos: [w * 0.36, h * 0.94, 0],
+        rot: [Math.PI * 0.5, 0, 0],
+      });
+      for (const sz of [-1, 1]) {
+        batch.add(darkMetal, new THREE.CylinderGeometry(0.19, 0.19, 0.06, 10), {
+          pos: [w * 0.36, h * 0.94, sz * d * 0.54],
+          rot: [Math.PI * 0.5, 0, 0],
+        });
+      }
+      break;
+    }
+
+    case 'imperial_dragon_screen': {
+      // Grand lacquered vermilion & gold imperial palace folding screen behind throne terrace
+      batch.add(stoneMat, new THREE.BoxGeometry(w * 1.04, 0.24, d * 1.5), { pos: [0, 0.12, 0] });
+      batch.add(vermilion, new THREE.BoxGeometry(w, h - 0.32, 0.14), { pos: [0, 0.24 + (h - 0.32) * 0.5, 0] });
+      batch.add(brassMat, new THREE.BoxGeometry(w * 0.92, h * 0.74, 0.17), { pos: [0, h * 0.52, 0] });
+      // Sculpted golden imperial medallion & cloud crest
+      batch.add(warmGlow, new THREE.CylinderGeometry(0.55, 0.55, 0.21, 14), {
+        pos: [0, h * 0.56, 0],
+        rot: [Math.PI * 0.5, 0, 0],
+      });
+      batch.add(vermilion, new THREE.BoxGeometry(w * 1.08, 0.16, d * 0.92), { pos: [0, h - 0.08, 0] });
+      batch.add(brassMat, new THREE.ConeGeometry(0.14, 0.32, 6), { pos: [-w * 0.52, h + 0.12, 0] });
+      batch.add(brassMat, new THREE.ConeGeometry(0.14, 0.32, 6), { pos: [w * 0.52, h + 0.12, 0] });
+      break;
+    }
+
+    case 'imperial_banner_stand': {
+      // Royal vermilion & gold ceremonial palace banner pole on stone plinth
+      batch.add(stoneMat, new THREE.BoxGeometry(w * 0.85, 0.32, d * 0.85), { pos: [0, 0.16, 0] });
+      batch.add(woodDark, new THREE.CylinderGeometry(0.04, 0.05, h, 8), { pos: [0, h * 0.5, 0] });
+      batch.add(brassMat, new THREE.SphereGeometry(0.09, 8, 6), { pos: [0, h + 0.04, 0] });
+      batch.add(brassMat, new THREE.BoxGeometry(w * 0.92, 0.05, 0.05), { pos: [0, h - 0.28, 0] });
+      batch.add(vermilion, new THREE.BoxGeometry(w * 0.82, h * 0.54, 0.04), { pos: [0, h - 0.32 - h * 0.27, 0.03] });
+      batch.add(brassMat, new THREE.BoxGeometry(w * 0.62, 0.12, 0.055), { pos: [0, h - 0.58, 0.03] });
+      break;
+    }
+
+    case 'holo_research_pod': {
+      // Futuristic holographic control console with floating glowing cyan data core
+      batch.add(darkMetal, new THREE.BoxGeometry(w, 0.88, d), { pos: [0, 0.44, 0] });
+      batch.add(chromeMat, new THREE.BoxGeometry(w * 0.94, 0.08, d * 0.92), { pos: [0, 0.92, 0] });
+      batch.add(screenMat, new THREE.BoxGeometry(w * 0.78, 0.05, d * 0.56), {
+        pos: [0, 0.96, 0.06],
+        rot: [0.18, 0, 0],
+      });
+      // Floating holographic projector rings & glowing crystal core
+      batch.add(cyanGlow, new THREE.OctahedronGeometry(0.24, 0), { pos: [0, 1.32, -0.05] });
+      batch.add(cyanGlow, new THREE.TorusGeometry(0.36, 0.022, 6, 16), {
+        pos: [0, 1.32, -0.05],
+        rot: [Math.PI * 0.36, 0.3, 0],
+      });
+      batch.add(warmGlow, new THREE.TorusGeometry(0.26, 0.018, 6, 14), {
+        pos: [0, 1.32, -0.05],
+        rot: [-Math.PI * 0.28, 0.5, 0],
+      });
+      break;
+    }
+
+    case 'sci_fi_cryo_pod': {
+      // Vertical futuristic specimen/energy containment cylinder with glowing cyan core
+      batch.add(darkMetal, new THREE.CylinderGeometry(w * 0.48, w * 0.52, 0.36, 12), { pos: [0, 0.18, 0] });
+      batch.add(darkMetal, new THREE.CylinderGeometry(w * 0.50, w * 0.48, 0.30, 12), { pos: [0, h - 0.15, 0] });
+      batch.add(cyanGlow, new THREE.CylinderGeometry(w * 0.32, w * 0.32, h - 0.64, 12), { pos: [0, h * 0.5, 0] });
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+        batch.add(chromeMat, new THREE.CylinderGeometry(0.032, 0.032, h - 0.48, 7), {
+          pos: [Math.cos(ang) * w * 0.42, h * 0.5, Math.sin(ang) * d * 0.42],
+        });
+      }
+      batch.add(warmGlow, new THREE.TorusGeometry(w * 0.44, 0.024, 6, 14), {
+        pos: [0, 0.38, 0],
+        rot: [Math.PI * 0.5, 0, 0],
+      });
+      break;
+    }
+
+    case 'tech_server_rack': {
+      // High-density AI server cabinet with cyan/amber LED status strips
+      batch.add(darkMetal, new THREE.BoxGeometry(w, h, d), { pos: [0, h * 0.5, 0] });
+      batch.add(chromeMat, new THREE.BoxGeometry(w * 0.94, h * 0.94, 0.04), { pos: [0, h * 0.5, d * 0.49] });
+      for (let r = 0; r < 6; r++) {
+        const ry = 0.28 + r * ((h - 0.48) / 5);
+        batch.add(r % 2 === 0 ? cyanGlow : warmGlow, new THREE.BoxGeometry(w * 0.72, 0.045, 0.05), {
+          pos: [0, ry, d * 0.51],
+        });
+      }
+      break;
+    }
+
+    case 'tra_da_stall_meocam': {
+      // Authentic Vietnamese sidewalk iced-tea stall featuring prominent "TRÀ ĐÁ MÉO CAM" overhead signboard,
+      // striped tarp awning, glass snack cabinet (hướng dương, kẹo lạc), green Rạng Đông thermos,
+      // ceramic teapot (ấm tích), iced-tea pitcher, blue ice cooler (thùng đá) & 20L water jug underneath.
+      const orangeAccent = pool.getToon({ color: '#ea580c', layer: 'mid' });
+      const tarpBlue = pool.getToon({ color: '#1d4ed8', layer: 'mid' });
+      const tarpRed = pool.getToon({ color: '#dc2626', layer: 'mid' });
+      const thermosGreen = pool.getToon({ color: '#15803d', layer: 'mid' });
+      const coolerBlue = pool.getToon({ color: '#2563eb', layer: 'mid' });
+      const waterJugTint = pool.getToon({ color: '#7dd3fc', transparent: true, opacity: 0.56, layer: 'mid' });
+      const glassTint = pool.getToon({ color: '#d8f3f7', transparent: true, opacity: 0.46, layer: 'mid' });
+      const amberTea = pool.getToon({ color: '#b45309', layer: 'mid' });
+      const limeGreen = pool.getToon({ color: '#65a30d', layer: 'mid' });
+
+      // Main wooden sidewalk counter + lower storage shelf + apron panel
+      batch.add(woodWarm, new THREE.BoxGeometry(w * 0.92, 0.06, d * 0.76), { pos: [0, 0.78, 0] });
+      batch.add(woodDark, new THREE.BoxGeometry(w * 0.86, 0.045, d * 0.66), { pos: [0, 0.12, 0] });
+      batch.add(woodWarm, new THREE.BoxGeometry(w * 0.88, 0.46, 0.04), { pos: [0, 0.54, d * 0.34] });
+      batch.add(orangeAccent, new THREE.BoxGeometry(w * 0.84, 0.13, 0.055), { pos: [0, 0.66, d * 0.35] });
+
+      // Iconic blue plastic insulated ice cooler box (thùng đá) & 20L drinking water jug under counter
+      batch.add(coolerBlue, new THREE.BoxGeometry(0.46, 0.36, 0.36), { pos: [-w * 0.24, 0.32, -0.02] });
+      batch.add(whiteMat, new THREE.BoxGeometry(0.49, 0.055, 0.39), { pos: [-w * 0.24, 0.52, -0.02] });
+      batch.add(waterJugTint, new THREE.CylinderGeometry(0.135, 0.135, 0.36, 12), { pos: [w * 0.22, 0.32, -0.04] });
+      batch.add(coolerBlue, new THREE.CylinderGeometry(0.055, 0.085, 0.07, 10), { pos: [w * 0.22, 0.53, -0.04] });
+
+      // 4 steel canopy support poles resting firmly on y = 0 (terminating cleanly at canopy roof height)
+      const canopyH = h * 0.78;
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          batch.add(darkMetal, new THREE.CylinderGeometry(0.026, 0.028, canopyH, 8), {
+            pos: [sx * (w * 0.44), canopyH * 0.5, sz * (d * 0.36)],
+          });
+        }
+      }
+
+      // Striped blue & red Vietnamese street tarp awning (sloped gently forward, ending cleanly BEHIND & BELOW signboard)
+      const stripeCount = 6;
+      const stripeW = (w * 1.02) / stripeCount;
+      for (let i = 0; i < stripeCount; i++) {
+        const sx = -w * 0.51 + stripeW * (i + 0.5);
+        batch.add(i % 2 === 0 ? tarpBlue : tarpRed, new THREE.BoxGeometry(stripeW - 0.008, 0.036, d * 0.86), {
+          pos: [sx, canopyH + 0.02, -0.04],
+          rot: [0.08, 0, 0],
+        });
+      }
+
+      // Aluminum-framed glass snack cabinet on left half of counter (hướng dương, kẹo lạc, thuốc lá)
+      batch.add(chromeMat, new THREE.BoxGeometry(w * 0.40, 0.028, d * 0.46), { pos: [-w * 0.22, 0.824, -0.02] });
+      batch.add(chromeMat, new THREE.BoxGeometry(w * 0.40, 0.024, d * 0.44), { pos: [-w * 0.22, 1.11, -0.02] });
+      batch.add(chromeMat, new THREE.BoxGeometry(w * 0.40, 0.028, d * 0.46), { pos: [-w * 0.22, 1.38, -0.02] });
+      batch.add(glassTint, new THREE.BoxGeometry(w * 0.38, 0.52, d * 0.44), { pos: [-w * 0.22, 1.10, -0.02] });
+      // Inside jars (roasted sunflower seeds, peanut brittle, snacks)
+      batch.add(orangeAccent, new THREE.CylinderGeometry(0.075, 0.075, 0.22, 9), { pos: [-w * 0.32, 0.95, -0.02] });
+      batch.add(cream, new THREE.CylinderGeometry(0.075, 0.075, 0.20, 9), { pos: [-w * 0.14, 0.94, -0.02] });
+      batch.add(vermilion, new THREE.BoxGeometry(0.14, 0.14, 0.12), { pos: [-w * 0.29, 1.20, -0.02] });
+      batch.add(thermosGreen, new THREE.BoxGeometry(0.13, 0.12, 0.12), { pos: [-w * 0.14, 1.19, -0.02] });
+
+      // Iconic green Rạng Đông thermos (phích nước nóng) + white ceramic teapot (ấm tích) + iced-tea pitcher on right half
+      batch.add(thermosGreen, new THREE.CylinderGeometry(0.074, 0.084, 0.36, 10), { pos: [w * 0.12, 0.99, -0.08] });
+      batch.add(whiteMat, new THREE.CylinderGeometry(0.054, 0.072, 0.07, 10), { pos: [w * 0.12, 1.20, -0.08] });
+      // White ceramic teapot (ấm tích ủ trà xanh)
+      batch.add(whiteMat, new THREE.CylinderGeometry(0.072, 0.082, 0.19, 10), { pos: [w * 0.26, 0.905, -0.08] });
+      batch.add(orangeAccent, new THREE.CylinderGeometry(0.068, 0.068, 0.025, 10), { pos: [w * 0.26, 1.01, -0.08] });
+      // Large iced-tea pitcher (ca trà đá) + fresh lime saucer
+      batch.add(amberTea, new THREE.CylinderGeometry(0.088, 0.08, 0.26, 10), { pos: [w * 0.35, 0.94, 0.09] });
+      batch.add(whiteMat, new THREE.CylinderGeometry(0.092, 0.092, 0.026, 10), { pos: [w * 0.35, 1.08, 0.09] });
+      batch.add(whiteMat, new THREE.CylinderGeometry(0.07, 0.055, 0.016, 10), { pos: [w * 0.04, 0.818, 0.06] });
+      batch.add(limeGreen, new THREE.SphereGeometry(0.024, 7, 6), { pos: [w * 0.03, 0.84, 0.05] });
+      batch.add(limeGreen, new THREE.SphereGeometry(0.022, 7, 6), { pos: [w * 0.06, 0.838, 0.08] });
+      // Plastic basket tray with stacked ribbed tea glasses
+      batch.add(coolerBlue, new THREE.BoxGeometry(0.32, 0.045, 0.16), { pos: [w * 0.16, 0.832, 0.18] });
+      for (let i = 0; i < 3; i++) {
+        batch.add(glassTint, new THREE.CylinderGeometry(0.036, 0.03, 0.095, 8), {
+          pos: [w * 0.07 + i * 0.09, 0.895, 0.18],
+        });
+      }
+      // Warm hanging street stall tungsten bulb under awning
+      batch.add(darkMetal, new THREE.CylinderGeometry(0.008, 0.008, 0.22, 6), { pos: [0, canopyH - 0.10, d * 0.14] });
+      batch.add(warmGlow, new THREE.SphereGeometry(0.06, 8, 7), { pos: [0, canopyH - 0.20, d * 0.14] });
+
+      // Overhead marquee signboard ("TRÀ ĐÁ MÉO CAM") mounted cleanly ABOVE the front roofline with steel posts — zero tarp clipping!
+      const signW = w * 0.94;
+      const signH = 0.56;
+      const signY = canopyH + 0.06 + signH * 0.5;
+      const signZ = d * 0.42;
+      for (const sx of [-1, 1]) {
+        batch.add(darkMetal, new THREE.CylinderGeometry(0.022, 0.022, 0.30, 8), {
+          pos: [sx * (w * 0.44), canopyH + 0.12, d * 0.36],
+        });
+      }
+      batch.add(orangeAccent, new THREE.BoxGeometry(signW + 0.06, signH + 0.06, 0.065), {
+        pos: [0, signY, signZ],
+      });
+
+      const stallSignTex = getVietnameseSignTexture({
+        id: 'tra_da_meo_cam_overhead',
+        badge: '★ QUÁN VỈA HÈ ★',
+        title: 'TRÀ ĐÁ MÉO CAM',
+        subtitle: 'Trà đá · Nhân trần · Hướng dương',
+        bgHex: '#fff4d6',
+        borderHex: '#d9531e',
+        textHex: '#c2410c',
+        subHex: '#155e36',
+        accentHex: '#ea580c',
+        canvasWidth: 1024,
+        canvasHeight: 256,
+      });
+      const stallSignMat = new THREE.MeshBasicMaterial({ map: stallSignTex });
+      const stallSignFront = new THREE.Mesh(new THREE.PlaneGeometry(signW, signH), stallSignMat);
+      stallSignFront.name = `prop_${prop.id}_sign_front`;
+      stallSignFront.position.set(0, signY, signZ + 0.042);
+      stallSignFront.userData = {
+        propId: prop.id,
+        signTitle: 'TRÀ ĐÁ MÉO CAM',
+        fgOccluder: prop.fgOccluder,
+      };
+      g.add(stallSignFront);
+      break;
+    }
+
+    case 'tra_da_sign_aframe': {
+      // Sidewalk A-frame standee sign ("TRÀ ĐÁ MÉO CAM") with true portrait proportion & flush normal-offset faces
+      const orangeFrame = pool.getToon({ color: '#ea580c', layer: 'mid' });
+      const boardW = w * 0.90;
+      const boardH = h * 0.72;
+      const tilt = 0.17;
+      const faceOut = 0.026;
+      // Left & right A-frame metal legs
+      for (const sx of [-1, 1]) {
+        batch.add(darkMetal, new THREE.BoxGeometry(0.04, h, 0.04), {
+          pos: [sx * (w * 0.46), h * 0.5, d * 0.22],
+          rot: [-tilt, 0, 0],
+        });
+        batch.add(darkMetal, new THREE.BoxGeometry(0.04, h, 0.04), {
+          pos: [sx * (w * 0.46), h * 0.5, -d * 0.22],
+          rot: [tilt, 0, 0],
+        });
+      }
+      // Front and back sign backing panels
+      batch.add(orangeFrame, new THREE.BoxGeometry(boardW + 0.04, boardH + 0.04, 0.04), {
+        pos: [0, h * 0.58, d * 0.19],
+        rot: [-tilt, 0, 0],
+      });
+      batch.add(orangeFrame, new THREE.BoxGeometry(boardW + 0.04, boardH + 0.04, 0.04), {
+        pos: [0, h * 0.58, -d * 0.19],
+        rot: [tilt, 0, 0],
+      });
+
+      const aframeTex = getVietnameseSignTexture({
+        id: 'tra_da_meo_cam_aframe',
+        badge: 'QUÁN VỈA HÈ',
+        title: 'TRÀ ĐÁ MÉO CAM',
+        subtitle: 'Trà Đá 5K · Hướng Dương · Nhân Trần',
+        bgHex: '#fff6de',
+        borderHex: '#c2410c',
+        textHex: '#b91c1c',
+        subHex: '#166534',
+        accentHex: '#f97316',
+        canvasWidth: 512,
+        canvasHeight: 640,
+      });
+      const aframeMat = new THREE.MeshBasicMaterial({ map: aframeTex });
+
+      const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(boardW, boardH), aframeMat);
+      frontFace.name = `prop_${prop.id}_sign_front`;
+      frontFace.position.set(0, h * 0.58 + faceOut * Math.sin(tilt), d * 0.19 + faceOut * Math.cos(tilt));
+      frontFace.rotation.x = -tilt;
+      frontFace.userData = { propId: prop.id, signTitle: 'TRÀ ĐÁ MÉO CAM', fgOccluder: prop.fgOccluder };
+      g.add(frontFace);
+
+      const backFace = new THREE.Mesh(new THREE.PlaneGeometry(boardW, boardH), aframeMat.clone());
+      backFace.name = `prop_${prop.id}_sign_back`;
+      backFace.position.set(0, h * 0.58 + faceOut * Math.sin(tilt), -d * 0.19 - faceOut * Math.cos(tilt));
+      backFace.rotation.set(tilt, Math.PI, 0);
+      backFace.userData = { propId: prop.id, signTitle: 'TRÀ ĐÁ MÉO CAM', fgOccluder: prop.fgOccluder };
+      g.add(backFace);
+      break;
+    }
+
+    case 'tra_da_plastic_set': {
+      // Iconic Vietnamese sidewalk iced-tea cluster: low plastic tea table (blue/red/teal), 4 low red/blue plastic stools,
+      // iced tea glasses with ice cubes, sunflower-seed plate, green tissue box & mini shell trash basket!
+      const tableMat = pool.getToon({ color: prop.colorHex ?? '#2563eb', layer: 'mid' });
+      const plasticBlue = pool.getToon({ color: '#2563eb', layer: 'mid' });
+      const plasticRed = pool.getToon({ color: '#dc2626', layer: 'mid' });
+      const teaAmber = pool.getToon({ color: '#ca8a04', layer: 'mid' });
+      const plateYellow = pool.getToon({ color: '#eab308', layer: 'mid' });
+      const tissueGreen = pool.getToon({ color: '#16a34a', layer: 'mid' });
+
+      const tableH = Math.min(0.44, h * 0.85);
+      // Low plastic table in center
+      batch.add(tableMat, new THREE.BoxGeometry(0.56, 0.04, 0.44), { pos: [0, tableH, 0] });
+      for (const sx of [-0.23, 0.23]) {
+        for (const sz of [-0.17, 0.17]) {
+          batch.add(tableMat, new THREE.CylinderGeometry(0.022, 0.018, tableH, 6), {
+            pos: [sx, tableH * 0.5, sz],
+          });
+        }
+      }
+      // 2 iced tea glasses with ice cubes + yellow sunflower seed plate + green napkin box on top
+      batch.add(teaAmber, new THREE.CylinderGeometry(0.036, 0.03, 0.10, 8), { pos: [-0.14, tableH + 0.07, 0.06] });
+      batch.add(whiteMat, new THREE.BoxGeometry(0.032, 0.024, 0.032), { pos: [-0.14, tableH + 0.125, 0.06] });
+      batch.add(teaAmber, new THREE.CylinderGeometry(0.036, 0.03, 0.10, 8), { pos: [0.14, tableH + 0.07, -0.05] });
+      batch.add(whiteMat, new THREE.BoxGeometry(0.03, 0.022, 0.03), { pos: [0.14, tableH + 0.122, -0.05] });
+      batch.add(plateYellow, new THREE.CylinderGeometry(0.095, 0.075, 0.02, 10), { pos: [0.02, tableH + 0.03, 0.02] });
+      batch.add(darkMetal, new THREE.ConeGeometry(0.06, 0.04, 7), { pos: [0.02, tableH + 0.055, 0.02] });
+      batch.add(tissueGreen, new THREE.BoxGeometry(0.11, 0.06, 0.08), { pos: [-0.12, tableH + 0.05, -0.11] });
+      // Mini plastic sidewalk trash basket for sunflower seed shells tucked under table edge
+      batch.add(plasticBlue, new THREE.CylinderGeometry(0.095, 0.072, 0.18, 9), { pos: [0.05, 0.09, 0.04] });
+
+      // 4 iconic low Vietnamese plastic stools arranged naturally around table (flush at y = 0)
+      const stoolAngles = [0.22, 1.78, 3.32, 4.92];
+      stoolAngles.forEach((ang, idx) => {
+        const sx = Math.cos(ang) * (w * 0.36);
+        const sz = Math.sin(ang) * (d * 0.36);
+        const stoolMat = idx % 2 === 0 ? plasticRed : plasticBlue;
+        batch.add(stoolMat, new THREE.BoxGeometry(0.28, 0.032, 0.28), { pos: [sx, 0.26, sz], rot: [0, ang, 0] });
+        for (const lx of [-0.11, 0.11]) {
+          for (const lz of [-0.11, 0.11]) {
+            batch.add(stoolMat, new THREE.CylinderGeometry(0.018, 0.015, 0.26, 6), {
+              pos: [sx + lx, 0.13, sz + lz],
+            });
+          }
+        }
+      });
+      break;
+    }
+
+    case 'plastic_stool_stack': {
+      // Iconic nested stack of red & blue Vietnamese sidewalk plastic stools
+      const plasticRed = pool.getToon({ color: '#dc2626', layer: 'mid' });
+      const plasticBlue = pool.getToon({ color: '#2563eb', layer: 'mid' });
+      const count = 5;
+      for (let i = 0; i < count; i++) {
+        const sy = 0.24 + i * ((h - 0.32) / Math.max(1, count - 1));
+        const mat = i % 2 === 0 ? plasticRed : plasticBlue;
+        batch.add(mat, new THREE.BoxGeometry(w * 0.72, 0.04, d * 0.72), { pos: [0, sy, 0] });
+        if (i === 0) {
+          for (const lx of [-w * 0.28, w * 0.28]) {
+            for (const lz of [-d * 0.28, d * 0.28]) {
+              batch.add(mat, new THREE.CylinderGeometry(0.022, 0.018, 0.25, 6), {
+                pos: [lx, 0.125, lz],
+              });
+            }
+          }
+        }
+      }
+      break;
+    }
+
+    case 'vn_vintage_scooter': {
+      // Classic Vietnamese Dream / Super Cub motorbike parked by the curb
+      const maroonPaint = pool.getToon({ color: prop.colorHex ?? '#7f1d1d', layer: 'mid' });
+      const seatLeather = pool.getToon({ color: '#451a03', layer: 'mid' });
+      const tireR = 0.27;
+      // Front & rear wheels + chrome hubs
+      for (const wz of [-d * 0.34, d * 0.34]) {
+        batch.add(darkMetal, new THREE.TorusGeometry(tireR, 0.055, 8, 16), {
+          pos: [0, tireR + 0.04, wz],
+          rot: [0, Math.PI * 0.5, 0],
+        });
+        batch.add(chromeMat, new THREE.CylinderGeometry(0.08, 0.08, 0.09, 10), {
+          pos: [0, tireR + 0.04, wz],
+          rot: [0, 0, Math.PI * 0.5],
+        });
+      }
+      // Step-through chassis frame + engine block + exhaust
+      batch.add(maroonPaint, new THREE.BoxGeometry(0.24, 0.26, d * 0.56), { pos: [0, 0.52, -0.04] });
+      batch.add(chromeMat, new THREE.BoxGeometry(0.26, 0.22, 0.28), { pos: [0, 0.34, 0.04] });
+      batch.add(chromeMat, new THREE.CylinderGeometry(0.032, 0.036, 0.72, 8), {
+        pos: [0.16, 0.28, -0.18],
+        rot: [Math.PI * 0.48, 0, 0],
+      });
+      // Iconic white/cream Vietnamese Cub/Dream leg shield fairing (yếm xe)
+      batch.add(cream, new THREE.BoxGeometry(0.48, 0.54, 0.08), { pos: [0, 0.62, d * 0.24], rot: [-0.22, 0, 0] });
+      // Front fork, handlebars, headlamp & twin mirrors
+      batch.add(maroonPaint, new THREE.CylinderGeometry(0.042, 0.045, 0.72, 8), {
+        pos: [0, 0.72, d * 0.32],
+        rot: [-0.22, 0, 0],
+      });
+      batch.add(chromeMat, new THREE.CylinderGeometry(0.02, 0.02, 0.68, 8), {
+        pos: [0, h * 0.90, d * 0.29],
+        rot: [0, 0, Math.PI * 0.5],
+      });
+      batch.add(warmGlow, new THREE.CylinderGeometry(0.075, 0.065, 0.08, 10), {
+        pos: [0, h * 0.88, d * 0.35],
+        rot: [Math.PI * 0.5, 0, 0],
+      });
+      // Stitched double leather seat & rear rack
+      batch.add(seatLeather, new THREE.BoxGeometry(0.28, 0.12, 0.64), { pos: [0, 0.72, -0.16] });
+      batch.add(chromeMat, new THREE.BoxGeometry(0.26, 0.035, 0.28), { pos: [0, 0.71, -0.58] });
+      break;
+    }
+
+    case 'vn_pho_noodle_cart': {
+      // Classic Vietnamese pho display cart (tủ phở inox + nồi nước dùng bốc khói + biển PHỞ GIA TRUYỀN)
+      const glassTint = pool.getToon({ color: '#e0f2fe', transparent: true, opacity: 0.44, layer: 'mid' });
+      const beefRed = pool.getToon({ color: '#991b1b', layer: 'mid' });
+      const herbGreen = pool.getToon({ color: '#16a34a', layer: 'mid' });
+      const steamMat = pool.getToon({ color: '#f8fafc', transparent: true, opacity: 0.52, layer: 'mid' });
+
+      // Brushed stainless-steel counter base + corner legs
+      batch.add(chromeMat, new THREE.BoxGeometry(w * 0.96, 0.86, d * 0.88), { pos: [0, 0.48, 0] });
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          batch.add(darkMetal, new THREE.CylinderGeometry(0.04, 0.04, 0.12, 8), {
+            pos: [sx * (w * 0.44), 0.06, sz * (d * 0.38)],
+          });
+        }
+      }
+      // Left upper glass pho display cabinet with bowls, beef & green onions
+      batch.add(chromeMat, new THREE.BoxGeometry(w * 0.54, 0.04, d * 0.76), { pos: [-w * 0.20, 1.72, 0] });
+      batch.add(glassTint, new THREE.BoxGeometry(w * 0.52, 0.78, d * 0.72), { pos: [-w * 0.20, 1.32, 0] });
+      // Stacked ceramic pho bowls & ingredients inside cabinet
+      for (let i = 0; i < 4; i++) {
+        batch.add(whiteMat, new THREE.CylinderGeometry(0.09, 0.06, 0.075, 10), {
+          pos: [-w * 0.34, 0.96 + i * 0.072, 0.06],
+        });
+      }
+      batch.add(beefRed, new THREE.BoxGeometry(0.24, 0.14, 0.22), { pos: [-w * 0.12, 1.02, 0.04] });
+      batch.add(herbGreen, new THREE.BoxGeometry(0.22, 0.10, 0.22), { pos: [-w * 0.12, 1.36, 0.04] });
+
+      // Right giant stainless-steel simmering broth cauldron (nồi nước dùng) + rising steam puffs
+      batch.add(chromeMat, new THREE.CylinderGeometry(0.26, 0.26, 0.56, 14), { pos: [w * 0.28, 1.18, 0] });
+      batch.add(darkMetal, new THREE.TorusGeometry(0.265, 0.018, 6, 14), {
+        pos: [w * 0.28, 1.46, 0],
+        rot: [Math.PI * 0.5, 0, 0],
+      });
+      for (let i = 0; i < 3; i++) {
+        batch.add(steamMat, new THREE.SphereGeometry(0.08 + i * 0.025, 7, 6), {
+          pos: [w * 0.28 + (i - 1) * 0.05, 1.62 + i * 0.15, 0],
+        });
+      }
+
+      // Header signboard frame ("PHỞ GIA TRUYỀN")
+      const signW = w * 0.88;
+      const signH = 0.42;
+      const signY = h - 0.20;
+      const signZ = d * 0.40;
+      batch.add(vermilion, new THREE.BoxGeometry(signW + 0.06, signH + 0.06, 0.07), {
+        pos: [0, signY, signZ],
+      });
+      const phoSignTex = getVietnameseSignTexture({
+        id: 'pho_gia_truyen_cart',
+        title: 'PHỞ GIA TRUYỀN',
+        subtitle: 'Phở Bò Tái · Chín · Gầu · Quẩy',
+        bgHex: '#b91c1c',
+        borderHex: '#facc15',
+        textHex: '#fef08a',
+        subHex: '#ffffff',
+        accentHex: '#eab308',
+      });
+      const phoSignMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(signW, signH),
+        new THREE.MeshBasicMaterial({ map: phoSignTex })
+      );
+      phoSignMesh.name = `prop_${prop.id}_sign_front`;
+      phoSignMesh.position.set(0, signY, signZ + 0.052);
+      phoSignMesh.userData = { propId: prop.id, signTitle: 'PHỞ GIA TRUYỀN', fgOccluder: prop.fgOccluder };
+      g.add(phoSignMesh);
+      break;
+    }
+
+    case 'vn_inox_dining_set': {
+      // Iconic Vietnamese stainless-steel folding dining table (bàn inox) + 2 stools + condiment set
+      const plasticRed = pool.getToon({ color: '#dc2626', layer: 'mid' });
+      const plasticBlue = pool.getToon({ color: '#2563eb', layer: 'mid' });
+      batch.add(chromeMat, new THREE.BoxGeometry(w * 0.84, 0.04, d * 0.68), { pos: [0, h - 0.02, 0] });
+      for (const sx of [-w * 0.34, w * 0.34]) {
+        for (const sz of [-d * 0.26, d * 0.26]) {
+          batch.add(chromeMat, new THREE.CylinderGeometry(0.018, 0.018, h - 0.04, 7), {
+            pos: [sx, (h - 0.04) * 0.5, sz],
+          });
+        }
+      }
+      // Condiment set: chopsticks cup, chili sauce bottle, vinegar jar & tissue box
+      batch.add(plasticBlue, new THREE.CylinderGeometry(0.042, 0.036, 0.14, 8), { pos: [-0.22, h + 0.07, 0] });
+      batch.add(vermilion, new THREE.CylinderGeometry(0.026, 0.032, 0.15, 8), { pos: [-0.08, h + 0.075, -0.06] });
+      batch.add(cream, new THREE.CylinderGeometry(0.04, 0.04, 0.11, 8), { pos: [0.06, h + 0.055, -0.04] });
+      batch.add(whiteMat, new THREE.BoxGeometry(0.14, 0.06, 0.09), { pos: [0.22, h + 0.03, 0.04] });
+      // Two side plastic stools
+      for (const [idx, sz] of [[-d * 0.46], [d * 0.46]].entries()) {
+        const sMat = idx === 0 ? plasticRed : plasticBlue;
+        batch.add(sMat, new THREE.CylinderGeometry(0.16, 0.18, 0.44, 10), { pos: [0, 0.22, sz[0]] });
+      }
+      break;
+    }
+
+    case 'vn_pho_menu_board': {
+      // Classic red-and-gold Vietnamese pho wall menu board
+      batch.add(woodDark, new THREE.BoxGeometry(w + 0.06, h + 0.06, d), { pos: [0, 0, 0] });
+      const menuTex = getVietnameseSignTexture({
+        id: 'pho_bo_menu_wall',
+        badge: '★ THỰC ĐƠN ★',
+        title: 'PHỞ BÒ GIA TRUYỀN',
+        subtitle: 'Tái Chín 45K · Đặc Biệt 55K · Quẩy 10K',
+        bgHex: '#991b1b',
+        borderHex: '#facc15',
+        textHex: '#fde047',
+        subHex: '#fffbeb',
+        accentHex: '#ca8a04',
+      });
+      const menuFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ map: menuTex })
+      );
+      menuFace.name = `prop_${prop.id}_sign_front`;
+      menuFace.position.set(0, 0, d * 0.5 + 0.018);
+      menuFace.userData = { propId: prop.id, signTitle: 'PHỞ BÒ GIA TRUYỀN', fgOccluder: prop.fgOccluder };
+      g.add(menuFace);
+      break;
+    }
+
+    case 'vn_grocery_counter': {
+      // Classic Vietnamese neighborhood grocery glass counter + red Nhơn Hòa spring scale + candy jars
+      const glassTint = pool.getToon({ color: '#dbeafe', transparent: true, opacity: 0.45, layer: 'mid' });
+      const scaleRed = pool.getToon({ color: '#dc2626', layer: 'mid' });
+      const snackOrange = pool.getToon({ color: '#f97316', layer: 'mid' });
+      const snackYellow = pool.getToon({ color: '#eab308', layer: 'mid' });
+
+      batch.add(tealCloth, new THREE.BoxGeometry(w, h * 0.58, d), { pos: [0, h * 0.29, 0] });
+      batch.add(glassTint, new THREE.BoxGeometry(w * 0.96, h * 0.34, d * 0.94), { pos: [0, h * 0.76, 0] });
+      batch.add(chromeMat, new THREE.BoxGeometry(w, 0.04, d), { pos: [0, h * 0.94, 0] });
+      // Goods displayed inside glass showcase
+      for (let i = -3; i <= 3; i++) {
+        batch.add(i % 2 === 0 ? snackOrange : snackYellow, new THREE.BoxGeometry(0.20, 0.16, 0.28), {
+          pos: [i * 0.26, h * 0.68, 0.08],
+        });
+      }
+      // Iconic red Nhơn Hòa spring scale (cân Nhơn Hòa) on counter top
+      batch.add(scaleRed, new THREE.BoxGeometry(0.24, 0.22, 0.22), { pos: [w * 0.28, h * 0.96 + 0.11, 0] });
+      batch.add(whiteMat, new THREE.CylinderGeometry(0.085, 0.085, 0.03, 12), {
+        pos: [w * 0.28, h * 0.96 + 0.12, 0.12],
+        rot: [Math.PI * 0.5, 0, 0],
+      });
+      batch.add(chromeMat, new THREE.CylinderGeometry(0.15, 0.11, 0.04, 12), { pos: [w * 0.28, h * 0.96 + 0.25, 0] });
+      // Candy jars on left side
+      batch.add(glassTint, new THREE.CylinderGeometry(0.08, 0.08, 0.24, 9), { pos: [-w * 0.32, h * 0.96 + 0.12, 0.05] });
+      batch.add(vermilion, new THREE.CylinderGeometry(0.085, 0.085, 0.04, 9), { pos: [-w * 0.32, h * 0.96 + 0.25, 0.05] });
+
+      // Front plaque ("TẠP HÓA PHỐ CŨ")
+      const plaqueTex = getVietnameseSignTexture({
+        id: 'tap_hoa_counter_plaque',
+        title: 'TẠP HÓA PHỐ CŨ',
+        subtitle: 'Bánh Kẹo · Gia Vị · Nước Giải Khát',
+        bgHex: '#fef3c7',
+        borderHex: '#1d4ed8',
+        textHex: '#b91c1c',
+        subHex: '#1e3a8a',
+      });
+      const plaqueFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(w * 0.72, h * 0.36),
+        new THREE.MeshBasicMaterial({ map: plaqueTex })
+      );
+      plaqueFace.name = `prop_${prop.id}_sign_front`;
+      plaqueFace.position.set(0, h * 0.30, d * 0.5 + 0.018);
+      plaqueFace.userData = { propId: prop.id, signTitle: 'TẠP HÓA PHỐ CŨ', fgOccluder: prop.fgOccluder };
+      g.add(plaqueFace);
+      break;
+    }
+
+    case 'vn_grocery_snack_shelf': {
+      // Multi-tier Vietnamese grocery steel rack stocked with colorful instant-noodle cartons & snack packs
+      const itemMats = [
+        pool.getToon({ color: '#ef4444', layer: 'mid' }),
+        pool.getToon({ color: '#f59e0b', layer: 'mid' }),
+        pool.getToon({ color: '#22c55e', layer: 'mid' }),
+        pool.getToon({ color: '#3b82f6', layer: 'mid' }),
+        pool.getToon({ color: '#ec4899', layer: 'mid' }),
+      ];
+      // Vertical steel frame posts
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          batch.add(chromeMat, new THREE.BoxGeometry(0.04, h, 0.04), {
+            pos: [sx * (w * 0.48), h * 0.5, sz * (d * 0.44)],
+          });
+        }
+      }
+      // 4 tiers of shelves packed with colorful grocery boxes & bottles
+      const tiers = 4;
+      for (let t = 0; t < tiers; t++) {
+        const ty = 0.24 + t * ((h - 0.46) / (tiers - 1));
+        batch.add(chromeMat, new THREE.BoxGeometry(w * 0.96, 0.035, d * 0.92), { pos: [0, ty, 0] });
+        const cols = Math.max(4, Math.floor(w / 0.28));
+        for (let c = 0; c < cols; c++) {
+          const cx = -w * 0.40 + (c / Math.max(1, cols - 1)) * (w * 0.80);
+          const itemMat = itemMats[(t * 3 + c) % itemMats.length]!;
+          if (t === 3) {
+            // Top shelf drink bottles
+            batch.add(itemMat, new THREE.CylinderGeometry(0.042, 0.042, 0.24, 8), {
+              pos: [cx, ty + 0.14, 0],
+            });
+          } else {
+            // Instant noodle cartons & snack boxes
+            batch.add(itemMat, new THREE.BoxGeometry(0.20, 0.22 + ((c + t) % 2) * 0.05, d * 0.64), {
+              pos: [cx, ty + 0.13, 0],
+            });
+          }
+        }
+      }
+      break;
+    }
+
+    case 'vn_taphoa_sign_board': {
+      // Classic retro Vietnamese corner grocery signboard ("TẠP HÓA TỔNG HỢP")
+      batch.add(woodDark, new THREE.BoxGeometry(w + 0.06, h + 0.06, d), { pos: [0, 0, 0] });
+      const signTex = getVietnameseSignTexture({
+        id: 'tap_hoa_tong_hop_wall',
+        badge: '★ UY TÍN - GIÁ RẺ ★',
+        title: 'TẠP HÓA TỔNG HỢP',
+        subtitle: 'Bánh Kẹo · Nước Ngọt · Mì Gói · Thẻ Cào',
+        bgHex: '#fef08a',
+        borderHex: '#1d4ed8',
+        textHex: '#dc2626',
+        subHex: '#1e3a8a',
+        accentHex: '#2563eb',
+      });
+      const signFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ map: signTex })
+      );
+      signFace.name = `prop_${prop.id}_sign_front`;
+      signFace.position.set(0, 0, d * 0.5 + 0.018);
+      signFace.userData = { propId: prop.id, signTitle: 'TẠP HÓA TỔNG HỢP', fgOccluder: prop.fgOccluder };
+      g.add(signFace);
+      break;
+    }
+
+    case 'vn_banyan_tree': {
+      // Ancient Vietnamese cây đa banyan tree with gnarled buttress trunk, hanging aerial roots & sprawling canopy
+      const barkMat = pool.getToon({ color: '#5c4033', layer: 'mid' });
+      const canopyMid = pool.getToon({ color: '#2f6a37', layer: 'mid' });
+      const canopyBright = pool.getToon({ color: '#458747', layer: 'mid' });
+
+      // Wide central trunk + 4 flaring buttress roots
+      batch.add(barkMat, new THREE.CylinderGeometry(0.32, 0.56, h * 0.56, 10), { pos: [0, h * 0.28, 0] });
+      for (let i = 0; i < 4; i++) {
+        const ang = (i / 4) * Math.PI * 2 + 0.35;
+        batch.add(barkMat, new THREE.CylinderGeometry(0.10, 0.22, h * 0.32, 7), {
+          pos: [Math.cos(ang) * 0.44, h * 0.16, Math.sin(ang) * 0.44],
+          rot: [Math.sin(ang) * 0.32, 0, -Math.cos(ang) * 0.32],
+        });
+      }
+      // Spreading banyan boughs & iconic hanging aerial roots (rễ đa buông)
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2;
+        const bx = Math.cos(ang) * (w * 0.30);
+        const bz = Math.sin(ang) * (d * 0.30);
+        batch.add(barkMat, new THREE.CylinderGeometry(0.08, 0.14, 1.35, 7), {
+          pos: [bx * 0.65, h * 0.54, bz * 0.65],
+          rot: [Math.sin(ang) * 0.65, 0, -Math.cos(ang) * 0.65],
+        });
+        // Hanging aerial root curtains
+        batch.add(woodDark, new THREE.CylinderGeometry(0.022, 0.014, h * 0.46, 5), {
+          pos: [bx, h * 0.34, bz],
+        });
+      }
+      // Multi-layered broad banyan foliage crown
+      batch.add(leafDark, new THREE.DodecahedronGeometry(w * 0.44, 1), { pos: [0, h * 0.76, 0] });
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2 + 0.2;
+        batch.add(i % 2 === 0 ? canopyMid : canopyBright, new THREE.DodecahedronGeometry(w * 0.30, 1), {
+          pos: [Math.cos(ang) * w * 0.32, h * 0.72 + (i % 2) * 0.22, Math.sin(ang) * d * 0.32],
+        });
+      }
+      break;
+    }
+
+    case 'vn_ferry_hut': {
+      // Rustic Vietnamese countryside thatched ferry waiting hut (chòi lá bến đò)
+      const bambooMat = pool.getToon({ color: '#9c7c46', layer: 'mid' });
+      const thatchMat = pool.getToon({ color: '#b58d4c', layer: 'mid' });
+      const thatchDark = pool.getToon({ color: '#8a6835', layer: 'mid' });
+
+      // 4 bamboo corner posts + top eaves frame
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1, 1]) {
+          batch.add(bambooMat, new THREE.CylinderGeometry(0.055, 0.065, h * 0.72, 8), {
+            pos: [sx * (w * 0.42), h * 0.36, sz * (d * 0.40)],
+          });
+        }
+      }
+      batch.add(bambooMat, new THREE.BoxGeometry(w * 0.90, 0.08, 0.08), { pos: [0, h * 0.70, d * 0.40] });
+      batch.add(bambooMat, new THREE.BoxGeometry(w * 0.90, 0.08, 0.08), { pos: [0, h * 0.70, -d * 0.40] });
+      // Steeply pitched thatched palm-leaf roof (mái lá)
+      batch.add(thatchMat, new THREE.ConeGeometry(Math.max(w, d) * 0.76, h * 0.36, 4), {
+        pos: [0, h * 0.86, 0],
+        rot: [0, Math.PI * 0.25, 0],
+      });
+      batch.add(thatchDark, new THREE.BoxGeometry(w * 0.96, 0.09, 0.14), { pos: [0, h * 0.98, 0] });
+      // Interior bamboo bench & ceramic tea set + hanging rustic lantern
+      batch.add(bambooMat, new THREE.BoxGeometry(w * 0.68, 0.06, 0.44), { pos: [0, 0.46, -d * 0.16] });
+      batch.add(ceramic, new THREE.CylinderGeometry(0.075, 0.085, 0.16, 9), { pos: [0.18, 0.56, -d * 0.16] });
+      batch.add(warmGlow, new THREE.CylinderGeometry(0.07, 0.085, 0.18, 8), { pos: [0, h * 0.62, d * 0.18] });
+      break;
+    }
+
+    case 'vn_wooden_ferry_boat': {
+      // Classic Vietnamese wooden sampan ferry boat (thuyền đò gỗ) with woven bamboo canopy arch (mui thuyền)
+      const hullWood = pool.getToon({ color: '#6b4423', layer: 'mid' });
+      const canopyWoven = pool.getToon({ color: '#b58d52', layer: 'mid' });
+      // Main boat hull + upturned bow & stern
+      batch.add(hullWood, new THREE.BoxGeometry(w * 0.76, 0.36, d * 0.68), { pos: [0, 0.20, 0] });
+      batch.add(hullWood, new THREE.ConeGeometry(w * 0.44, d * 0.24, 4), {
+        pos: [0, 0.28, d * 0.42],
+        rot: [Math.PI * 0.46, Math.PI * 0.25, 0],
+      });
+      batch.add(hullWood, new THREE.ConeGeometry(w * 0.44, d * 0.24, 4), {
+        pos: [0, 0.28, -d * 0.42],
+        rot: [-Math.PI * 0.46, Math.PI * 0.25, 0],
+      });
+      // Wooden cross-thwart benches
+      for (const tz of [-d * 0.18, 0.16]) {
+        batch.add(oakLight, new THREE.BoxGeometry(w * 0.72, 0.05, 0.24), { pos: [0, 0.40, tz] });
+      }
+      // Woven bamboo rain canopy arch (mui thuyền)
+      batch.add(canopyWoven, new THREE.CylinderGeometry(w * 0.42, w * 0.44, d * 0.34, 10, 1, true, 0, Math.PI), {
+        pos: [0, 0.42, -d * 0.08],
+        rot: [Math.PI * 0.5, 0, Math.PI * 0.5],
+      });
+      // Long wooden sculling oar resting across gunwale
+      batch.add(oakLight, new THREE.CylinderGeometry(0.025, 0.025, d * 0.62, 7), {
+        pos: [w * 0.30, 0.46, 0.22],
+        rot: [Math.PI * 0.48, 0.12, 0],
+      });
+      break;
+    }
+
+    case 'vn_bendo_signpost': {
+      // Rustic countryside twin-post wooden ferry signboard ("BẾN ĐÒ QUÊ") with tiled mini-eave cap
+      const tileRed = pool.getToon({ color: '#9a3412', layer: 'mid' });
+      for (const sx of [-w * 0.42, w * 0.42]) {
+        batch.add(woodDark, new THREE.CylinderGeometry(0.05, 0.06, h * 0.94, 8), { pos: [sx, h * 0.47, 0] });
+      }
+      // Small protective tiled mini-roof cap
+      batch.add(tileRed, new THREE.BoxGeometry(w * 1.12, 0.12, d * 1.25), {
+        pos: [0, h * 0.95, 0],
+        rot: [0.12, 0, 0],
+      });
+      // Wooden sign board backing
+      const boardW = w * 0.92;
+      const boardH = 0.62;
+      const boardY = h * 0.72;
+      batch.add(woodWarm, new THREE.BoxGeometry(boardW + 0.06, boardH + 0.06, 0.08), {
+        pos: [0, boardY, 0],
+      });
+      const bendoTex = getVietnameseSignTexture({
+        id: 'ben_do_que_signpost',
+        badge: '★ LÀNG QUÊ VIỆT ★',
+        title: 'BẾN ĐÒ QUÊ',
+        subtitle: 'Đò Ngang Qua Sông · Sáng - Chiều',
+        bgHex: '#fef3c7',
+        borderHex: '#78350f',
+        textHex: '#7c2d12',
+        subHex: '#166534',
+        accentHex: '#92400e',
+      });
+      const bendoFace = new THREE.Mesh(
+        new THREE.PlaneGeometry(boardW, boardH),
+        new THREE.MeshBasicMaterial({ map: bendoTex })
+      );
+      bendoFace.name = `prop_${prop.id}_sign_front`;
+      bendoFace.position.set(0, boardY, 0.056);
+      bendoFace.userData = { propId: prop.id, signTitle: 'BẾN ĐÒ QUÊ', fgOccluder: prop.fgOccluder };
+      g.add(bendoFace);
       break;
     }
 

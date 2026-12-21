@@ -180,6 +180,9 @@ export function buildAssetMesh3D(
     umbrellaPanels: [],
     emissiveMaterials: [mats.emissive, mats.emissiveRed, mats.emissiveBlue, mats.emissiveWarm],
     lights: [],
+    smokePlumes: [],
+    fireFlames: [],
+    waterStreams: [],
   };
 
   const buildCtx: BuildContext3D = {
@@ -319,18 +322,31 @@ export function animateAssetMesh3D(
   const barkPulse = state === 'bark' ? Math.max(0, Math.sin(t * 11)) : 0;
   const pantOsc = state === 'pant' ? 0.5 + 0.5 * Math.sin(t * 16) : 0;
 
-  // Body vertical bounce / hop / breathing
+  const isGroundedStatic =
+    Boolean(parts.groundedIdle) ||
+    parts.wheels.length > 0 ||
+    parts.doors.length > 0 ||
+    parts.smokePlumes.length > 0 ||
+    parts.fireFlames.length > 0 ||
+    parts.waterStreams.length > 0;
+
+  // Body vertical bounce / hop / breathing (grounded furniture, tables, vehicles, and elemental structures stay planted!)
   if (state === 'jump') {
     parts.bodyGroup.position.y = Math.abs(Math.sin(t * 5.5)) * 0.42;
   } else if (state === 'bark') {
     parts.bodyGroup.position.y = barkPulse * 0.085;
-  } else if (state === 'sleep') {
+  } else if (state === 'sleep' || state === 'deactivate') {
     parts.bodyGroup.position.y = 0;
   } else if (state === 'roll_over') {
     // Gentle lateral roll sway on floor
     parts.bodyGroup.position.y = 0.02 + Math.abs(Math.sin(t * 3.0)) * 0.03;
   } else if (isMoving) {
-    parts.bodyGroup.position.y = Math.abs(Math.sin(phase)) * 0.055;
+    parts.bodyGroup.position.y =
+      parts.wheels.length > 0
+        ? Math.abs(Math.sin(phase * 1.5)) * 0.012
+        : Math.abs(Math.sin(phase)) * 0.055;
+  } else if (isGroundedStatic) {
+    parts.bodyGroup.position.y = 0;
   } else {
     parts.bodyGroup.position.y = Math.sin(t * 2.5) * 0.014;
   }
@@ -554,15 +570,251 @@ export function animateAssetMesh3D(
     w.rotation.x = isMoving || state === 'rotate' ? t * 9.5 : 0;
   });
 
-  // Rotors (fan blades, washing drum, sun rays, clock hands, drill bit, ball)
+  // Rotors: axis-aware spinning (horizontal Y for DJ vinyl platters, crane jib, bee swarms, halos; Z for fans, drums, wind turbines)
   parts.rotors.forEach((r) => {
     const active = state !== 'deactivate';
-    r.rotation.z = active ? t * (state === 'activate' || state === 'rotate' ? 12 : 4.5) : 0;
+    const axis = r.userData?.spinAxis === 'x' || r.userData?.spinAxis === 'y' ? r.userData.spinAxis : 'z';
+    const speedFactor = typeof r.userData?.spinSpeed === 'number' ? r.userData.spinSpeed : 1;
+    const mode = typeof r.userData?.spinMode === 'string' ? r.userData.spinMode : 'continuous';
+
+    let angle = 0;
+    if (active) {
+      if (mode === 'oscillate') {
+        const amp = typeof r.userData?.oscAmp === 'number' ? r.userData.oscAmp : 0.85;
+        const oscRate = state === 'activate' || state === 'rotate' || state === 'interact' ? 1.45 : 0.62;
+        angle = Math.sin(t * oscRate * Math.max(0.25, Math.abs(speedFactor) * 4)) * amp;
+      } else if (mode === 'scratch' && state === 'interact') {
+        // Authentic DJ vinyl cue-and-scratch motion (forward play + crisp back-and-forth rub on Y axis)
+        angle = t * 2.4 * speedFactor + Math.sin(t * 13.5) * 0.65 + Math.sin(t * 27) * 0.18;
+      } else {
+        const baseRate = state === 'activate' || state === 'rotate' ? 10.5 : state === 'interact' ? 7.2 : 4.2;
+        angle = t * baseRate * speedFactor;
+      }
+    }
+
+    r.rotation.set(
+      axis === 'x' ? angle : 0,
+      axis === 'y' ? angle : 0,
+      axis === 'z' ? angle : 0
+    );
   });
 
-  // Swaying foliage / clouds / ripples / steam
-  parts.swayParts.forEach((s) => {
-    s.rotation.z = Math.sin(t * (state === 'interact' ? 5.2 : 2.1)) * 0.07;
+  // Natural layered swaying for foliage, pendulums, clouds, and beat-reactive DJ EQ bars
+  parts.swayParts.forEach((s, idx) => {
+    const swayKind = typeof s.userData?.swayKind === 'string' ? s.userData.swayKind : 'default';
+    if (swayKind === 'eq_bar') {
+      const baseY = typeof s.userData?.baseY === 'number' ? s.userData.baseY : 0.34;
+      const baseH = typeof s.userData?.baseHeight === 'number' ? s.userData.baseHeight : 0.24;
+      const ph = typeof s.userData?.phase === 'number' ? s.userData.phase : idx * 1.1;
+      const active = state !== 'deactivate';
+      const energy =
+        !active
+          ? 0.14
+          : state === 'activate' || state === 'interact'
+            ? 0.32 + Math.abs(Math.sin(t * 7.5 + ph)) * 0.65 + Math.abs(Math.sin(t * 14.2 + ph * 1.7)) * 0.32
+            : 0.28 + Math.abs(Math.sin(t * 3.8 + ph)) * 0.42;
+      s.scale.set(1, energy, 1);
+      s.position.y = baseY + (baseH * energy) * 0.5;
+      s.rotation.set(0, 0, 0);
+    } else if (swayKind === 'tree') {
+      const windAmp = state === 'interact' || state === 'smoke_rise' ? 0.085 : 0.042;
+      const windRate = state === 'interact' ? 3.4 : 1.75;
+      s.rotation.z = Math.sin(t * windRate + idx * 0.7) * windAmp + Math.sin(t * windRate * 2.13 + idx) * (windAmp * 0.35);
+      s.rotation.x = Math.cos(t * windRate * 0.85 + idx * 0.5) * (windAmp * 0.55);
+    } else if (swayKind === 'pendulum') {
+      const amp = state === 'interact' ? 0.18 : 0.075;
+      const rate = state === 'interact' ? 4.2 : 2.2;
+      s.rotation.z = Math.sin(t * rate) * amp;
+      s.rotation.x = Math.sin(t * rate * 0.5 + 0.8) * (amp * 0.3);
+    } else {
+      const rate = state === 'interact' ? 4.6 : 1.95;
+      const amp = state === 'interact' ? 0.085 : 0.05;
+      s.rotation.z = Math.sin(t * rate + idx * 0.5) * amp + Math.sin(t * rate * 1.73) * (amp * 0.3);
+    }
+  });
+
+  // Rising smoke, hot steam, volcanic ash & cauldron vapor (smoke_rise / activate / fire_burn / idle)
+  parts.smokePlumes.forEach((puff, idx) => {
+    if (state === 'deactivate') {
+      puff.visible = false;
+      return;
+    }
+    puff.visible = true;
+    const baseX = typeof puff.userData?.baseX === 'number' ? puff.userData.baseX : 0;
+    const baseY = typeof puff.userData?.baseY === 'number' ? puff.userData.baseY : 0.3;
+    const baseZ = typeof puff.userData?.baseZ === 'number' ? puff.userData.baseZ : 0;
+    const riseH = typeof puff.userData?.riseH === 'number' ? puff.userData.riseH : 0.5;
+    const driftR = typeof puff.userData?.driftR === 'number' ? puff.userData.driftR : 0.07;
+    const driftZ = typeof puff.userData?.driftZ === 'number' ? puff.userData.driftZ : 0;
+    const ph = typeof puff.userData?.phase === 'number' ? puff.userData.phase : idx * 0.2;
+    const baseScale = typeof puff.userData?.baseScale === 'number' ? puff.userData.baseScale : 1;
+    const baseOpacity = typeof puff.userData?.baseOpacity === 'number' ? puff.userData.baseOpacity : 0.45;
+
+    const boost = state === 'smoke_rise' ? 1.55 : state === 'fire_burn' || state === 'activate' || isMoving ? 1.25 : 0.72;
+    const u = ((t * 0.58 * boost + ph) % 1 + 1) % 1;
+    const angle = u * Math.PI * 2.4 + idx * 1.3;
+    const spread = (0.35 + u * 0.95) * (state === 'smoke_rise' ? 1.25 : 1);
+
+    puff.position.set(
+      baseX + Math.cos(angle) * driftR * spread,
+      baseY + u * riseH * (state === 'smoke_rise' ? 1.28 : 1),
+      baseZ + Math.sin(angle) * driftR * spread + u * driftZ
+    );
+    // Smooth grow-in -> billow -> dissipate envelope (sin curve fades cleanly to near-zero at peak)
+    const env = Math.sin(u * Math.PI);
+    const s = baseScale * (0.42 + u * 0.92) * (0.25 + 0.75 * env) * (state === 'smoke_rise' ? 1.18 : 1);
+    puff.scale.set(s, s * (0.95 + u * 0.25), s);
+    puff.rotation.set(u * 1.1, u * 1.8 + idx, u * 0.6);
+
+    const mat = (puff as THREE.Mesh).material;
+    if (mat && !Array.isArray(mat) && 'opacity' in mat && mat.transparent) {
+      (mat as THREE.MeshStandardMaterial).opacity = Math.max(0.02, baseOpacity * env * (state === 'smoke_rise' ? 1.2 : 0.92));
+    }
+  });
+
+  // Flickering fire flames & rising glowing sparks/embers (fire_burn / activate / smoke_rise / idle)
+  parts.fireFlames.forEach((flame, idx) => {
+    if (state === 'deactivate') {
+      flame.visible = false;
+      return;
+    }
+    flame.visible = true;
+    const baseX = typeof flame.userData?.baseX === 'number' ? flame.userData.baseX : 0;
+    const baseY = typeof flame.userData?.baseY === 'number' ? flame.userData.baseY : 0.2;
+    const baseZ = typeof flame.userData?.baseZ === 'number' ? flame.userData.baseZ : 0;
+    const ph = typeof flame.userData?.phase === 'number' ? flame.userData.phase : idx * 1.3;
+
+    if (flame.userData?.isEmber) {
+      const riseH = typeof flame.userData?.riseH === 'number' ? flame.userData.riseH : 0.7;
+      const driftR = typeof flame.userData?.driftR === 'number' ? flame.userData.driftR : 0.12;
+      const rate = state === 'fire_burn' || state === 'activate' ? 1.15 : 0.68;
+      const u = ((t * rate + ph) % 1 + 1) % 1;
+      const swirl = u * Math.PI * 3.2 + idx * 1.9;
+      flame.position.set(
+        baseX + Math.cos(swirl) * driftR * (0.4 + u * 0.85),
+        baseY + u * riseH * (state === 'fire_burn' ? 1.25 : 1),
+        baseZ + Math.sin(swirl) * driftR * (0.4 + u * 0.85)
+      );
+      const sparkScale = Math.max(0.15, (1 - u) * (state === 'fire_burn' ? 1.35 : 0.95));
+      flame.scale.set(sparkScale, sparkScale * 1.3, sparkScale);
+    } else {
+      const fSpeed = typeof flame.userData?.flickerSpeed === 'number' ? flame.userData.flickerSpeed : 10;
+      const inverted = Boolean(flame.userData?.inverted);
+      const intensity = state === 'fire_burn' ? 1.35 : state === 'activate' ? 1.2 : 0.85;
+      const rate = state === 'fire_burn' || state === 'activate' ? fSpeed * 1.25 : fSpeed * 0.78;
+      const wave1 = Math.sin(t * rate + ph);
+      const wave2 = Math.sin(t * rate * 1.67 + ph * 2.3);
+      const wave3 = Math.cos(t * rate * 0.53 + ph);
+
+      const stretchY = Math.max(0.55, intensity * (0.94 + wave1 * 0.16 + wave2 * 0.1));
+      const squeezeXZ = 1 / Math.sqrt(stretchY);
+      flame.scale.set(squeezeXZ, stretchY, squeezeXZ);
+      flame.position.set(
+        baseX + wave3 * 0.012,
+        baseY + (inverted ? -(stretchY - 1) * 0.05 : (stretchY - 1) * 0.065),
+        baseZ + wave2 * 0.01
+      );
+      flame.rotation.set(
+        (inverted ? Math.PI : 0) + wave2 * 0.11,
+        t * 1.8 + ph,
+        wave1 * 0.15
+      );
+    }
+  });
+
+  // Flowing water (gravity waterfalls, parabolic pump jets, splash foam, expanding ripples, stream shimmer, floating lotus)
+  parts.waterStreams.forEach((el, idx) => {
+    const kind = typeof el.userData?.kind === 'string' ? el.userData.kind : 'cascade';
+    const baseX = typeof el.userData?.baseX === 'number' ? el.userData.baseX : 0;
+    const baseY = typeof el.userData?.baseY === 'number' ? el.userData.baseY : 0.1;
+    const baseZ = typeof el.userData?.baseZ === 'number' ? el.userData.baseZ : 0;
+    const ph = typeof el.userData?.phase === 'number' ? el.userData.phase : idx * 0.25;
+    const baseScale = typeof el.userData?.baseScale === 'number' ? el.userData.baseScale : 1;
+    const baseOpacity = typeof el.userData?.baseOpacity === 'number' ? el.userData.baseOpacity : 0.7;
+
+    if (state === 'deactivate') {
+      if (kind !== 'float') {
+        el.visible = false;
+      } else {
+        el.position.set(baseX, baseY, baseZ);
+        el.rotation.set(0, 0, 0);
+      }
+      return;
+    }
+    el.visible = true;
+    const flowBoost = state === 'water_flow' ? 1.55 : state === 'activate' ? 1.25 : 0.85;
+
+    if (kind === 'cascade') {
+      const dropH = typeof el.userData?.dropH === 'number' ? el.userData.dropH : 0.8;
+      const u = ((t * 1.35 * flowBoost + ph) % 1 + 1) % 1;
+      // Gravity-accelerated descent (y = baseY - dropH * u^2) + vertical elongation as velocity grows
+      el.position.set(
+        baseX + Math.sin(u * Math.PI * 2 + idx) * 0.015,
+        baseY - dropH * (u * u),
+        baseZ + u * 0.055
+      );
+      const env = Math.sin(u * Math.PI);
+      const sy = baseScale * (0.7 + u * 0.95) * (0.45 + 0.55 * env);
+      const sxz = baseScale * (0.95 - u * 0.22);
+      el.scale.set(sxz, sy, sxz);
+    } else if (kind === 'arc') {
+      const arcR = typeof el.userData?.arcR === 'number' ? el.userData.arcR : 0.22;
+      const u = ((t * 1.45 * flowBoost + ph) % 1 + 1) % 1;
+      const theta = Math.PI * (1 - u);
+      el.position.set(
+        baseX + Math.cos(theta) * arcR,
+        baseY + Math.sin(theta) * arcR,
+        baseZ
+      );
+      const s = baseScale * (0.75 + Math.sin(u * Math.PI) * 0.45);
+      el.scale.set(s * 1.15, s * 0.88, s);
+    } else if (kind === 'splash') {
+      const u = ((t * 1.9 * flowBoost + ph) % 1 + 1) % 1;
+      const hop = Math.sin(u * Math.PI);
+      el.position.set(
+        baseX + Math.cos(idx * 2.1) * 0.03 * hop,
+        baseY + hop * (state === 'water_flow' ? 0.11 : 0.065),
+        baseZ + Math.sin(idx * 2.1) * 0.03 * hop
+      );
+      const s = baseScale * (0.78 + hop * 0.42);
+      el.scale.set(s, s * (0.85 + hop * 0.3), s);
+    } else if (kind === 'ripple') {
+      const u = ((t * 0.65 * flowBoost + ph) % 1 + 1) % 1;
+      const rad = baseScale * (0.32 + u * 1.05);
+      el.position.set(baseX, baseY, baseZ);
+      el.scale.set(rad, rad, 1);
+      const mat = (el as THREE.Mesh).material;
+      if (mat && !Array.isArray(mat) && 'opacity' in mat && mat.transparent) {
+        (mat as THREE.MeshStandardMaterial).opacity = Math.max(0.03, baseOpacity * (1 - u) * Math.min(1, u * 4));
+      }
+    } else if (kind === 'stream_x') {
+      const flowDist = typeof el.userData?.flowDist === 'number' ? el.userData.flowDist : 1.2;
+      const u = ((t * 0.72 * flowBoost + ph) % 1 + 1) % 1;
+      const env = Math.sin(u * Math.PI);
+      el.position.set(
+        baseX + u * flowDist,
+        baseY + Math.sin(t * 4.5 + idx) * 0.004,
+        baseZ + Math.sin(u * Math.PI * 2 + idx) * 0.035
+      );
+      el.scale.set(0.65 + env * 0.65, 1, 0.8 + env * 0.3);
+      const mat = (el as THREE.Mesh).material;
+      if (mat && !Array.isArray(mat) && 'opacity' in mat && mat.transparent) {
+        (mat as THREE.MeshStandardMaterial).opacity = Math.max(0.03, baseOpacity * env);
+      }
+    } else if (kind === 'float') {
+      const waveRate = state === 'water_flow' ? 3.8 : 2.1;
+      const amp = state === 'water_flow' ? 0.022 : 0.011;
+      el.position.set(
+        baseX + Math.sin(t * waveRate * 0.6 + ph) * 0.02,
+        baseY + Math.sin(t * waveRate + ph) * amp,
+        baseZ + Math.cos(t * waveRate * 0.5 + ph) * 0.015
+      );
+      el.rotation.set(
+        Math.sin(t * waveRate * 0.85 + ph) * 0.06,
+        Math.sin(t * waveRate * 0.35 + ph) * 0.12,
+        Math.cos(t * waveRate * 0.75 + ph) * 0.06
+      );
+    }
   });
 
   // Hinged doors / gift lids / laptop lids (explicit open & close support!)
@@ -582,13 +834,16 @@ export function animateAssetMesh3D(
   const isLit = state !== 'deactivate' && state !== 'close';
   for (const em of parts.emissiveMaterials) {
     em.emissiveIntensity = isLit
-      ? state === 'activate' || state === 'bark'
-        ? 1.0 + Math.sin(t * 14) * 0.32
-        : 0.62
+      ? state === 'fire_burn'
+        ? 1.15 + Math.sin(t * 17) * 0.28 + Math.sin(t * 29) * 0.14
+        : state === 'activate' || state === 'bark'
+          ? 1.0 + Math.sin(t * 14) * 0.32
+          : 0.62
       : 0.02;
   }
   parts.lights.forEach((l) => {
-    if (state === 'activate') {
+    if (parts.fireFlames.includes(l)) return; // Fire flame tongues manage their own volume-conserving scale!
+    if (state === 'activate' || state === 'fire_burn') {
       const pulse = 1 + Math.sin(t * 14) * 0.07;
       l.scale.set(pulse, pulse, pulse);
     } else {
