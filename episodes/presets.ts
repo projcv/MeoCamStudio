@@ -8,6 +8,7 @@ import redLightParadoxShortRaw from './red-light-paradox-short/script.md?raw';
 import fullInteractionAudit80sRaw from './full-interaction-audit-80s/script.md?raw';
 import vietlottXacSuat3dRaw from './vietlott-xac-suat-3d/script.md?raw';
 import mirrorHorseRaceRaw from './mirror-horse-race/script.md?raw';
+import spaceSunVanishRaw from './space-sun-vanish-60fps/script.md?raw';
 
 export interface EpisodePreset {
   slug: string;
@@ -76,5 +77,11 @@ export const EPISODE_PRESETS: readonly EpisodePreset[] = [
     label: 'Chiếc Gương Gian Lận Trường Đua Ngựa — 100 Ăn 1 (9:16)',
     pack: 'storytelling',
     markdown: mirrorHorseRaceRaw,
+  },
+  {
+    slug: 'space-sun-vanish-60fps',
+    label: 'Vũ Trụ 3D 60fps — Nếu Mặt Trời Bỗng Biến Mất Ngay Lúc Này? (9:16)',
+    pack: 'storytelling',
+    markdown: spaceSunVanishRaw,
   },
 ];
