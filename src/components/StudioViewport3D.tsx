@@ -25,6 +25,7 @@ import {
 import { drawExplainerDiagramOnCanvas } from '../studio/explainerDiagram';
 import {
   checkFfmpegServerAvailable,
+  computeRecommendedBitrate,
   exportFfmpegMp4,
   exportSeekableMp4,
   isWebCodecsMp4Supported,
@@ -53,6 +54,11 @@ import {
   type DynamicColliderBody,
 } from '../../studio-core/src/engine/physics/PathTrafficPhysics3D';
 import { applyStatefulSubPartAnimation } from '../../studio-core/src/engine/props/DiegeticSurface3D';
+import {
+  ExplainerDiagram3DStage,
+  shouldRenderDiagramIn3D,
+} from '../../studio-core/src/engine/props/ExplainerDiagram3D';
+import { playDiagramTingChime } from '../studio/diagramChimeAudio';
 import { WorkshopStage3D } from '../../studio-core/src/engine/creator/WorkshopStage3D';
 import { OcclusionFadeController } from '../../studio-core/src/engine/creator/occlusionFade';
 import {
@@ -166,7 +172,6 @@ export interface LookDevSettings {
   lineBoil: boolean;
   fx2d: boolean;
   postFx: boolean;
-  rigStyle?: 'auto' | RigStyleId;
 }
 
 export interface RenderTelemetry {
@@ -215,6 +220,7 @@ export interface RenderedEpisodeVideo {
   width: number;
   height: number;
   totalFrames: number;
+  fps?: number;
 }
 
 export interface StudioViewportHandle {
@@ -350,6 +356,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           ttsAudioMap?: TtsAudioMap;
           plan?: ShotPlan;
           qualityTier?: QualityTier;
+          highFpsSmooth?: boolean;
         }
       ) => void;
       resetForExport: () => void;
@@ -524,6 +531,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
       const weatherController = new WeatherController3D(propsRef.current.qualityTier);
       weatherController.group.visible = false;
       scene.add(weatherController.group);
+      const diagram3DStage = new ExplainerDiagram3DStage();
+      scene.add(diagram3DStage.root);
       const stageThrownPropSlot = new THREE.Group();
       stageThrownPropSlot.name = 'stage_thrown_prop_slot';
       stageThrownPropSlot.visible = false;
@@ -536,17 +545,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
 
       const getOrBuildActor = (
         speakerId: string,
-        tier: QualityTier,
-        rigStyle: RigStyleId = 'chibi_classic',
-        rigStyleForced = false
+        tier: QualityTier
       ): Actor3DRig => {
         const customMatch = propsRef.current.customCharacters?.find(
           (c) => c.spec.id === speakerId
         );
-        const resolvedRigStyle: RigStyleId =
-          !rigStyleForced && customMatch?.spec.rigStyle
-            ? customMatch.spec.rigStyle
-            : rigStyle;
+        const resolvedRigStyle: RigStyleId = 'capsule_noodle';
         let spec: CharacterSpec;
         let cacheKey = speakerId;
 
@@ -742,6 +746,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           ttsAudioMap?: TtsAudioMap;
           plan?: ShotPlan;
           qualityTier?: QualityTier;
+          highFpsSmooth?: boolean;
         }
       ) => {
         const p = propsRef.current;
@@ -782,6 +787,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         if (mode !== 'stage') {
           activeStageLightingSceneKey = '';
           stageRimLight.visible = false;
+          diagram3DStage.hide();
         }
 
         if (mode === 'character') {
@@ -2124,19 +2130,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             ? [{ startFrame: shot.time.start_frame, endFrame: shot.time.start_frame + 7 }]
             : undefined;
         const actorFrame = resolveActorSampleFrame(frame, {
-          enabled: p.lookDev.steppedTwos,
+          enabled: renderOverrides?.highFpsSmooth ? false : p.lookDev.steppedTwos,
           fastWindows,
         });
 
-        // Resolve effective rig style (live UI override > episode frontmatter > classic chibi default)
-        const planForRig = renderOverrides?.plan ?? p.plan;
-        const rigStyleForced = Boolean(p.lookDev.rigStyle && p.lookDev.rigStyle !== 'auto');
-        const effectiveRigStyle: RigStyleId = rigStyleForced
-          ? (p.lookDev.rigStyle as RigStyleId)
-          : (planForRig.rig_style ?? 'chibi_classic');
-
-        // Primary speaker rig
-        const primaryActor = getOrBuildActor(shot.speaker, tier, effectiveRigStyle, rigStyleForced);
+        // Universal Capsule-Noodle 3D Primary Speaker Rig
+        const primaryActor = getOrBuildActor(shot.speaker, tier);
         primaryActor.root.visible = true;
         primaryActor.root.scale.setScalar(stageScale);
         primaryActor.setDirectionalShadow(stageKeyDir);
@@ -2261,49 +2260,100 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             const driverSeatLocal = item.built.parts.bodyGroup.userData.driverSeatLocal as
               | readonly [number, number, number]
               | undefined;
+            const hasDismountAct =
+              targetRole === 'speaker' &&
+              Boolean(shot.act?.some((s) => s.verb === 'dismount'));
+            const dismountExit01 = hasDismountAct
+              ? THREE.MathUtils.clamp(1 - (interactionState?.sitBlend ?? 1), 0, 1)
+              : 0;
+            const stepOutSmooth =
+              dismountExit01 * dismountExit01 * (3 - 2 * dismountExit01);
+
+            const cosY = Math.cos(item.yawRad);
+            const sinY = Math.sin(item.yawRad);
+            let seatPos: THREE.Vector3;
+            let seatHeightVal: number;
             if (hasHollowCabin && driverSeatLocal) {
               // Mount actor directly onto the hollow cabin driver bucket seat in the moving vehicle's world frame!
               const sx = driverSeatLocal[0] * item.tf.scale * meterToStage;
               const sy = driverSeatLocal[1] * item.tf.scale * meterToStage;
               const sz = driverSeatLocal[2] * item.tf.scale * meterToStage;
-              const cosY = Math.cos(item.yawRad);
-              const sinY = Math.sin(item.yawRad);
               const seatWorldX = item.worldPos.x + sx * cosY + sz * sinY;
               const seatWorldZ = item.worldPos.z - sx * sinY + sz * cosY;
-              ov.position = new THREE.Vector3(
+              seatPos = new THREE.Vector3(
                 seatWorldX,
                 Math.max(0, item.worldPos.y + sy - 0.36 * stageScale),
                 seatWorldZ
               );
-              ov.seatHeightNative = (sy + item.worldPos.y) / Math.max(0.1, meterScale);
-              ov.drivingHollowCabin = true;
-              ov.anchorTargetBuilt = item.built;
+              seatHeightVal = (sy + item.worldPos.y) / Math.max(0.1, meterScale);
             } else {
               const cabinLift = Math.max(0, (item.built.seatHeight * item.tf.scale - 0.45) * meterToStage);
-              ov.position = new THREE.Vector3(item.worldPos.x, item.worldPos.y + cabinLift, item.worldPos.z);
-              ov.seatHeightNative =
+              seatPos = new THREE.Vector3(item.worldPos.x, item.worldPos.y + cabinLift, item.worldPos.z);
+              seatHeightVal =
                 (item.built.seatHeight * item.tf.scale + item.tf.worldY) / Math.max(0.1, meterScale);
             }
-            ov.yaw = item.yawRad;
-            ov.sitBlend = 1;
-            const steer = Math.sin(actorFrame * 0.14) * 0.16;
-            if (item.scriptedMeta) {
-              item.scriptedMeta.steerAngleRad = steer * 2.2;
-            }
-            ov.rightArm = {
-              shoulderX: -1.04 + steer,
-              shoulderZ: -0.16,
-              elbowBend: 0.62,
-              handPose: 'grip_handle',
-            };
-            ov.leftArm = {
-              shoulderX: -1.04 - steer,
-              shoulderZ: 0.16,
-              elbowBend: 0.62,
-              handPose: 'grip_handle',
-            };
-            if (item.effectiveAnimState === 'idle') {
-              item.effectiveAnimState = 'move';
+
+            if (hasDismountAct) {
+              // Smoothly exit OUTWARD through the open left driver door (-X local = -cosY, +sinY)
+              const exitClearM = 0.98 * item.tf.scale * meterToStage;
+              const outsidePos = new THREE.Vector3(
+                item.worldPos.x - cosY * exitClearM,
+                0,
+                item.worldPos.z + sinY * exitClearM
+              );
+              ov.position = seatPos.clone().lerp(outsidePos, stepOutSmooth);
+              ov.yaw = item.yawRad - 0.32 * stepOutSmooth;
+              ov.sitBlend = Math.max(0, 1 - dismountExit01 * 1.15);
+              ov.seatHeightNative = seatHeightVal;
+              ov.walkWeight = interactionState?.walkWeight ?? 0;
+              ov.walkPhaseRad = interactionState?.walkPhaseRad ?? 0;
+              // Release steering wheel grips & cabin camera flag as soon as driver begins stepping out
+              if (hasHollowCabin && dismountExit01 < 0.14) {
+                ov.drivingHollowCabin = true;
+                ov.anchorTargetBuilt = item.built;
+              }
+              if (dismountExit01 < 0.14) {
+                ov.rightArm = {
+                  shoulderX: -1.04,
+                  shoulderZ: -0.16,
+                  elbowBend: 0.62,
+                  handPose: 'grip_handle',
+                };
+                ov.leftArm = {
+                  shoulderX: -1.04,
+                  shoulderZ: 0.16,
+                  elbowBend: 0.62,
+                  handPose: 'grip_handle',
+                };
+              }
+            } else {
+              ov.position = seatPos;
+              ov.seatHeightNative = seatHeightVal;
+              if (hasHollowCabin && driverSeatLocal) {
+                ov.drivingHollowCabin = true;
+                ov.anchorTargetBuilt = item.built;
+              }
+              ov.yaw = item.yawRad;
+              ov.sitBlend = 1;
+              const steer = Math.sin(actorFrame * 0.14) * 0.16;
+              if (item.scriptedMeta) {
+                item.scriptedMeta.steerAngleRad = steer * 2.2;
+              }
+              ov.rightArm = {
+                shoulderX: -1.04 + steer,
+                shoulderZ: -0.16,
+                elbowBend: 0.62,
+                handPose: 'grip_handle',
+              };
+              ov.leftArm = {
+                shoulderX: -1.04 - steer,
+                shoulderZ: 0.16,
+                elbowBend: 0.62,
+                handPose: 'grip_handle',
+              };
+              if (item.effectiveAnimState === 'idle') {
+                item.effectiveAnimState = 'move';
+              }
             }
           } else if (mode3D === 'pet' || mode3D === 'feed') {
             const span = Math.max(1, item.placed.endFrame - item.placed.startFrame);
@@ -2687,12 +2737,41 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               }
             : undefined;
 
+        // When a 3D chart / slot-reel is floating overhead and character points or looks at it,
+        // tilt head & raise pointing arm cleanly UPWARD toward the floating 3D readout!
+        const hasActive3DDiagram = shouldRenderDiagramIn3D(shot.diagram);
+        const pointAt3DDiagram =
+          hasActive3DDiagram &&
+          (actionToRun === 'point' || shot.look_at === 'diagram') &&
+          !speaker3D.rightArm &&
+          !interactionState?.rightArmIK;
+        if (hasActive3DDiagram && (actionToRun === 'point' || shot.look_at === 'diagram')) {
+          primaryLookHeadNodX = Math.min(primaryLookHeadNodX, -0.22);
+          primaryLookGazePitchDeg = Math.max(primaryLookGazePitchDeg ?? 0, 18);
+          if (shot.diagram?.position === 'top_left') {
+            primaryLookHeadTurnY = -0.18;
+            primaryLookGazeYawDeg = -14;
+          } else if (shot.diagram?.position === 'top_right') {
+            primaryLookHeadTurnY = 0.18;
+            primaryLookGazeYawDeg = 14;
+          }
+        }
+        const diagramPointArmOverride = pointAt3DDiagram
+          ? {
+              shoulderX: -2.06 + Math.sin(actorFrame * 0.16) * 0.08,
+              shoulderZ: shot.diagram?.position === 'top_left' ? 0.24 : -0.22,
+              elbowBend: 0.26,
+              handPose: 'point' as const,
+            }
+          : undefined;
+
         const primarySquash = primaryActor.applyPose(pose, {
           frame: actorFrame,
           fps: p.plan.fps,
           mood: shot.mood,
           expressionOverride: shot.expression,
-          rightArmOverride: speaker3D.rightArm ?? interactionState?.rightArmIK ?? undefined,
+          rightArmOverride:
+            speaker3D.rightArm ?? interactionState?.rightArmIK ?? diagramPointArmOverride,
           leftArmOverride: speaker3D.leftArm ?? interactionState?.leftArmIK ?? undefined,
           interactionLayer: mergedPrimaryLayer,
         });
@@ -2863,13 +2942,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             : isLocomotingShot
               ? fixedCenterMark[2]
               : primaryActor.root.position.z;
-        const stableFeetY = 0;
+        // Track genuine vertical elevation (e.g. ladder climbing) while keeping normal ground walk/talk jitter locked at 0
+        const stableFeetY = primaryActor.root.position.y > 0.08 ? primaryActor.root.position.y : 0;
         // Use deterministic rest/standing crown height (immune to live talk/walk/nod/sit bounce)
         // so camera Y framing never shifts up/down between consecutive shots!
-        const stableHeadTopY = Math.max(
-          1.72,
-          primaryActor.getStandingHeadTopHeightMeters() + 0.18
-        );
+        const stableHeadTopY =
+          stableFeetY + Math.max(1.72, primaryActor.getStandingHeadTopHeightMeters() + 0.18);
         // Clean 9:16 & 16:9 native framing: `ots` is now natively framed at 15–22% edge with 180-degree axis lock
         const effectiveCameraIntent = resolvedBeat.intent;
         if (useV2Stage) {
@@ -2980,6 +3058,23 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             );
           }
 
+          // Update 3D Diegetic Explainer Charts & Slot-Reel ("Quay Thưởng TING!") right inside the 3D scene
+          const diagram3DEval = diagram3DStage.updateFrame(shot.diagram, {
+            camera,
+            actorWorldPos: [
+              primaryActor.root.position.x,
+              primaryActor.root.position.y,
+              primaryActor.root.position.z,
+            ],
+            actorHeadTopY: stableHeadTopY,
+            isPortrait: aspect === '9x16',
+            shotElapsedSec: stageShotLocalFrame / Math.max(1, activePlanForEval.fps),
+            shotDurationSec: stageShotTotalFrames / Math.max(1, activePlanForEval.fps),
+          });
+          if (diagram3DEval.justTriggeredTing && p.isPlaying && !renderOverrides) {
+            playDiagramTingChime(0.24);
+          }
+
           // Relaxed frontal safeguard for solo monologues: ONLY intervene when actor faces >70° away (back to camera),
           // preserving natural 3/4 oblique angles, action staging, look_at targets, and orbit sweeps!
           if (
@@ -3063,12 +3158,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         // Optional Dialogue Partner Actor (2-character blocking + reciprocal hand_over & 3D asset interaction)
         let activePartnerActor: Actor3DRig | null = null;
         if (hasPartner && shot.partner) {
-          const partnerActor = getOrBuildActor(
-            shot.partner,
-            tier,
-            effectiveRigStyle,
-            rigStyleForced
-          );
+          const partnerActor = getOrBuildActor(shot.partner, tier);
           if (partnerActor !== primaryActor) {
             activePartnerActor = partnerActor;
             const partnerMark = stagePartnerMark;
@@ -3079,30 +3169,38 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               partnerActor.root.rotation.set(0, partner3D.yaw ?? 0, 0);
             } else {
               partnerActor.root.position.set(partnerMark[0], 0, partnerMark[2]);
-              // CỤM 3 Anti-Body-Clipping Spacing: enforce >= 0.95m horizontal spacing between speaker & partner
+              // CỤM 3 Anti-Body-Clipping Spacing: allow exact reach spacing during close-contact verbs while preventing overlap
               const isCloseContactVerb =
                 interactionState?.activeVerb === 'hug' ||
                 interactionState?.activeVerb === 'shake_hand' ||
-                interactionState?.activeVerb === 'high_five';
-              if (!isCloseContactVerb) {
-                const pdx = partnerActor.root.position.x - primaryActor.root.position.x;
-                const pdz = partnerActor.root.position.z - primaryActor.root.position.z;
-                const pDist = Math.hypot(pdx, pdz);
-                if (pDist < MIN_ACTOR_SPACING_M) {
+                interactionState?.activeVerb === 'high_five' ||
+                interactionState?.activeVerb === 'hand_over';
+              const pdx = partnerActor.root.position.x - primaryActor.root.position.x;
+              const pdz = partnerActor.root.position.z - primaryActor.root.position.z;
+              const pDist = Math.hypot(pdx, pdz);
+              if (isCloseContactVerb) {
+                const minCloseDist = 0.56 * stageScale;
+                if (pDist < minCloseDist) {
                   const pushYaw = pDist > 1e-4 ? Math.atan2(pdx, pdz) : Math.PI * 0.5;
                   partnerActor.root.position.x =
-                    primaryActor.root.position.x + Math.sin(pushYaw) * MIN_ACTOR_SPACING_M;
+                    primaryActor.root.position.x + Math.sin(pushYaw) * minCloseDist;
                   partnerActor.root.position.z =
-                    primaryActor.root.position.z + Math.cos(pushYaw) * MIN_ACTOR_SPACING_M;
-                } else if (aspect === '9x16' && pDist > 1.08) {
-                  // Pull partner closer inside narrow 9:16 portrait frames so both characters stay in view
-                  const pullYaw = Math.atan2(pdx, pdz);
-                  const targetDist = 1.0;
-                  partnerActor.root.position.x =
-                    primaryActor.root.position.x + Math.sin(pullYaw) * targetDist;
-                  partnerActor.root.position.z =
-                    primaryActor.root.position.z + Math.cos(pullYaw) * targetDist;
+                    primaryActor.root.position.z + Math.cos(pushYaw) * minCloseDist;
                 }
+              } else if (pDist < MIN_ACTOR_SPACING_M) {
+                const pushYaw = pDist > 1e-4 ? Math.atan2(pdx, pdz) : Math.PI * 0.5;
+                partnerActor.root.position.x =
+                  primaryActor.root.position.x + Math.sin(pushYaw) * MIN_ACTOR_SPACING_M;
+                partnerActor.root.position.z =
+                  primaryActor.root.position.z + Math.cos(pushYaw) * MIN_ACTOR_SPACING_M;
+              } else if (aspect === '9x16' && pDist > 1.08) {
+                // Pull partner closer inside narrow 9:16 portrait frames so both characters stay in view
+                const pullYaw = Math.atan2(pdx, pdz);
+                const targetDist = 1.0;
+                partnerActor.root.position.x =
+                  primaryActor.root.position.x + Math.sin(pullYaw) * targetDist;
+                partnerActor.root.position.z =
+                  primaryActor.root.position.z + Math.cos(pullYaw) * targetDist;
               }
               const faceToPrimary = Math.atan2(
                 primaryActor.root.position.x - partnerActor.root.position.x,
@@ -3280,12 +3378,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             actorScale: stageScale,
           });
           crowdFrames.forEach((cf) => {
-            const extraActor = getOrBuildActor(
-              cf.characterId,
-              tier,
-              effectiveRigStyle,
-              rigStyleForced
-            );
+            const extraActor = getOrBuildActor(cf.characterId, tier);
             if (extraActor === primaryActor || extraActor === activePartnerActor) return;
             extraActor.root.visible = true;
             extraActor.root.scale.setScalar(stageScale);
@@ -4150,6 +4243,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         scene.remove(placedAssets3DGroup);
         scene.remove(weatherController.group);
         weatherController.dispose();
+        scene.remove(diagram3DStage.root);
+        diagram3DStage.dispose();
         scene.remove(particleFx3d.group);
         particleFx3d.dispose();
         actorCache.forEach((rig) => {
@@ -4330,9 +4425,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           : resolution === 'hd'
             ? 1080
             : 480;
-        const exportFps = Math.max(12, Math.min(30, requestedFps ?? 30));
-        const frameStep = Math.max(1, targetPlan.fps / exportFps);
+        const exportFps = Math.max(12, Math.min(60, requestedFps ?? 30));
+        const isHighFps = exportFps > 30;
+        const frameStep = Math.max(0.25, targetPlan.fps / exportFps);
         const totalSourceFrames = Math.max(1, targetPlan.total_frames);
+        const recommendedBitrate = computeRecommendedBitrate(resolution, exportFps);
+        const fpsFilenameTag = exportFps >= 50 ? `_${exportFps}fps` : '';
 
         const prevW = eng.renderer.domElement.clientWidth || 1280;
         const prevH = eng.renderer.domElement.clientHeight || 720;
@@ -4343,6 +4441,37 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         const ctx = compositeCanvas.getContext('2d');
         if (!ctx) {
           throw new Error('Không thể khởi tạo canvas 2D để ghép video.');
+        }
+
+        // Pre-render cinema vignette ONCE into an offscreen buffer (avoids 2M-pixel radial gradient per frame at 60fps!)
+        const vignetteCanvas = document.createElement('canvas');
+        vignetteCanvas.width = width;
+        vignetteCanvas.height = height;
+        const vigCtx = vignetteCanvas.getContext('2d');
+        if (vigCtx) {
+          const vig = vigCtx.createRadialGradient(
+            width / 2,
+            height * 0.45,
+            Math.min(width, height) * 0.28,
+            width / 2,
+            height / 2,
+            Math.max(width, height) * 0.72
+          );
+          vig.addColorStop(0, 'rgba(0,0,0,0)');
+          vig.addColorStop(1, 'rgba(12,10,10,0.24)');
+          vigCtx.fillStyle = vig;
+          vigCtx.fillRect(0, 0, width, height);
+        }
+
+        // Pre-compute shots that precede a blended transition so we skip ~98% of redundant HD readbacks!
+        const transitionOutgoingShotIds = new Set<string>();
+        for (let si = 1; si < targetPlan.shots.length; si++) {
+          const curShot = targetPlan.shots[si]!;
+          const prevShot = targetPlan.shots[si - 1]!;
+          const tType = curShot.transition;
+          if (tType && tType !== 'cut') {
+            transitionOutgoingShotIds.add(prevShot.shot_id);
+          }
         }
 
         // Unified Zero-Lag Timeline Single Source of Truth (audioStartMs === subtitleStartMs === cameraShotStartMs)
@@ -4376,6 +4505,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           const unifiedSample = sampleUnifiedTimeline(unifiedTimeline, targetPlan, timelineSec);
           const trans = unifiedSample.transition;
           const shot = unifiedSample.shot;
+          const needsOutgoingSnapshot =
+            Boolean(lastRenderedCtx) &&
+            transitionOutgoingShotIds.has(shot.shot_id) &&
+            frame >= shot.time.end_frame - 2;
 
           if (trans.active && trans.prevShot && outgoingCtx && incomingCtx) {
             if (cachedOutgoingBoundaryKey !== trans.boundaryKey) {
@@ -4395,6 +4528,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
                     timings: targetTimings,
                     ttsAudioMap: activeTtsMapForRender,
                     qualityTier: 'high',
+                    highFpsSmooth: isHighFps,
                   }
                 );
                 outgoingCtx.drawImage(eng.renderer.domElement, 0, 0, width, height);
@@ -4409,10 +4543,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               timings: targetTimings,
               ttsAudioMap: activeTtsMapForRender,
               qualityTier: 'high',
+              highFpsSmooth: isHighFps,
             });
             incomingCtx.clearRect(0, 0, width, height);
             incomingCtx.drawImage(eng.renderer.domElement, 0, 0, width, height);
-            if (lastRenderedCtx) {
+            if (needsOutgoingSnapshot && lastRenderedCtx) {
               lastRenderedCtx.clearRect(0, 0, width, height);
               lastRenderedCtx.drawImage(eng.renderer.domElement, 0, 0, width, height);
               lastRenderedShotId = shot.shot_id;
@@ -4434,9 +4569,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               timings: targetTimings,
               ttsAudioMap: activeTtsMapForRender,
               qualityTier: 'high',
+              highFpsSmooth: isHighFps,
             });
 
-            if (lastRenderedCtx) {
+            if (needsOutgoingSnapshot && lastRenderedCtx) {
               lastRenderedCtx.clearRect(0, 0, width, height);
               lastRenderedCtx.drawImage(eng.renderer.domElement, 0, 0, width, height);
               lastRenderedShotId = shot.shot_id;
@@ -4446,19 +4582,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             ctx.drawImage(eng.renderer.domElement, 0, 0, width, height);
           }
 
-          // Subtle cinema vignette
-          const vig = ctx.createRadialGradient(
-            width / 2,
-            height * 0.45,
-            Math.min(width, height) * 0.28,
-            width / 2,
-            height / 2,
-            Math.max(width, height) * 0.72
-          );
-          vig.addColorStop(0, 'rgba(0,0,0,0)');
-          vig.addColorStop(1, 'rgba(12,10,10,0.24)');
-          ctx.fillStyle = vig;
-          ctx.fillRect(0, 0, width, height);
+          // Pre-rendered cinema vignette (zero per-frame gradient rasterization)
+          if (vigCtx) {
+            ctx.drawImage(vignetteCanvas, 0, 0);
+          }
 
           // Optional subtle channel watermark
           if (channelWatermark) {
@@ -4470,9 +4597,9 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             ctx.restore();
           }
 
-          // Live Animated Explainer Diagram / Chart / Mechanism Overlay (@diagram)
-          // Keep elapsed time continuous across consecutive shots sharing the exact same diagram
-          if (shot.diagram) {
+          // Live Animated 2D Explainer Overlay ONLY for legacy style=2d or vector orbit simulations
+          // (All 3D charts & slot reels render natively inside the 3D WebGL scene!)
+          if (shot.diagram && !shouldRenderDiagramIn3D(shot.diagram)) {
             const diagramElapsedSec = getContinuousDiagramElapsedSec(targetPlan, shot, frame);
             drawExplainerDiagramOnCanvas(
               ctx,
@@ -4517,16 +4644,18 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               fps: exportFps,
               totalFrames: outFrames,
               durationSec: targetPlan.total_sec,
-              bitrate: resolution === 'hd' ? 8_000_000 : 2_500_000,
+              bitrate: recommendedBitrate,
               plan: targetPlan,
               timings: targetTimings,
               baseOffsetSec: unifiedBaseOffsetSec,
               ttsAudioMap: options.ttsAudioMap ?? propsRef.current.ttsAudioMap,
               signal,
               renderFrame: (outIdx: number) => {
+                // Continuous sub-frame sampling so 60fps produces 60 distinct interpolated 3D frames/sec
+                // instead of duplicating 30fps integer frames!
                 const srcFrame = Math.min(
-                  totalSourceFrames - 1,
-                  Math.floor((outIdx / exportFps) * targetPlan.fps)
+                  Math.max(0, totalSourceFrames - 0.0001),
+                  (outIdx / exportFps) * targetPlan.fps
                 );
                 drawCompositeFrame(srcFrame);
               },
@@ -4568,11 +4697,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               blob,
               url,
               mimeType: 'video/mp4',
-              filename: `${targetPlan.slug}_${formatSuffix}.mp4`,
+              filename: `${targetPlan.slug}_${formatSuffix}${fpsFilenameTag}.mp4`,
               durationSec: targetPlan.total_sec,
               width,
               height,
               totalFrames: outFrames,
+              fps: exportFps,
             };
           } finally {
             eng.camera.aspect = Math.max(1, prevW) / Math.max(1, prevH);
@@ -4639,7 +4769,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
 
         const recorder = new MediaRecorder(stream, {
           mimeType,
-          videoBitsPerSecond: resolution === 'hd' ? 8_000_000 : 2_200_000,
+          videoBitsPerSecond: recommendedBitrate,
         });
 
         const chunks: BlobPart[] = [];
@@ -4651,7 +4781,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
         });
 
-        const frameIntervalMs = Math.max(16, Math.round(1000 / exportFps));
+        const frameIntervalMs = Math.max(12, Math.round(1000 / exportFps));
         let recordedCount = 0;
 
         try {
@@ -4664,7 +4794,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             if (signal?.aborted) {
               throw new DOMException('Đã hủy quá trình sinh video.', 'AbortError');
             }
-            const frame = Math.min(totalSourceFrames - 1, Math.floor(srcFloat));
+            const frame = Math.min(Math.max(0, totalSourceFrames - 0.0001), srcFloat);
             const shot = findShotForFrame(targetPlan, frame);
             const tStart = performance.now();
 
@@ -4673,24 +4803,16 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               timings: targetTimings,
               ttsAudioMap: audioMapForExport,
               qualityTier: 'high',
+              highFpsSmooth: isHighFps,
             });
 
             // Draw 3D WebGL frame (includes true 3D Shared Assets & character interactions!) onto 2D composite canvas
             ctx.drawImage(eng.renderer.domElement, 0, 0, width, height);
 
-            // Subtle cinema vignette
-            const vig = ctx.createRadialGradient(
-              width / 2,
-              height * 0.45,
-              Math.min(width, height) * 0.28,
-              width / 2,
-              height / 2,
-              Math.max(width, height) * 0.72
-            );
-            vig.addColorStop(0, 'rgba(0,0,0,0)');
-            vig.addColorStop(1, 'rgba(12,10,10,0.24)');
-            ctx.fillStyle = vig;
-            ctx.fillRect(0, 0, width, height);
+            // Pre-rendered cinema vignette
+            if (vigCtx) {
+              ctx.drawImage(vignetteCanvas, 0, 0);
+            }
 
             // Optional subtle channel watermark
             if (channelWatermark) {
@@ -4702,9 +4824,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               ctx.restore();
             }
 
-            // Live Animated Explainer Diagram / Chart / Mechanism Overlay (@diagram)
-            // Keep elapsed time continuous across consecutive shots sharing the exact same diagram
-            if (shot.diagram) {
+            // Live Animated 2D Explainer Overlay ONLY for legacy style=2d or vector orbit simulations
+            if (shot.diagram && !shouldRenderDiagramIn3D(shot.diagram)) {
               const diagramElapsedSec = getContinuousDiagramElapsedSec(targetPlan, shot, frame);
               drawExplainerDiagramOnCanvas(
                 ctx,
@@ -4762,11 +4883,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             blob,
             url,
             mimeType,
-            filename: `${targetPlan.slug}_${formatSuffix}.${fileExt}`,
+            filename: `${targetPlan.slug}_${formatSuffix}${fpsFilenameTag}.${fileExt}`,
             durationSec: targetPlan.total_sec,
             width,
             height,
             totalFrames: recordedCount,
+            fps: exportFps,
           };
         } finally {
           if (recorder.state !== 'inactive') {
@@ -4848,7 +4970,13 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, cssW, cssH);
 
-        if (props.inspectorMode !== 'stage' || !activeStageShot?.diagram) return;
+        if (
+          props.inspectorMode !== 'stage' ||
+          !activeStageShot?.diagram ||
+          shouldRenderDiagramIn3D(activeStageShot.diagram)
+        ) {
+          return;
+        }
         const elapsedSec = getContinuousDiagramElapsedSec(
           props.plan,
           activeStageShot,

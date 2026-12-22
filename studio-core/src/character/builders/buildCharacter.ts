@@ -28,7 +28,7 @@ import type { CharacterWorkshopSpec } from '../spec/CharacterSpec';
 import { resolveSpec, type ResolvedCharacterSpec } from '../resolve/resolveSpec';
 import { createCharacterToonMat, createDeformedOutlineMesh } from './toonHelpers';
 import { getCachedOutfitTextureV2 } from './textures';
-import { buildBody } from './buildBody';
+import { buildBody, buildCapsuleTorsoGeometry } from './buildBody';
 import { buildHead, evaluateDeformedHeadPoint } from './buildHead';
 import { buildFace } from './buildFace';
 import { buildLimbs } from './buildLimbs';
@@ -79,7 +79,6 @@ export function diffCharacterSpecs(baseSpec, currentSpec) {
 	const diffs = [];
 	for (const k of [
 		"archetype",
-		"rigStyle",
 		"bodyType",
 		"headShape",
 		"eyeStyle",
@@ -215,349 +214,73 @@ function buildOutfitLayers(resolved, _ownedTextures) {
 	const accMat = createCharacterToonMat(pal.accent);
 	const darkMat = createCharacterToonMat("#241e1b");
 	createCharacterToonMat("#f3efe6");
-	const isCapsule = resolved.spec.rigStyle === "capsule_noodle";
-	let shellGeo;
-	if (isCapsule) {
-		const midR = sampleBodyProfileRadius(profile, .52);
-		const capR = Math.max(.22, Math.min(.36, midR * .92)) + Math.max(.016, o.shellOffsetH * .8);
-		const capStraight = Math.max(.18, torsoH - capR * 1.45);
-		shellGeo = new CapsuleGeometry(capR, capStraight, 10, 20);
-		shellGeo.scale(1, 1, Math.min(.96, Math.max(.82, depthRatio + .08)));
-		shellGeo.translate(0, torsoH * .49, 0);
-	} else {
-		const pts = [];
-		const segs = 12;
-		const shellBottomY = -.02;
-		const botBaseR = sampleBodyProfileRadius(profile, 0);
-		pts.push(new Vector2(Math.max(.05, botBaseR * .72), shellBottomY));
-		for (let i = 0; i <= segs; i++) {
-			const t = i / segs;
-			const y = shellBottomY + t * (torsoH - shellBottomY);
-			const baseR = sampleBodyProfileRadius(profile, Math.max(0, Math.min(1, y / Math.max(.1, torsoH))));
-			const flare = (1 - t) * o.hemFlare * .32;
-			pts.push(new Vector2(Math.max(.08, baseR + o.shellOffsetH + flare), y));
-		}
-		const topNeckOpenR = Math.max(.085, sampleBodyProfileRadius(profile, .98) * .62);
-		pts.push(new Vector2(topNeckOpenR, torsoH + .01));
-		shellGeo = new LatheGeometry(pts, 18, Math.PI, Math.PI * 2);
-		shellGeo.scale(1, 1, depthRatio);
-	}
-	if (!isCapsule && o.collar === "hood") {
-		const neckR0 = sampleBodyProfileRadius(profile, .96) + o.shellOffsetH;
-		const hoodGeo = new SphereGeometry(neckR0 * 1.18, 14, 10, 0, Math.PI * 2, 0, Math.PI * .62);
-		hoodGeo.rotateX(-.78);
-		hoodGeo.scale(1.06, .85, .95);
-		hoodGeo.translate(0, torsoH - .04, -torsoFrontZ(.92) - .055);
-		shellGeo = mergeParts([shellGeo, hoodGeo]);
-	}
-	shellGeo.computeVertexNormals();
+	const shellGeo = buildCapsuleTorsoGeometry(
+		profile,
+		torsoH,
+		depthRatio,
+		Math.max(.016, o.shellOffsetH * .8),
+		o.hemFlare * .35
+	);
 	const shellMesh = new Mesh(shellGeo, shellMat);
 	shellMesh.name = `outfit_shell_${resolved.outfit.id}`;
 	shellMesh.castShadow = true;
-	group.add(shellMesh, createDeformedOutlineMesh(shellGeo, isCapsule ? .02 : .016, "outfit_shell_outline"));
-	if (isCapsule) {
-		// Clean minimalist Capsule-Noodle collar ring + optional waistband accent
-		const midR = sampleBodyProfileRadius(profile, .52);
-		const capR = Math.max(.22, Math.min(.36, midR * .92)) + Math.max(.016, o.shellOffsetH * .8);
-		const capDepth = Math.min(.96, Math.max(.82, depthRatio + .08));
-		const collarGeo = new TorusGeometry(capR * .54, .028, 8, 18);
-		collarGeo.rotateX(Math.PI * .5);
-		collarGeo.scale(1, 1, capDepth);
-		collarGeo.translate(0, torsoH * .92, 0);
-		const collarMesh = new Mesh(collarGeo, accMat);
-		collarMesh.name = "capsule_collar_accent";
-		group.add(collarMesh);
-		if (o.hasSash) {
-			const beltGeo = new CylinderGeometry(capR * 1.03, capR * 1.03, .085, 20);
-			beltGeo.scale(1, 1, capDepth);
-			beltGeo.translate(0, torsoH * .34, 0);
-			const beltMesh = new Mesh(beltGeo, secMat);
-			beltMesh.name = "capsule_belt_accent";
-			group.add(beltMesh);
-		}
-		return {
-			group,
-			hemChain
-		};
-	}
-	const neckR = sampleBodyProfileRadius(profile, .96) + o.shellOffsetH;
-	const accDetailParts = [];
-	const secDetailParts = [];
-	const darkDetailParts = [];
-	const whiteDetailParts = [];
-	if (o.collar === "mandarin") {
-		const colGeo = new CylinderGeometry(neckR * .76, neckR * .84, .11, 16);
-		colGeo.scale(1, 1, depthRatio);
-		colGeo.translate(0, torsoH + .035, 0);
-		accDetailParts.push(colGeo);
-	} else if (o.collar === "lapel") {
-		const lapelZ = torsoFrontZ(.86) + .016;
-		for (const side of [-1, 1]) {
-			const lapel = new BoxGeometry(.085, .24, .032);
-			lapel.rotateZ(-side * .32);
-			lapel.rotateX(-.14);
-			lapel.translate(side * .095, torsoH - .11, lapelZ);
-			secDetailParts.push(lapel);
-		}
-	} else if (o.collar === "hood") {} else if (o.collar === "square_yem") {
-		const yemR = torsoR(.66) + .012;
-		const yemGeo = new CylinderGeometry(yemR * .96, yemR * 1.02, torsoH * .48, 12, 1, true, -.46, .92);
-		yemGeo.scale(1, 1, depthRatio);
-		yemGeo.translate(0, torsoH * .64, .008);
-		accDetailParts.push(yemGeo);
-	} else if (o.collar === "round") {
-		const ringGeo = new TorusGeometry(neckR * .78, .024, 8, 18);
-		ringGeo.rotateX(Math.PI * .5);
-		ringGeo.scale(1, 1, depthRatio);
-		ringGeo.translate(0, torsoH + .005, 0);
-		accDetailParts.push(ringGeo);
-	}
+	group.add(shellMesh, createDeformedOutlineMesh(shellGeo, .02, "outfit_shell_outline"));
+
+	// Clean minimalist Capsule-Noodle collar ring, waistband, and subtle muscular chest sculpt
+	const midR = sampleBodyProfileRadius(profile, .52);
+	const capR = Math.max(.22, Math.min(.36, midR * .92)) + Math.max(.016, o.shellOffsetH * .8);
+	const capDepth = Math.min(1.06, Math.max(.78, depthRatio + .05));
+	const collarGeo = new TorusGeometry(capR * .54, .028, 8, 18);
+	collarGeo.rotateX(Math.PI * .5);
+	collarGeo.scale(1, 1, capDepth);
+	collarGeo.translate(0, torsoH * .92, 0);
+	const collarMesh = new Mesh(collarGeo, accMat);
+	collarMesh.name = "capsule_collar_accent";
+	group.add(collarMesh);
+
 	if (o.hasSash) {
-		const waistR = torsoR(.38) + .016;
-		const beltGeo = new CylinderGeometry(waistR, waistR * 1.02, .095, 18);
-		beltGeo.scale(1, 1, depthRatio);
-		beltGeo.translate(0, torsoH * .38, 0);
-		const knotParts = [beltGeo];
-		if (o.sashStyle === "cloth_tie" || o.sashStyle === "mandarin_jade") {
-			const knotZ = torsoFrontZ(.38) + .032;
-			const knot = new SphereGeometry(.068, 8, 8);
-			knot.scale(1.15, .92, .65);
-			knot.translate(.05, torsoH * .37, knotZ);
-			knotParts.push(knot);
-			const tie = new BoxGeometry(.065, .16, .024);
-			tie.rotateZ(-.18);
-			tie.translate(.08, torsoH * .25, knotZ + .005);
-			knotParts.push(tie);
-		}
-		if (o.sashStyle === "mandarin_jade") {
-			const beltMesh = new Mesh(mergeParts(knotParts), createCharacterToonMat("#eab308"));
-			beltMesh.castShadow = true;
-			group.add(beltMesh);
-		} else if (o.sashStyle === "armor_belt") darkDetailParts.push(...knotParts);
-		else accDetailParts.push(...knotParts);
+		const beltGeo = new CylinderGeometry(capR * 1.03, capR * 1.03, .085, 20);
+		beltGeo.scale(1, 1, capDepth);
+		beltGeo.translate(0, torsoH * .34, 0);
+		const beltMesh = new Mesh(beltGeo, secMat);
+		beltMesh.name = "capsule_belt_accent";
+		group.add(beltMesh);
 	}
-	const hemDrop = o.length === "floor" ? legLen * .92 : o.length === "knee" ? legLen * .56 : o.hemStyle === "tunic_flaps" || o.hemStyle === "ragged" ? legLen * .34 : 0;
+
+	const hemDrop = o.length === "floor" ? legLen * .72 : o.length === "knee" ? legLen * .44 : 0;
 	if (hemDrop > .05) {
-		const baseR = torsoR(.05);
-		const segCount = o.length === "floor" ? 2 : 1;
-		const segH = hemDrop / segCount;
-		let parentObj = group;
-		if (o.hemStyle === "split_four") {
-			const innerGeo = new CylinderGeometry(baseR * .9, (baseR + o.hemFlare) * .96, hemDrop * .98, 16, 1, true);
-			innerGeo.scale(1, 1, depthRatio);
-			innerGeo.translate(0, .02 - hemDrop * .49, 0);
-			group.add(new Mesh(innerGeo, createCharacterToonMat(pal.secondary, { side: 2 })));
-		}
-		for (let i = 0; i < segCount; i++) {
-			const segPivot = new Group();
-			segPivot.name = `hem_chain_seg_${i}`;
-			segPivot.position.y = i === 0 ? .02 : -segH;
-			const rTop = baseR + i / segCount * o.hemFlare;
-			const rBot = baseR + (i + 1) / segCount * o.hemFlare;
-			if (o.hemStyle === "split_two") {
-				const rTopFlared = rTop + i / segCount * .045;
-				const rBotFlared = rBot + (i + 1) / segCount * .045;
-				const frontArc = new CylinderGeometry(rTopFlared, rBotFlared, segH * 1.05, 10, 1, true, -.88, 1.76);
-				frontArc.scale(1, 1, depthRatio);
-				frontArc.translate(0, -segH * .5, .015);
-				const backArc = new CylinderGeometry(rTopFlared, rBotFlared, segH * 1.05, 10, 1, true, Math.PI - .88, 1.76);
-				backArc.scale(1, 1, depthRatio);
-				backArc.translate(0, -segH * .5, -.015);
-				const panelsMesh = new Mesh(mergeParts([frontArc, backArc]), createCharacterToonMat(pal.main, { side: 2 }));
-				panelsMesh.castShadow = true;
-				segPivot.add(panelsMesh);
-			} else if (o.hemStyle === "split_four") {
-				const flapGeos = [];
-				for (const startAng of [
-					-.72,
-					.08,
-					Math.PI - .72,
-					Math.PI + .08
-				]) {
-					const fl = new CylinderGeometry(rTop + .012, rBot + .018, segH * 1.04, 6, 1, true, startAng, .64);
-					fl.scale(1, 1, depthRatio);
-					fl.translate(0, -segH * .5, 0);
-					flapGeos.push(fl);
-				}
-				const flapsMesh = new Mesh(mergeParts(flapGeos), createCharacterToonMat(pal.main, { side: 2 }));
-				segPivot.add(flapsMesh);
-			} else {
-				const cylGeo = new CylinderGeometry(rTop, rBot, segH * 1.04, 18);
-				cylGeo.scale(1, 1, depthRatio);
-				const segMesh = new Mesh(cylGeo, o.lower === "skirt" ? secMat : shellMat);
-				segMesh.position.y = -segH * .5;
-				segMesh.castShadow = true;
-				segPivot.add(segMesh);
-			}
-			parentObj.add(segPivot);
-			hemChain.push(segPivot);
-			parentObj = segPivot;
-		}
+		const botR = Math.max(.18, sampleBodyProfileRadius(profile, .14) * .94 + Math.max(.016, o.shellOffsetH * .8));
+		const hemPivot = new Group();
+		hemPivot.name = "hem_chain_seg_0";
+		hemPivot.position.y = .04;
+		const skirtGeo = new CylinderGeometry(botR * .98, botR + Math.max(.08, o.hemFlare * .75), hemDrop, 18);
+		skirtGeo.scale(1, 1, capDepth);
+		skirtGeo.translate(0, -hemDrop * .5, 0);
+		const skirtMesh = new Mesh(skirtGeo, o.lower === "skirt" ? secMat : shellMat);
+		skirtMesh.name = "capsule_hem_skirt";
+		skirtMesh.castShadow = true;
+		hemPivot.add(skirtMesh);
+		group.add(hemPivot);
+		hemChain.push(hemPivot);
 	}
-	const chestZ64 = torsoFrontZ(.64) + .018;
-	for (const ov of o.overlays) if (ov === "shoulder_pauldrons") {
-		const shR = torsoR(resolved.body.params.shoulderT) + .03;
-		for (const side of [-1, 1]) {
-			const pauldron = new SphereGeometry(.155, 12, 8, 0, Math.PI * 2, 0, Math.PI * .62);
-			pauldron.scale(1.18, .78, 1.12);
-			pauldron.rotateZ(-side * .25);
-			pauldron.translate(side * shR, torsoH * .85, 0);
-			accDetailParts.push(pauldron);
-		}
-	} else if (ov === "chest_plate") {
-		const rPlate = torsoR(.64) + .022;
-		const plate = new CylinderGeometry(rPlate * .97, rPlate * 1.02, torsoH * .36, 12, 1, false, -.58, 1.16);
-		plate.scale(1, 1, depthRatio);
-		plate.translate(0, torsoH * .64, .008);
-		accDetailParts.push(plate);
-	} else if (ov === "court_rank_badge") {
-		const badge = new BoxGeometry(.24, .24, .024);
-		badge.translate(0, torsoH * .62, chestZ64);
-		accDetailParts.push(badge);
-	} else if (ov === "neck_tie") {
-		const maxTieZ = Math.max(torsoFrontZ(.55), torsoFrontZ(.75), torsoFrontZ(.85)) + .016;
-		const knot = new BoxGeometry(.068, .068, .034);
-		knot.rotateZ(Math.PI * .25);
-		knot.translate(0, torsoH * .84, maxTieZ);
-		const blade = new ConeGeometry(.048, .36, 4);
-		blade.rotateZ(Math.PI);
-		blade.scale(1, 1, .35);
-		blade.translate(0, torsoH * .62, maxTieZ);
-		accDetailParts.push(knot, blade);
-	} else if (ov === "red_pioneer_scarf") {
-		const kerchiefZ = Math.max(torsoFrontZ(.76), torsoFrontZ(.86)) + .018;
-		const kerchief = new ConeGeometry(.145, .26, 3);
-		kerchief.rotateZ(Math.PI);
-		kerchief.scale(1, 1, .32);
-		kerchief.translate(0, torsoH * .77, kerchiefZ);
-		const kMesh = new Mesh(kerchief, createCharacterToonMat("#dc2626"));
-		group.add(kMesh);
-	} else if (ov === "stethoscope") {
-		const stethZ = torsoFrontZ(.8) + .016;
-		const tube = new TorusGeometry(.14, .016, 6, 16, Math.PI * 1.2);
-		tube.rotateZ(Math.PI * .9);
-		tube.translate(0, torsoH * .8, stethZ);
-		const bell = new CylinderGeometry(.032, .032, .018, 10);
-		bell.rotateX(Math.PI * .5);
-		bell.translate(.11, torsoH * .64, torsoFrontZ(.64) + .022);
-		darkDetailParts.push(tube, bell);
-	} else if (ov === "apron_bib") {
-		const bibR = torsoR(.56) + .014;
-		const bib = new CylinderGeometry(bibR * .98, bibR * 1.02, torsoH * .56, 12, 1, true, -.52, 1.04);
-		bib.scale(1, 1, depthRatio);
-		bib.translate(0, torsoH * .54, .008);
-		whiteDetailParts.push(bib);
-	} else if (ov === "kangaroo_pocket") {
-		const pktR = torsoR(.28) + .018;
-		const pkt = new CylinderGeometry(pktR, pktR * 1.02, torsoH * .2, 10, 1, false, -.5, 1);
-		pkt.scale(1, 1, depthRatio);
-		pkt.translate(0, torsoH * .27, .01);
-		secDetailParts.push(pkt);
-	} else if (ov === "muscle_chest_sculpt") {
-		// Subtle 3D pectoral & trapezius volume boost for muscular/tattooed bare chests (uses skin tone, zero clipping)
-		const skinMat = createCharacterToonMat(pal.skin);
+
+	if (o.overlays.includes("muscle_chest_sculpt") && (o.pattern === "tattoo_dragon" || o.pattern === "tattoo_tiger")) {
 		const isMuscular = resolved.body.id === "muscular_titan" || resolved.body.id === "soldier_broad" || resolved.body.id === "stocky_worker";
-		const pecScale = isMuscular ? 1.16 : 0.92;
-		const chestZ = torsoFrontZ(.73) + .004;
+		const pecScale = isMuscular ? 1.12 : .92;
+		const chestZ = (sampleBodyProfileRadius(profile, .72) * .94 + Math.max(.016, o.shellOffsetH * .8)) * capDepth - .015;
 		const pecParts = [];
 		for (const side of [-1, 1]) {
-			const pec = new SphereGeometry(.135 * pecScale, 10, 8);
-			pec.scale(1.18, .72, .44);
-			pec.translate(side * (.145 * pecScale), torsoH * .73, chestZ);
+			const pec = new SphereGeometry(.125 * pecScale, 10, 8);
+			pec.scale(1.15, .7, .4);
+			pec.translate(side * (.14 * pecScale), torsoH * .72, chestZ);
 			pecParts.push(pec);
-			// Sculpted trapezius shoulder slopes
-			const trap = new SphereGeometry(.11 * pecScale, 8, 6);
-			trap.scale(1.25, .62, .78);
-			trap.rotateZ(-side * .38);
-			trap.translate(side * (torsoR(.90) * .62), torsoH * .93, 0);
-			pecParts.push(trap);
 		}
-		if (o.pattern === "tattoo_dragon" || o.pattern === "tattoo_tiger") {
-			const muscleMesh = new Mesh(mergeParts(pecParts), createCharacterToonMat(pal.skin));
-			muscleMesh.name = "muscle_chest_volume";
-			muscleMesh.castShadow = true;
-			group.add(muscleMesh);
-		} else {
-			const trapOnly = pecParts.filter((_, idx) => idx % 2 === 1);
-			const trapMesh = new Mesh(mergeParts(trapOnly), skinMat);
-			trapMesh.name = "muscle_traps_volume";
-			trapMesh.castShadow = true;
-			group.add(trapMesh);
-		}
-	} else if (ov === "gym_tank_straps") {
-		const shR = torsoR(.84);
-		for (const side of [-1, 1]) {
-			const strap = new BoxGeometry(.075, torsoH * .24, .035);
-			strap.translate(side * (shR * .48), torsoH * .86, torsoFrontZ(.84) + .008);
-			secDetailParts.push(strap);
-		}
-	} else if (ov === "reflective_stripe") {
-		const rStr = torsoR(.48) + .014;
-		const bar = new CylinderGeometry(rStr, rStr, .06, 18, 1, true);
-		bar.scale(1, 1, depthRatio);
-		bar.translate(0, torsoH * .48, 0);
-		group.add(new Mesh(bar, createCharacterToonMat("#e2f564", { side: 2 })));
-	} else if (ov === "fabric_patches") {
-		const placePatch = (t, phi, w, h, tiltZ) => {
-			const r = torsoR(t) + .014;
-			const px = r * Math.sin(phi);
-			const py = torsoH * t;
-			const pz = r * depthRatio * Math.cos(phi);
-			const gPatch = new BoxGeometry(w, h, .016);
-			gPatch.rotateZ(tiltZ);
-			gPatch.rotateY(phi * .72);
-			gPatch.translate(px, py, pz);
-			return gPatch;
-		};
-		secDetailParts.push(placePatch(.68, -.38, .1, .095, .1));
-		accDetailParts.push(placePatch(.74, .42, .09, .09, -.14));
-	} else if (ov === "fur_shoulder_pelt") {
-		const shR = torsoR(.86) + .035;
-		const pelt = new SphereGeometry(.16, 10, 8, 0, Math.PI * 2, 0, Math.PI * .65);
-		pelt.scale(1.22, .65, 1.15);
-		pelt.rotateZ(.28);
-		pelt.translate(-shR * .82, torsoH * .88, .02);
-		accDetailParts.push(pelt);
-		const sashStrip = new BoxGeometry(.09, torsoH * .68, .036);
-		sashStrip.rotateZ(-.54);
-		sashStrip.translate(-.04, torsoH * .66, chestZ64 + .014);
-		darkDetailParts.push(sashStrip);
-	} else if (ov === "ammo_pouches") {
-		const beltZ = torsoFrontZ(.38) + .036;
-		for (const side of [-1, 1]) {
-			const pouch = new BoxGeometry(.105, .115, .056);
-			pouch.rotateY(side * .28);
-			pouch.translate(side * .155, torsoH * .37, beltZ);
-			darkDetailParts.push(pouch);
-		}
-	} else if (ov === "captain_epaulets") {
-		const shR = torsoR(resolved.body.params.shoulderT) + .028;
-		for (const side of [-1, 1]) {
-			const ep = new BoxGeometry(.16, .042, .11);
-			ep.rotateZ(-side * .16);
-			ep.translate(side * shR, torsoH * .9, 0);
-			accDetailParts.push(ep);
-		}
-	} else if (ov === "overall_straps") {
-		const bibZ = torsoFrontZ(.68) + .016;
-		for (const side of [-1, 1]) {
-			const strap = new BoxGeometry(.052, torsoH * .36, .024);
-			strap.translate(side * .11, torsoH * .82, bibZ);
-			secDetailParts.push(strap);
-		}
+		const muscleMesh = new Mesh(mergeParts(pecParts), createCharacterToonMat(pal.skin));
+		muscleMesh.name = "muscle_chest_volume";
+		muscleMesh.castShadow = true;
+		group.add(muscleMesh);
 	}
-	if (accDetailParts.length > 0) {
-		const m = new Mesh(mergeParts(accDetailParts), accMat);
-		m.castShadow = true;
-		group.add(m);
-	}
-	if (secDetailParts.length > 0) {
-		const m = new Mesh(mergeParts(secDetailParts), secMat);
-		m.castShadow = true;
-		group.add(m);
-	}
-	if (darkDetailParts.length > 0) group.add(new Mesh(mergeParts(darkDetailParts), darkMat));
-	if (whiteDetailParts.length > 0) group.add(new Mesh(mergeParts(whiteDetailParts), createCharacterToonMat("#f3efe6", { side: 2 })));
+
 	return {
 		group,
 		hemChain

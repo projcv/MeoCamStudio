@@ -1295,6 +1295,23 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
         const handedOff = rawU >= 0.58;
         const partnerTarget = ctx.partnerPos ?? ctx.stageMarks.partner;
         if (partnerTarget && rawU > 0) {
+          if (!isSeated) {
+            const dx = actorPos.x - partnerTarget[0];
+            const dz = actorPos.z - partnerTarget[2];
+            const dist = Math.hypot(dx, dz);
+            const desiredDist = 0.82 * actorScale;
+            if (dist > desiredDist + 0.08 * actorScale) {
+              const nx = dist > 1e-4 ? dx / dist : 0;
+              const nz = dist > 1e-4 ? dz / dist : 1;
+              const approachU = smoothstep(0.0, 0.26, rawU);
+              actorPos.x = THREE.MathUtils.lerp(actorPos.x, partnerTarget[0] + nx * desiredDist, approachU);
+              actorPos.z = THREE.MathUtils.lerp(actorPos.z, partnerTarget[2] + nz * desiredDist, approachU);
+              if (isActive && rawU < 0.28) {
+                walkWeight = smoothstep(0.0, 0.08, rawU) * (1 - smoothstep(0.20, 0.28, rawU)) * 0.7;
+                walkPhaseRad = rawU * Math.PI * 5;
+              }
+            }
+          }
           const toPartnerYaw = Math.atan2(partnerTarget[0] - actorPos.x, partnerTarget[2] - actorPos.z);
           actorYaw = lerpAngle(actorYaw, toPartnerYaw, smoothstep(0.0, 0.28, rawU));
         }
@@ -1606,6 +1623,23 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       case 'hug': {
         const partnerTarget = ctx.partnerPos ?? ctx.stageMarks[arg0] ?? ctx.stageMarks.partner;
         if (partnerTarget && rawU > 0) {
+          if (!isSeated) {
+            const dx = actorPos.x - partnerTarget[0];
+            const dz = actorPos.z - partnerTarget[2];
+            const dist = Math.hypot(dx, dz);
+            const desiredDist = 0.62 * actorScale;
+            if (dist > desiredDist + 0.06 * actorScale) {
+              const nx = dist > 1e-4 ? dx / dist : 0;
+              const nz = dist > 1e-4 ? dz / dist : 1;
+              const approachU = smoothstep(0.0, 0.26, rawU);
+              actorPos.x = THREE.MathUtils.lerp(actorPos.x, partnerTarget[0] + nx * desiredDist, approachU);
+              actorPos.z = THREE.MathUtils.lerp(actorPos.z, partnerTarget[2] + nz * desiredDist, approachU);
+              if (isActive && rawU < 0.28) {
+                walkWeight = smoothstep(0.0, 0.08, rawU) * (1 - smoothstep(0.20, 0.28, rawU)) * 0.72;
+                walkPhaseRad = rawU * Math.PI * 5;
+              }
+            }
+          }
           const toPartnerYaw = Math.atan2(partnerTarget[0] - actorPos.x, partnerTarget[2] - actorPos.z);
           actorYaw = lerpAngle(actorYaw, toPartnerYaw, smoothstep(0.0, 0.25, rawU));
         }
@@ -1658,6 +1692,23 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
         const isHighFive = step.verb === 'high_five';
         const partnerTarget = ctx.partnerPos ?? ctx.stageMarks[arg0] ?? ctx.stageMarks.partner;
         if (partnerTarget && rawU > 0) {
+          if (!isSeated) {
+            const dx = actorPos.x - partnerTarget[0];
+            const dz = actorPos.z - partnerTarget[2];
+            const dist = Math.hypot(dx, dz);
+            const desiredDist = 0.82 * actorScale;
+            if (dist > desiredDist + 0.08 * actorScale) {
+              const nx = dist > 1e-4 ? dx / dist : 0;
+              const nz = dist > 1e-4 ? dz / dist : 1;
+              const approachU = smoothstep(0.0, 0.24, rawU);
+              actorPos.x = THREE.MathUtils.lerp(actorPos.x, partnerTarget[0] + nx * desiredDist, approachU);
+              actorPos.z = THREE.MathUtils.lerp(actorPos.z, partnerTarget[2] + nz * desiredDist, approachU);
+              if (isActive && rawU < 0.26) {
+                walkWeight = smoothstep(0.0, 0.07, rawU) * (1 - smoothstep(0.18, 0.26, rawU)) * 0.7;
+                walkPhaseRad = rawU * Math.PI * 5;
+              }
+            }
+          }
           const toPartnerYaw = Math.atan2(partnerTarget[0] - actorPos.x, partnerTarget[2] - actorPos.z);
           actorYaw = lerpAngle(actorYaw, toPartnerYaw, smoothstep(0.0, 0.22, rawU));
         }
@@ -1818,20 +1869,49 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       }
 
       case 'dismount': {
-        const dismountU = smoothstep(0.10, 0.78, rawU);
-        rideBlend *= 1 - dismountU;
-        sitBlend *= 1 - dismountU;
-        if (dismountU > 0.55) {
+        const vehicleId = arg0 || mountedObjectId || '';
+        const vehiclePos = vehicleId
+          ? (ctx.propScenePositions[vehicleId] ?? ctx.stageMarks[vehicleId])
+          : undefined;
+        const dismountU = smoothstep(0.14, 0.76, rawU);
+        const stepOutU = smoothstep(0.22, 0.92, rawU);
+
+        // If dismount starts a shot directly (without a prior drive/ride_on step), seed seated at the vehicle cabin first
+        const wasRiding = rideBlend > 0.05;
+        if (!mountedObjectId && vehiclePos) {
+          const baseSeatX = vehiclePos[0] - Math.cos(actorYaw) * 0.22 * actorScale;
+          const baseSeatZ = vehiclePos[2] + Math.sin(actorYaw) * 0.22 * actorScale;
+          actorPos.set(baseSeatX, 0, baseSeatZ);
+          if (!wasRiding) {
+            sitBlend = 1;
+          }
+        }
+
+        if (wasRiding) {
+          rideBlend *= 1 - dismountU;
+        } else {
+          sitBlend = Math.max(sitBlend, vehiclePos ? 1 : 0) * (1 - dismountU);
+        }
+
+        // Release steering wheel / cabin grips early so arms never rubber-hose stretch across the car
+        if (rawU > 0.12) {
+          activeAnchorTargetId = null;
+        }
+        if (dismountU > 0.45) {
           mountedObjectId = null;
           isSeated = false;
           seatHeightWorldY = null;
         }
-        const sideStepX = actorPos.x + Math.cos(actorYaw) * 0.36 * actorScale * smoothstep(0.45, 0.95, rawU);
-        const sideStepZ = actorPos.z - Math.sin(actorYaw) * 0.36 * actorScale * smoothstep(0.45, 0.95, rawU);
+
+        // Step OUTWARD through the left driver door (-X in vehicle local space: -cos(yaw), +sin(yaw))
+        // clearing the 0.46m chassis + open door cleanly (~0.96m from car centerline)
+        const clearOffset = vehiclePos ? 0.74 * actorScale : 0.96 * actorScale;
+        const sideStepX = actorPos.x - Math.cos(actorYaw) * clearOffset * stepOutU;
+        const sideStepZ = actorPos.z + Math.sin(actorYaw) * clearOffset * stepOutU;
         actorPos.set(sideStepX, 0, sideStepZ);
         if (isActive) {
-          walkWeight = smoothstep(0.45, 0.65, rawU) * (1 - smoothstep(0.88, 1.0, rawU)) * 0.55;
-          walkPhaseRad = rawU * Math.PI * 2;
+          walkWeight = smoothstep(0.28, 0.50, rawU) * (1 - smoothstep(0.86, 1.0, rawU)) * 0.65;
+          walkPhaseRad = rawU * Math.PI * 2.5;
         }
         break;
       }
@@ -2739,13 +2819,32 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       }
 
       case 'plant': {
-        // Kneel/crouch to dig & pat soil cleanly into the ground, emitting dust_cloud puffs
+        // Walk cleanly up to the sapling mound, then kneel/crouch to dig & pat soil, emitting dust_cloud puffs
         const targetArr = ctx.propScenePositions[arg0] ?? ctx.stageMarks[arg0];
+        let needsApproach = false;
         if (targetArr && rawU > 0) {
+          const dx = actorPos.x - targetArr[0];
+          const dz = actorPos.z - targetArr[2];
+          const dist = Math.hypot(dx, dz);
+          const standoff = 0.62 * actorScale;
+          if (!isSeated && dist > standoff + 0.08 * actorScale) {
+            needsApproach = true;
+            const nx = dist > 1e-4 ? dx / dist : 0;
+            const nz = dist > 1e-4 ? dz / dist : 1;
+            const moveU = smoothstep(0.0, 0.24, rawU);
+            actorPos.x = THREE.MathUtils.lerp(actorPos.x, targetArr[0] + nx * standoff, moveU);
+            actorPos.z = THREE.MathUtils.lerp(actorPos.z, targetArr[2] + nz * standoff, moveU);
+            if (isActive && rawU < 0.26) {
+              walkWeight = smoothstep(0.0, 0.07, rawU) * (1 - smoothstep(0.18, 0.26, rawU)) * 0.72;
+              walkPhaseRad = rawU * Math.PI * 5;
+            }
+          }
           const toYaw = Math.atan2(targetArr[0] - actorPos.x, targetArr[2] - actorPos.z);
           actorYaw = lerpAngle(actorYaw, toYaw, smoothstep(0, 0.20, rawU));
         }
-        const crouchEnv = smoothstep(0.0, 0.24, rawU) * (1 - smoothstep(0.84, 1.0, rawU));
+        const crouchEnv = needsApproach
+          ? smoothstep(0.18, 0.34, rawU) * (1 - smoothstep(0.84, 1.0, rawU))
+          : smoothstep(0.0, 0.24, rawU) * (1 - smoothstep(0.84, 1.0, rawU));
         kneelBlend = Math.max(kneelBlend, crouchEnv * 0.85);
         sitBlend = 0;
         if (isActive) {
@@ -2753,8 +2852,8 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
           torsoLeanX = 0.34 * crouchEnv;
           headNodX = 0.28 * crouchEnv;
           gazePitchDeg = -22 * crouchEnv;
-          const rTarget = new THREE.Vector3(-0.08 + patCycle * 0.04, -0.34 + Math.abs(patCycle) * 0.07, 0.44);
-          const lTarget = new THREE.Vector3(0.08 - patCycle * 0.04, -0.34 + Math.abs(patCycle) * 0.07, 0.44);
+          const rTarget = new THREE.Vector3(0.11 - patCycle * 0.035, -0.34 + Math.abs(patCycle) * 0.07, 0.44);
+          const lTarget = new THREE.Vector3(-0.11 + patCycle * 0.035, -0.34 + Math.abs(patCycle) * 0.07, 0.44);
           const rIk = solveTwoBoneArmIK(rTarget, upperLen, lowerLen, 1);
           const lIk = solveTwoBoneArmIK(lTarget, upperLen, lowerLen, -1);
           rightArmIK = {
@@ -2845,10 +2944,36 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
 
       case 'hammer': {
         // Snappy repeated hammer swings with downward strike recoil, impact shake & spark/debris burst
-        const targetArr = ctx.propScenePositions[arg0] ?? ctx.stageMarks[arg0];
+        const arg1 = step.args[1] ?? '';
+        const targetKey =
+          arg1 && (ctx.propScenePositions[arg1] || ctx.stageMarks[arg1])
+            ? arg1
+            : arg0;
+        const targetArr = ctx.propScenePositions[targetKey] ?? ctx.stageMarks[targetKey];
         if (targetArr && rawU > 0 && !isSeated) {
+          // If hammering on the ground (not perched on a ladder), approach to crisp striking standoff
+          if (actorPos.y < 0.15 * actorScale) {
+            const dx = actorPos.x - targetArr[0];
+            const dz = actorPos.z - targetArr[2];
+            const dist = Math.hypot(dx, dz);
+            const standoff = 0.68 * actorScale;
+            if (dist > standoff + 0.12 * actorScale) {
+              const nx = dist > 1e-4 ? dx / dist : 0;
+              const nz = dist > 1e-4 ? dz / dist : 1;
+              const moveU = smoothstep(0.0, 0.20, rawU);
+              actorPos.x = THREE.MathUtils.lerp(actorPos.x, targetArr[0] + nx * standoff, moveU);
+              actorPos.z = THREE.MathUtils.lerp(actorPos.z, targetArr[2] + nz * standoff, moveU);
+              if (isActive && rawU < 0.22) {
+                walkWeight = smoothstep(0.0, 0.06, rawU) * (1 - smoothstep(0.15, 0.22, rawU)) * 0.65;
+                walkPhaseRad = rawU * Math.PI * 5;
+              }
+            }
+          }
           const toYaw = Math.atan2(targetArr[0] - actorPos.x, targetArr[2] - actorPos.z);
           actorYaw = lerpAngle(actorYaw, toYaw, smoothstep(0, 0.18, rawU));
+        }
+        if (!holdingPropId) {
+          holdingPropId = arg0.startsWith('tool_') ? arg0 : 'tool_hammer';
         }
         if (isActive) {
           const swings = 3;
@@ -2896,13 +3021,36 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
 
       case 'chop': {
         // Powerful two-handed horizontal/diagonal lumberjack axe swings with torso twist, impact recoil & debris/leaf burst
-        const targetArr = ctx.propScenePositions[arg0] ?? ctx.stageMarks[arg0];
+        // Support BOTH `chop(plant_ancient_tree)` AND `chop(tool_axe, plant_ancient_tree)` cleanly!
+        const arg1 = step.args[1] ?? '';
+        const targetKey =
+          arg1 && (ctx.propScenePositions[arg1] || ctx.stageMarks[arg1])
+            ? arg1
+            : arg0.startsWith('tool_') && arg1
+              ? arg1
+              : arg0;
+        const targetArr = ctx.propScenePositions[targetKey] ?? ctx.stageMarks[targetKey];
         if (targetArr && rawU > 0 && !isSeated) {
+          const dx = actorPos.x - targetArr[0];
+          const dz = actorPos.z - targetArr[2];
+          const dist = Math.hypot(dx, dz);
+          const standoff = 0.78 * actorScale;
+          if (dist > standoff + 0.10 * actorScale) {
+            const nx = dist > 1e-4 ? dx / dist : 0;
+            const nz = dist > 1e-4 ? dz / dist : 1;
+            const moveU = smoothstep(0.0, 0.22, rawU);
+            actorPos.x = THREE.MathUtils.lerp(actorPos.x, targetArr[0] + nx * standoff, moveU);
+            actorPos.z = THREE.MathUtils.lerp(actorPos.z, targetArr[2] + nz * standoff, moveU);
+            if (isActive && rawU < 0.24) {
+              walkWeight = smoothstep(0.0, 0.06, rawU) * (1 - smoothstep(0.16, 0.24, rawU)) * 0.7;
+              walkPhaseRad = rawU * Math.PI * 5;
+            }
+          }
           const toYaw = Math.atan2(targetArr[0] - actorPos.x, targetArr[2] - actorPos.z);
           actorYaw = lerpAngle(actorYaw, toYaw, smoothstep(0, 0.18, rawU));
         }
         if (!holdingPropId) {
-          holdingPropId = 'tool_axe';
+          holdingPropId = arg0.startsWith('tool_') ? arg0 : 'tool_axe';
         }
         if (isActive) {
           const swings = 2;

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 
 /**
  * Local-space semantic interaction anchor points stored on `asset.userData.anchors`.
- * Enables ANY character rig (`chibi_classic` or `capsule_noodle`) to attach hands, feet,
+ * Enables every Capsule-Noodle 3D character rig to attach hands, feet,
  * or seat cleanly onto ANY prop/vehicle/furniture without hardcoded coordinates.
  */
 export interface PropAnchorSpec {

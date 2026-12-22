@@ -1367,9 +1367,10 @@ export class CinematicCameraController {
       const eTarget: [number, number, number] = [...baseTarget];
       let eFov = baseFov;
 
+      const minDollyDist = camMode === 'macro' || camMode === 'interior' || camMode === 'pov' ? 0.34 : 1.25;
       if (cp.dolly !== undefined) {
         if (typeof cp.dolly === 'number') {
-          const d = THREE.MathUtils.clamp(cp.dolly * paceMul, -1.6, Math.max(0, viewLen - 1.25));
+          const d = THREE.MathUtils.clamp(cp.dolly * paceMul, -1.6, Math.max(0, viewLen - minDollyDist));
           ePos[0] += vnx * d;
           ePos[1] += vny * d;
           ePos[2] += vnz * d;
@@ -1386,7 +1387,7 @@ export class CinematicCameraController {
           eTarget[1] += 0.14 * paceMul;
         } else if (cp.dolly === 'crane_down') {
           const drop = 0.85 * paceMul;
-          const pushIn = Math.min(0.55 * paceMul, Math.max(0, viewLen - 1.15));
+          const pushIn = Math.min(0.55 * paceMul, Math.max(0, viewLen - Math.min(1.15, minDollyDist)));
           ePos[0] += vnx * pushIn;
           ePos[1] = Math.max(isPropTarget ? 0.25 : 0.45, ePos[1] - drop);
           ePos[2] += vnz * pushIn;
@@ -1407,7 +1408,8 @@ export class CinematicCameraController {
         } else {
           const speedMul = (cp.dolly === 'slow' ? 0.45 : cp.dolly === 'fast' ? 1.2 : 0.75) * paceMul;
           const sign = cp.dolly === 'out' ? -1 : 1;
-          const d = THREE.MathUtils.clamp(0.7 * speedMul * sign, -1.4, Math.max(0, viewLen - 1.25));
+          const rawDolly = camMode === 'macro' ? 0.28 * speedMul * sign : 0.7 * speedMul * sign;
+          const d = THREE.MathUtils.clamp(rawDolly, -1.4, Math.max(0, viewLen - minDollyDist));
           ePos[0] += vnx * d;
           ePos[1] += vny * d;
           ePos[2] += vnz * d;

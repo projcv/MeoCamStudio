@@ -44,7 +44,7 @@ export interface ScriptVideoGenerationRequest {
   includeCaptions: boolean;
   captionStyle?: CaptionStyleId;
   includeWatermark?: boolean;
-  fps: 24 | 30;
+  fps: 24 | 30 | 60;
   resolution: 'hd' | 'preview';
 }
 
@@ -167,7 +167,7 @@ export function ScriptPlannerDrawer({
 
   const [videoPlanKey, setVideoPlanKey] = useState<string>('full_9x16');
   const [includeWatermark, setIncludeWatermark] = useState<boolean>(false);
-  const [videoFps, setVideoFps] = useState<24 | 30>(30);
+  const [videoFps, setVideoFps] = useState<24 | 30 | 60>(60);
   const [videoResolution, setVideoResolution] = useState<'hd' | 'preview'>('hd');
 
   // Inline voice preview state
@@ -888,8 +888,9 @@ export function ScriptPlannerDrawer({
                     </h3>
                     <p className="text-xs text-[var(--ui-text-muted)] mt-0.5 tabular-nums">
                       Kết xuất toàn bộ {selectedVideoPlan.shots.length} shot ·{' '}
-                      {selectedVideoPlan.total_sec.toFixed(1)}s · {selectedVideoPlan.total_frames}{' '}
-                      khung hình kèm tương tác nhân vật &amp; phụ đề tiếng Việt
+                      {selectedVideoPlan.total_sec.toFixed(1)}s ·{' '}
+                      {Math.max(1, Math.ceil(selectedVideoPlan.total_sec * videoFps))} khung hình ({videoFps} fps)
+                      kèm tương tác nhân vật &amp; phụ đề tiếng Việt
                     </p>
                   </div>
                   <button
@@ -949,12 +950,13 @@ export function ScriptPlannerDrawer({
                     </span>
                     <select
                       value={videoFps}
-                      onChange={(e) => setVideoFps(Number(e.target.value) as 24 | 30)}
+                      onChange={(e) => setVideoFps(Number(e.target.value) as 24 | 30 | 60)}
                       disabled={isRenderingVideo}
                       className="w-full bg-[var(--ui-surface-2)] border border-[var(--ui-border)] rounded-md px-2.5 py-2 text-xs text-[var(--ui-text)] focus:outline-none focus:border-[var(--ui-accent)]"
                     >
-                      <option value={24}>24 fps (Hoạt hình chuẩn)</option>
-                      <option value={30}>30 fps (Mượt tối đa)</option>
+                      <option value={24}>24 fps (Hoạt hình điện ảnh)</option>
+                      <option value={30}>30 fps (Chuẩn mượt)</option>
+                      <option value={60}>60 fps (Siêu mượt · Shorts/TikTok/YouTube)</option>
                     </select>
                   </label>
                 </div>
@@ -1078,7 +1080,8 @@ export function ScriptPlannerDrawer({
                         Video đã sinh xong: {renderedVideo.filename}
                       </h4>
                       <p className="text-xs text-[var(--ui-text-muted)] mt-0.5 tabular-nums">
-                        {renderedVideo.width}×{renderedVideo.height} ·{' '}
+                        {renderedVideo.width}×{renderedVideo.height}
+                        {renderedVideo.fps ? ` · ${renderedVideo.fps}fps` : ''} ·{' '}
                         {renderedVideo.durationSec.toFixed(1)}s ·{' '}
                         {(renderedVideo.blob.size / (1024 * 1024)).toFixed(2)} MB ·{' '}
                         {renderedVideo.mimeType.includes('mp4') ? 'MP4' : 'WebM'}

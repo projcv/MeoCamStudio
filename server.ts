@@ -157,6 +157,23 @@ async function startServer() {
     }
   );
 
+  app.post(
+    '/api/export/ffmpeg/:jobId/frames-batch',
+    express.raw({ type: ['application/octet-stream'], limit: '48mb' }),
+    async (req, res) => {
+      try {
+        if (!Buffer.isBuffer(req.body)) {
+          res.status(400).json({ ok: false, error: 'Dữ liệu batch frame phải là nhị phân.' });
+          return;
+        }
+        const result = await ffmpegService.writeFramesBatch(req.params.jobId, req.body);
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        res.status(500).json({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  );
+
   app.post('/api/export/ffmpeg/:jobId/finish', async (req, res) => {
     const parsed = FfmpegFinishSchema.safeParse(req.body);
     if (!parsed.success) {

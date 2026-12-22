@@ -17,7 +17,6 @@ import { createStyleToonMesh, type StyleToonBundle } from './style/ToonMaterialF
 import { createBlobShadowMesh, getCachedOutfitTexture } from './toonMaterials';
 import { getInteractivePropMeta } from '../packs/storytelling/propCatalog';
 import { OUTFITS_REGISTRY } from '../character/registry/outfits';
-import { getCachedArmTattooTexture } from '../character/builders/textures';
 import type { OutfitId } from '../character/spec/CharacterSpec';
 import {
   computeFaceFillProfile,
@@ -27,6 +26,28 @@ import type { RigStyleId } from '../registry/enums';
 import { NoodleLimb3D } from './rig/CapsuleNoodleLimbs';
 
 export type HandPoseId = 'open' | 'relaxed' | 'grip_small' | 'grip_handle' | 'point';
+
+// Module-scoped zero-GC scratch math objects for per-frame NoodleLimb3D curve updates
+const _invSquashMat = new THREE.Matrix4();
+const _limbP0 = new THREE.Vector3();
+const _limbP1 = new THREE.Vector3();
+const _limbP2 = new THREE.Vector3();
+const _limbMid = new THREE.Vector3();
+const _limbDiff = new THREE.Vector3();
+
+function handPoseToTipScale(pose: HandPoseId): [number, number, number] {
+  switch (pose) {
+    case 'grip_handle':
+    case 'grip_small':
+      return [1.08, 0.94, 1.08];
+    case 'point':
+      return [0.84, 0.86, 1.36];
+    case 'open':
+      return [1.18, 1.08, 0.86];
+    default:
+      return [1.0, 1.0, 1.0];
+  }
+}
 
 export interface Actor3DConfig {
   characterId: string;
@@ -85,10 +106,8 @@ export class Actor3DRig {
   public readonly armMinOutwardRad: number;
   private readonly scarfTailGroup: THREE.Group | null = null;
   private readonly earGroups: THREE.Group[] = [];
-  private readonly leftThumbMesh: THREE.Mesh;
-  private readonly leftFingersMesh: THREE.Mesh;
-  private readonly rightThumbMesh: THREE.Mesh;
-  private readonly rightFingersMesh: THREE.Mesh;
+  private leftHandPose: HandPoseId = 'relaxed';
+  private rightHandPose: HandPoseId = 'relaxed';
   private readonly leftFootMarker = new THREE.Object3D();
   private readonly rightFootMarker = new THREE.Object3D();
   private readonly noodleLimbs: {
@@ -96,7 +115,7 @@ export class Actor3DRig {
     armR: NoodleLimb3D;
     legL: NoodleLimb3D;
     legR: NoodleLimb3D;
-  } | null = null;
+  };
   private faceFillState: FaceFillProfile;
   private headCrownLocalTopY = 0.56;
   private standingHeadTopHeightAtScale1 = 1.72;
@@ -115,7 +134,7 @@ export class Actor3DRig {
     this.characterId = config.characterId;
     this.variant = this.spec.body.type;
     this.isHost = config.isHost ?? this.spec.archetype === 'cat_host';
-    this.rigStyle = config.rigStyle ?? 'chibi_classic';
+    this.rigStyle = 'capsule_noodle';
     this.qualityTier = config.qualityTier ?? 'mid';
     this.root.name = `actor_${config.characterId}`;
     this.headgearGroup.name = 'headgear_group';
@@ -183,21 +202,12 @@ export class Actor3DRig {
       return halfW * 0.82 * shR;
     };
 
-    const isCapsuleNoodle = this.rigStyle === 'capsule_noodle';
-    const torsoGeo = isCapsuleNoodle
-      ? (() => {
-          const capR = Math.max(0.22, halfW * 0.88);
-          const capLen = Math.max(0.16, h - capR * 1.65);
-          const g = new THREE.CapsuleGeometry(capR, capLen, 10, 22);
-          g.translate(0, h * 0.5, 0);
-          g.scale(1, 1, Math.max(0.78, depthRatio));
-          return g;
-        })()
-      : (() => {
-          const g = new THREE.LatheGeometry(lathePoints, 24, Math.PI, Math.PI * 2);
-          g.scale(1, 1, depthRatio);
-          return g;
-        })();
+    // Pure Capsule-Noodle 3D pill torso shaped smoothly by bodyType proportions
+    const capR = Math.max(0.22, halfW * (isMuscular ? 0.96 : 0.88));
+    const capLen = Math.max(0.16, h - capR * 1.62);
+    const torsoGeo = new THREE.CapsuleGeometry(capR, capLen, 10, 22);
+    torsoGeo.translate(0, h * 0.5, 0);
+    torsoGeo.scale(1, 1, Math.max(0.80, depthRatio));
     const outfitTex = getCachedOutfitTexture(
       `${this.spec.id}_${pal.primary}`,
       this.spec.outfit.top,
@@ -482,26 +492,18 @@ export class Actor3DRig {
       headR * shapeScale[1] * 2.15
     );
 
-    // 5. Closed-Joint Volumetric Tapered Arms + Rounded Shoulder Caps + Articulated Mitten Hands
-    const muscleArmMul = isMuscular ? 1.28 : 1.0;
+    // 5. Universal Capsule-Noodle 3D Kinematic Joint Hierarchy & Bezier Rubber-Hose Limbs
+    const muscleArmMul = isMuscular ? 1.24 : 1.0;
     const armRadiusTop = headR * 2 * 0.056 * muscleArmMul;
     const armRadiusMid = headR * 2 * 0.048 * muscleArmMul;
-    const armRadiusWrist = headR * 2 * 0.042 * (isMuscular ? 1.16 : 1.0);
-    const upperArmGeo = new THREE.CylinderGeometry(armRadiusTop, armRadiusMid, armLen * 0.5, 12);
-    upperArmGeo.translate(0, -armLen * 0.25, 0);
-    const lowerArmGeo = new THREE.CylinderGeometry(armRadiusMid, armRadiusWrist, armLen * 0.5, 12);
-    lowerArmGeo.translate(0, -armLen * 0.25, 0);
-    const jointGeo = new THREE.SphereGeometry(armRadiusMid * 1.06, 10, 8);
-    const shoulderCapGeo = new THREE.SphereGeometry(armRadiusTop * (isMuscular ? 1.56 : 1.48), 12, 10);
-    shoulderCapGeo.scale(isMuscular ? 1.2 : 1.12, isMuscular ? 1.08 : 1.0, isMuscular ? 1.08 : 0.98);
 
     // Dynamically calculate shoulderX strictly INSIDE torso surface at shoulderY -> ZERO see-through gap!
     const shoulderY = h * TOKENS.limb.shoulderYRatio;
     this.torsoRAtShoulder = sampleTorsoRadius(shoulderY);
-    this.shoulderX = Math.max(0.18, this.torsoRAtShoulder - armRadiusTop * 0.26);
+    this.shoulderX = Math.max(0.18, Math.min(capR * 0.94, this.torsoRAtShoulder - armRadiusTop * 0.26));
 
     // Sample full torso profile from hip to chest so arms ALWAYS clear ribs/belly/hips with natural outward abduction
-    let maxTorsoSideR = this.torsoRAtShoulder;
+    let maxTorsoSideR = Math.max(this.torsoRAtShoulder, capR);
     for (let frac = 0.16; frac <= 0.78; frac += 0.10) {
       maxTorsoSideR = Math.max(maxTorsoSideR, sampleTorsoRadius(h * frac));
     }
@@ -518,263 +520,42 @@ export class Actor3DRig {
       0.48
     );
 
-    const sleeveStyle = regOutfit?.params.sleeves ?? 'long';
-    const armTattooStyle =
-      topId === 'tattoo_dragon_bare'
-        ? 'dragon'
-        : topId === 'tattoo_tiger_tank'
-          ? 'tiger'
-          : topId === 'gym_tank_athlete'
-            ? 'tribal'
-            : null;
-    const armTattooTex = armTattooStyle
-      ? getCachedArmTattooTexture(`${this.spec.id}_${topId}`, armTattooStyle, pal.skin)
-      : null;
-
-    const upperSleeveColor =
-      armTattooTex && sleeveStyle === 'none'
-        ? '#ffffff'
-        : topId === 'vest_scarf_host' || this.isHost
-          ? pal.accent
-          : topId === 'blouse_bac_si' || topId === 'tap_de_dau_bep' || topId === 'dong_phuc_hoc_sinh'
-            ? '#f8fafc'
-            : sleeveStyle === 'none'
-              ? pal.skin
-              : pal.primary;
-    const lowerSleeveColor =
-      armTattooTex && (sleeveStyle === 'none' || sleeveStyle === 'short')
-        ? '#ffffff'
-        : sleeveStyle === 'none' || sleeveStyle === 'short'
-          ? pal.skin
-          : topId === 'blouse_bac_si' || topId === 'tap_de_dau_bep' || topId === 'dong_phuc_hoc_sinh'
-            ? '#f1f5f9'
-            : topId === 'vest_com_le' || topId === 'ao_khoac_shipper' || topId === 'hoodie' || topId === 'ao_dai_nu'
-              ? pal.primary
-              : pal.secondary;
-
-    // Muscular bare-chest sculpted 3D pectorals & traps accent
-    if (isMuscular || topId === 'tattoo_dragon_bare' || topId === 'tattoo_tiger_tank') {
-      const chestZ = sampleTorsoRadius(h * 0.72) * depthRatio;
-      const pecColor = topId === 'tattoo_dragon_bare' || topId === 'tattoo_tiger_tank' ? pal.skin : pal.primary;
-      if (topId === 'tattoo_dragon_bare' || topId === 'tattoo_tiger_tank') {
-        for (const side of [-1, 1]) {
-          const pec = createStyleToonMesh(new THREE.SphereGeometry(0.145, 10, 8), {
-            color: pecColor,
-            layer: 'char',
-            outline: false,
-            qualityTier: this.qualityTier,
-            name: side < 0 ? 'muscle_pec_L' : 'muscle_pec_R',
-          });
-          pec.group.scale.set(1.18, 0.72, 0.42);
-          pec.group.position.set(side * 0.16, h * 0.72, chestZ - 0.01);
-          this.toonBundles.push(pec);
-          this.outfitDetailGroup.add(pec.group);
-        }
+    // Muscular bare-chest sculpted 3D pectorals accent
+    if (topId === 'tattoo_dragon_bare' || topId === 'tattoo_tiger_tank') {
+      const chestZ = Math.max(capR, sampleTorsoRadius(h * 0.72)) * Math.max(0.80, depthRatio);
+      for (const side of [-1, 1]) {
+        const pec = createStyleToonMesh(new THREE.SphereGeometry(0.135, 10, 8), {
+          color: pal.skin,
+          layer: 'char',
+          outline: false,
+          qualityTier: this.qualityTier,
+          name: side < 0 ? 'muscle_pec_L' : 'muscle_pec_R',
+        });
+        pec.group.scale.set(1.16, 0.72, 0.42);
+        pec.group.position.set(side * 0.15, h * 0.72, chestZ - 0.015);
+        this.toonBundles.push(pec);
+        this.outfitDetailGroup.add(pec.group);
       }
     }
 
-    const buildMittenHand = (side: -1 | 1): { group: THREE.Group; thumb: THREE.Mesh; fingers: THREE.Mesh } => {
-      const hg = new THREE.Group();
-      const palm = createStyleToonMesh(new THREE.SphereGeometry(0.072, 12, 10), {
-        color: pal.skin,
-        layer: 'char',
-        qualityTier: this.qualityTier,
-      });
-      palm.group.scale.set(0.95, 1.05, 0.72);
-      this.toonBundles.push(palm);
-      hg.add(palm.group);
-
-      const fingers = createStyleToonMesh(new THREE.CapsuleGeometry(0.046, 0.06, 6, 8), {
-        color: pal.skin,
-        layer: 'char',
-        outline: false,
-        qualityTier: this.qualityTier,
-      });
-      fingers.group.position.set(0, -0.058, 0.014);
-      this.toonBundles.push(fingers);
-      hg.add(fingers.group);
-
-      const thumb = createStyleToonMesh(new THREE.CapsuleGeometry(0.028, 0.045, 5, 6), {
-        color: pal.skin,
-        layer: 'char',
-        outline: false,
-        qualityTier: this.qualityTier,
-      });
-      thumb.group.position.set(-side * 0.058, -0.015, 0.032);
-      thumb.group.rotation.z = side * 0.65;
-      this.toonBundles.push(thumb);
-      hg.add(thumb.group);
-
-      return { group: hg, thumb: thumb.mainMesh, fingers: fingers.mainMesh };
-    };
-
-    const hasWristWraps = Boolean(regOutfit?.params.overlays.includes('wrist_wraps'));
-
-    // Left arm + rounded shoulder cap seated cleanly into torso edge
+    // Lightweight kinematic arm joint hierarchy (drives NoodleLimb3D & hand prop mounts)
     this.leftShoulderGroup.position.set(-this.shoulderX, shoulderY, 0);
     this.torsoGroup.add(this.leftShoulderGroup);
-    const lShoulderCap = createStyleToonMesh(shoulderCapGeo, {
-      color: upperSleeveColor,
-      map: sleeveStyle === 'none' ? armTattooTex : null,
-      layer: 'char',
-      qualityTier: this.qualityTier,
-      name: 'shoulder_cap_L',
-    });
-    lShoulderCap.group.position.set(armRadiusTop * 0.22, 0.008, 0);
-    this.toonBundles.push(lShoulderCap);
-    this.leftShoulderGroup.add(lShoulderCap.group);
-
-    const lUpper = createStyleToonMesh(upperArmGeo, {
-      color: upperSleeveColor,
-      map: sleeveStyle === 'none' ? armTattooTex : null,
-      layer: 'char',
-      qualityTier: this.qualityTier,
-      name: 'upper_arm_L',
-    });
-    this.toonBundles.push(lUpper);
-    this.leftShoulderGroup.add(lUpper.group);
-
-    if (isMuscular) {
-      const lBicep = createStyleToonMesh(new THREE.SphereGeometry(armRadiusTop * 1.12, 10, 8), {
-        color: upperSleeveColor,
-        map: sleeveStyle === 'none' ? armTattooTex : null,
-        layer: 'char',
-        outline: false,
-        qualityTier: this.qualityTier,
-        name: 'bicep_L',
-      });
-      lBicep.group.scale.set(1.06, 1.32, 1.1);
-      lBicep.group.position.set(-0.008, -armLen * 0.24, 0.012);
-      this.toonBundles.push(lBicep);
-      this.leftShoulderGroup.add(lBicep.group);
-    }
-
     this.leftElbowGroup.position.set(0, -armLen * 0.5, 0);
     this.leftShoulderGroup.add(this.leftElbowGroup);
-    const lElbowJoint = createStyleToonMesh(jointGeo, {
-      color: lowerSleeveColor,
-      map: sleeveStyle === 'none' || sleeveStyle === 'short' ? armTattooTex : null,
-      layer: 'char',
-      outline: false,
-      qualityTier: this.qualityTier,
-    });
-    this.leftElbowGroup.add(lElbowJoint.group);
-    const lLower = createStyleToonMesh(lowerArmGeo, {
-      color: lowerSleeveColor,
-      map: sleeveStyle === 'none' || sleeveStyle === 'short' ? armTattooTex : null,
-      layer: 'char',
-      qualityTier: this.qualityTier,
-      name: 'lower_arm_L',
-    });
-    this.toonBundles.push(lLower);
-    this.leftElbowGroup.add(lLower.group);
-    if (hasWristWraps) {
-      const lWrap = createStyleToonMesh(new THREE.CylinderGeometry(armRadiusWrist * 1.24, armRadiusWrist * 1.18, 0.075, 10), {
-        color: pal.accent,
-        layer: 'char',
-        outline: false,
-        qualityTier: this.qualityTier,
-        name: 'wrist_wrap_L',
-      });
-      lWrap.group.position.set(0, -armLen * 0.42, 0);
-      this.toonBundles.push(lWrap);
-      this.leftElbowGroup.add(lWrap.group);
-    }
     this.leftHandGroup.position.set(0, -armLen * 0.5, 0);
     this.leftHandGroup.name = 'hand_l_mount';
     this.leftElbowGroup.add(this.leftHandGroup);
-    const lMitten = buildMittenHand(-1);
-    this.leftHandGroup.add(lMitten.group);
-    this.leftThumbMesh = lMitten.thumb;
-    this.leftFingersMesh = lMitten.fingers;
 
-    // Right arm + rounded shoulder cap + handGroup prop mount
     this.rightShoulderGroup.position.set(this.shoulderX, shoulderY, 0);
     this.torsoGroup.add(this.rightShoulderGroup);
-    const rShoulderCap = createStyleToonMesh(shoulderCapGeo, {
-      color: upperSleeveColor,
-      map: sleeveStyle === 'none' ? armTattooTex : null,
-      layer: 'char',
-      qualityTier: this.qualityTier,
-      name: 'shoulder_cap_R',
-    });
-    rShoulderCap.group.position.set(-armRadiusTop * 0.22, 0.008, 0);
-    this.toonBundles.push(rShoulderCap);
-    this.rightShoulderGroup.add(rShoulderCap.group);
-
-    const rUpper = createStyleToonMesh(upperArmGeo, {
-      color: upperSleeveColor,
-      map: sleeveStyle === 'none' ? armTattooTex : null,
-      layer: 'char',
-      qualityTier: this.qualityTier,
-      name: 'upper_arm_R',
-    });
-    this.toonBundles.push(rUpper);
-    this.rightShoulderGroup.add(rUpper.group);
-
-    if (isMuscular) {
-      const rBicep = createStyleToonMesh(new THREE.SphereGeometry(armRadiusTop * 1.12, 10, 8), {
-        color: upperSleeveColor,
-        map: sleeveStyle === 'none' ? armTattooTex : null,
-        layer: 'char',
-        outline: false,
-        qualityTier: this.qualityTier,
-        name: 'bicep_R',
-      });
-      rBicep.group.scale.set(1.06, 1.32, 1.1);
-      rBicep.group.position.set(0.008, -armLen * 0.24, 0.012);
-      this.toonBundles.push(rBicep);
-      this.rightShoulderGroup.add(rBicep.group);
-    }
-
     this.rightElbowGroup.position.set(0, -armLen * 0.5, 0);
     this.rightShoulderGroup.add(this.rightElbowGroup);
-    const rElbowJoint = createStyleToonMesh(jointGeo, {
-      color: lowerSleeveColor,
-      map: sleeveStyle === 'none' || sleeveStyle === 'short' ? armTattooTex : null,
-      layer: 'char',
-      outline: false,
-      qualityTier: this.qualityTier,
-    });
-    this.rightElbowGroup.add(rElbowJoint.group);
-    const rLower = createStyleToonMesh(lowerArmGeo, {
-      color: lowerSleeveColor,
-      map: sleeveStyle === 'none' || sleeveStyle === 'short' ? armTattooTex : null,
-      layer: 'char',
-      qualityTier: this.qualityTier,
-      name: 'lower_arm_R',
-    });
-    this.toonBundles.push(rLower);
-    this.rightElbowGroup.add(rLower.group);
-    if (hasWristWraps) {
-      const rWrap = createStyleToonMesh(new THREE.CylinderGeometry(armRadiusWrist * 1.24, armRadiusWrist * 1.18, 0.075, 10), {
-        color: pal.accent,
-        layer: 'char',
-        outline: false,
-        qualityTier: this.qualityTier,
-        name: 'wrist_wrap_R',
-      });
-      rWrap.group.position.set(0, -armLen * 0.42, 0);
-      this.toonBundles.push(rWrap);
-      this.rightElbowGroup.add(rWrap.group);
-    }
-
     this.rightHandGroup.position.set(0, -armLen * 0.5, 0);
     this.rightHandGroup.name = 'hand_r_mount';
     this.rightElbowGroup.add(this.rightHandGroup);
-    const rMitten = buildMittenHand(1);
-    this.rightHandGroup.add(rMitten.group);
-    this.rightThumbMesh = rMitten.thumb;
-    this.rightFingersMesh = rMitten.fingers;
 
-    // 6. Volumetric Tapered Legs + Grounded Flat-Sole Shoes
-    const thighGeo = new THREE.CylinderGeometry(0.088, 0.068, legLen * 0.5, 12);
-    thighGeo.translate(0, -legLen * 0.25, 0);
-    const shinGeo = new THREE.CylinderGeometry(0.066, 0.052, legLen * 0.5, 12);
-    shinGeo.translate(0, -legLen * 0.25, 0);
-    const shoeUpperGeo = new THREE.BoxGeometry(0.155, TOKENS.limb.footHeight * 0.72, 0.26);
-    const shoeSoleGeo = new THREE.BoxGeometry(0.165, TOKENS.limb.footHeight * 0.28, 0.28);
-
+    // Lightweight kinematic leg joint hierarchy
     const shoeColor =
       this.spec.outfit.shoes === 'sandals_wood'
         ? '#8f5d34'
@@ -782,123 +563,56 @@ export class Actor3DRig {
           ? '#3d3935'
           : '#231d19';
 
-    const buildLeg = (side: -1 | 1, hipGroup: THREE.Group, kneeGroup: THREE.Group) => {
+    const setupLegJoints = (side: -1 | 1, hipGroup: THREE.Group, kneeGroup: THREE.Group) => {
       hipGroup.position.set(side * Math.max(TOKENS.limb.hipSpacing * 0.85, halfW * 0.42), 0, 0);
       this.pelvisGroup.add(hipGroup);
-
-      const thigh = createStyleToonMesh(thighGeo, {
-        color: pal.secondary,
-        layer: 'char',
-        qualityTier: this.qualityTier,
-      });
-      this.toonBundles.push(thigh);
-      hipGroup.add(thigh.group);
-
       kneeGroup.position.set(0, -legLen * 0.5, 0);
       hipGroup.add(kneeGroup);
-
-      const shin = createStyleToonMesh(shinGeo, {
-        color: pal.secondary,
-        layer: 'char',
-        qualityTier: this.qualityTier,
-      });
-      this.toonBundles.push(shin);
-      kneeGroup.add(shin.group);
-
-      // Grounded flat-sole shoe (bottom of sole aligns at exact y = 0!)
-      const shoeGroup = new THREE.Group();
-      shoeGroup.position.set(0, -legLen * 0.5, 0.055);
-      const upper = createStyleToonMesh(shoeUpperGeo, {
-        color: shoeColor,
-        layer: 'char',
-        qualityTier: this.qualityTier,
-      });
-      upper.group.position.y = -TOKENS.limb.footHeight * 0.36;
-      this.toonBundles.push(upper);
-      shoeGroup.add(upper.group);
-
-      const sole = createStyleToonMesh(shoeSoleGeo, {
-        color: '#171311',
-        layer: 'char',
-        outline: false,
-        qualityTier: this.qualityTier,
-      });
-      sole.group.position.y = -TOKENS.limb.footHeight * 0.86;
-      this.toonBundles.push(sole);
-      shoeGroup.add(sole.group);
 
       const footMarker = side < 0 ? this.leftFootMarker : this.rightFootMarker;
       footMarker.name = side < 0 ? 'foot_marker_L' : 'foot_marker_R';
       footMarker.position.set(0, -legLen * 0.5 - TOKENS.limb.footHeight * 0.52, 0.05);
       kneeGroup.add(footMarker);
-      kneeGroup.add(shoeGroup);
     };
 
-    buildLeg(-1, this.leftHipGroup, this.leftKneeGroup);
-    buildLeg(1, this.rightHipGroup, this.rightKneeGroup);
+    setupLegJoints(-1, this.leftHipGroup, this.leftKneeGroup);
+    setupLegJoints(1, this.rightHipGroup, this.rightKneeGroup);
 
-    // Universal Capsule-Noodle Rig: hide classic segmented limb meshes while keeping the exact
-    // kinematic joint hierarchy intact, and mount 4 zero-GC Bezier rubber-hose NoodleLimb3D limbs!
-    if (this.rigStyle === 'capsule_noodle') {
-      const hideClassicChildren = (grp: THREE.Group, preserveNames: Set<string>) => {
-        for (const ch of grp.children) {
-          if (!preserveNames.has(ch.name)) {
-            ch.visible = false;
-          }
-        }
-      };
-      const keepJoints = new Set(['hand_l_mount', 'hand_r_mount', 'foot_marker_L', 'foot_marker_R']);
-      hideClassicChildren(this.leftShoulderGroup, new Set());
-      this.leftElbowGroup.visible = true;
-      hideClassicChildren(this.leftElbowGroup, keepJoints);
-      hideClassicChildren(this.leftHandGroup, new Set());
-
-      hideClassicChildren(this.rightShoulderGroup, new Set());
-      this.rightElbowGroup.visible = true;
-      hideClassicChildren(this.rightElbowGroup, keepJoints);
-      hideClassicChildren(this.rightHandGroup, new Set());
-
-      hideClassicChildren(this.leftHipGroup, new Set());
-      this.leftKneeGroup.visible = true;
-      hideClassicChildren(this.leftKneeGroup, keepJoints);
-
-      hideClassicChildren(this.rightHipGroup, new Set());
-      this.rightKneeGroup.visible = true;
-      hideClassicChildren(this.rightKneeGroup, keepJoints);
-
-      const noodleInk = '#18181b';
-      const armL = new NoodleLimb3D({
-        name: 'noodle_arm_L',
-        radius: 0.044,
-        tipRadius: 0.068,
-        color: noodleInk,
-        tipColor: noodleInk,
-      });
-      const armR = new NoodleLimb3D({
-        name: 'noodle_arm_R',
-        radius: 0.044,
-        tipRadius: 0.068,
-        color: noodleInk,
-        tipColor: noodleInk,
-      });
-      const legL = new NoodleLimb3D({
-        name: 'noodle_leg_L',
-        radius: 0.050,
-        tipRadius: 0.082,
-        color: noodleInk,
-        tipColor: '#231d19',
-      });
-      const legR = new NoodleLimb3D({
-        name: 'noodle_leg_R',
-        radius: 0.050,
-        tipRadius: 0.082,
-        color: noodleInk,
-        tipColor: '#231d19',
-      });
-      this.squashRoot.add(armL.group, armR.group, legL.group, legR.group);
-      this.noodleLimbs = { armL, armR, legL, legR };
-      this.syncNoodleLimbs();
-    }
+    // Mount 4 zero-GC Bezier rubber-hose NoodleLimb3D limbs (@RicksClips3000 style)
+    const noodleInk = '#18181b';
+    const noodleArmR = isMuscular ? 0.052 : 0.044;
+    const noodleLegR = isMuscular ? 0.056 : 0.050;
+    const armL = new NoodleLimb3D({
+      name: 'noodle_arm_L',
+      radius: noodleArmR,
+      tipRadius: 0.068,
+      color: noodleInk,
+      tipColor: noodleInk,
+    });
+    const armR = new NoodleLimb3D({
+      name: 'noodle_arm_R',
+      radius: noodleArmR,
+      tipRadius: 0.068,
+      color: noodleInk,
+      tipColor: noodleInk,
+    });
+    const legL = new NoodleLimb3D({
+      name: 'noodle_leg_L',
+      radius: noodleLegR,
+      tipRadius: 0.082,
+      color: noodleInk,
+      tipColor: shoeColor,
+    });
+    const legR = new NoodleLimb3D({
+      name: 'noodle_leg_R',
+      radius: noodleLegR,
+      tipRadius: 0.082,
+      color: noodleInk,
+      tipColor: shoeColor,
+    });
+    this.squashRoot.add(armL.group, armR.group, legL.group, legR.group);
+    this.noodleLimbs = { armL, armR, legL, legR };
+    this.syncNoodleLimbs();
 
     // Measure deterministic rest/standing head+crown height once at scale=1 before any animation runs
     this.standingHeadTopHeightAtScale1 = Math.max(
@@ -1846,41 +1560,17 @@ export class Actor3DRig {
   }
 
   /**
-   * Switches right mitten hand among 5 poses (Section 5.3).
+   * Switches right Capsule-Noodle hand tip pose among 5 silhouettes.
    */
   public setHandPose(pose: HandPoseId): void {
-    if (pose === 'grip_handle' || pose === 'grip_small') {
-      this.rightFingersMesh.rotation.x = 0.72;
-      this.rightThumbMesh.rotation.x = 0.45;
-    } else if (pose === 'point') {
-      this.rightFingersMesh.rotation.x = -0.15;
-      this.rightThumbMesh.rotation.x = 0.3;
-    } else if (pose === 'open') {
-      this.rightFingersMesh.rotation.x = -0.25;
-      this.rightThumbMesh.rotation.x = -0.2;
-    } else {
-      this.rightFingersMesh.rotation.x = 0.18;
-      this.rightThumbMesh.rotation.x = 0.1;
-    }
+    this.rightHandPose = pose;
   }
 
   /**
-   * Switches left mitten hand among 5 poses for two-handed interactions.
+   * Switches left Capsule-Noodle hand tip pose for two-handed interactions.
    */
   public setLeftHandPose(pose: HandPoseId): void {
-    if (pose === 'grip_handle' || pose === 'grip_small') {
-      this.leftFingersMesh.rotation.x = 0.72;
-      this.leftThumbMesh.rotation.x = 0.45;
-    } else if (pose === 'point') {
-      this.leftFingersMesh.rotation.x = -0.15;
-      this.leftThumbMesh.rotation.x = 0.3;
-    } else if (pose === 'open') {
-      this.leftFingersMesh.rotation.x = -0.25;
-      this.leftThumbMesh.rotation.x = -0.2;
-    } else {
-      this.leftFingersMesh.rotation.x = 0.18;
-      this.leftThumbMesh.rotation.x = 0.1;
-    }
+    this.leftHandPose = pose;
   }
 
   public setHoldingProp(
@@ -2172,14 +1862,12 @@ export class Actor3DRig {
     const seatedBackZ = (pose.pelvisOffsetZ ?? 0) * (1 - sitBlend) - sitBlend * 0.055;
     const effectivePelvisPitchX = (pose.pelvisPitchX ?? 0) * (1 - sitBlend) + (inter?.pelvisPitchX ?? 0) - lieBlend * Math.PI * 0.48;
 
-    // Capsule-noodle style gets a slightly livelier cartoon squash & stretch response
-    if (this.rigStyle === 'capsule_noodle') {
-      squashScale.set(
-        1 + (squashScale.x - 1) * 1.25,
-        1 + (squashScale.y - 1) * 1.25,
-        1 + (squashScale.z - 1) * 1.25
-      );
-    }
+    // Capsule-Noodle (@RicksClips3000) lively cartoon squash & stretch response
+    squashScale.set(
+      1 + (squashScale.x - 1) * 1.28,
+      1 + (squashScale.y - 1) * 1.28,
+      1 + (squashScale.z - 1) * 1.28
+    );
 
     this.squashRoot.scale.set(
       this.spec.height_ch * squashScale.x,
@@ -2393,94 +2081,125 @@ export class Actor3DRig {
     const jumpFactor = Math.max(0.55, 1 - Math.min(pose.leftFootY, pose.rightFootY) * 0.9);
     this.blobShadow.scale.set(jumpFactor, 1, jumpFactor * 1.38);
 
-    if (this.noodleLimbs) {
-      this.syncNoodleLimbs(inter);
-    }
+    this.syncNoodleLimbs(inter);
 
     return squashScale;
   }
 
   /**
-   * Updates all 4 Bezier rubber-hose NoodleLimb3D tubes in `squashRoot` local coordinates
-   * from the live articulated joint hierarchy, optionally reaching seamlessly to world-space prop anchors.
+   * Zero-GC update of all 4 Bezier rubber-hose NoodleLimb3D tubes in `squashRoot` local space:
+   * - Adds organic rubber-hose elbow/knee curve lift so limbs never render as stiff straight sticks
+   * - Wraps elbows safely outside the capsule torso when reaching to world-space prop anchors
+   * - Clamps standing/walking shoe tips flush to y = 0 so feet never sink through the ground
    */
   private syncNoodleLimbs(inter?: {
     leftHandAnchorWorld?: THREE.Vector3 | null;
     rightHandAnchorWorld?: THREE.Vector3 | null;
     leftFootAnchorWorld?: THREE.Vector3 | null;
     rightFootAnchorWorld?: THREE.Vector3 | null;
+    lieBlend?: number;
   }): void {
-    if (!this.noodleLimbs) return;
     this.root.updateMatrixWorld(true);
-    const invSquash = new THREE.Matrix4().copy(this.squashRoot.matrixWorld).invert();
+    _invSquashMat.copy(this.squashRoot.matrixWorld).invert();
+
     const toLocal = (obj: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 => {
       obj.getWorldPosition(out);
-      return out.applyMatrix4(invSquash);
+      return out.applyMatrix4(_invSquashMat);
     };
     const worldToLocal = (w: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 =>
-      out.copy(w).applyMatrix4(invSquash);
+      out.copy(w).applyMatrix4(_invSquashMat);
 
-    const p0 = new THREE.Vector3();
-    const p1 = new THREE.Vector3();
-    const p2 = new THREE.Vector3();
+    const minTorsoSideClearX = this.shoulderX + 0.085;
+    const isLying = (inter?.lieBlend ?? 0) > 0.35;
 
-    // Left Arm
-    toLocal(this.leftShoulderGroup, p0);
-    toLocal(this.leftElbowGroup, p1);
+    // Left Arm (rubber-hose outward bow + torso clearance)
+    toLocal(this.leftShoulderGroup, _limbP0);
+    toLocal(this.leftElbowGroup, _limbP1);
     if (inter?.leftHandAnchorWorld) {
-      worldToLocal(inter.leftHandAnchorWorld, p2);
-      p1.lerpVectors(p0, p2, 0.5);
-      p1.x -= 0.14;
-      p1.y -= 0.08;
+      worldToLocal(inter.leftHandAnchorWorld, _limbP2);
+      _limbP1.lerpVectors(_limbP0, _limbP2, 0.5);
+      _limbP1.x = Math.min(_limbP1.x - 0.16, -minTorsoSideClearX);
+      _limbP1.y -= 0.075;
     } else {
-      toLocal(this.leftHandGroup, p2);
+      toLocal(this.leftHandGroup, _limbP2);
+      _limbMid.lerpVectors(_limbP0, _limbP2, 0.5);
+      const bendMag = _limbDiff.subVectors(_limbP1, _limbMid).length();
+      if (bendMag < 0.045) {
+        _limbP1.x -= 0.055;
+        _limbP1.z += 0.025;
+      }
+      if (_limbP1.z > -0.12 && _limbP1.z < 0.18 && _limbP1.x > -minTorsoSideClearX) {
+        _limbP1.x = -minTorsoSideClearX;
+      }
     }
-    this.noodleLimbs.armL.updateCurve(p0, p1, p2);
+    this.noodleLimbs.armL.updateCurve(_limbP0, _limbP1, _limbP2, handPoseToTipScale(this.leftHandPose));
 
-    // Right Arm
-    toLocal(this.rightShoulderGroup, p0);
-    toLocal(this.rightElbowGroup, p1);
+    // Right Arm (rubber-hose outward bow + torso clearance)
+    toLocal(this.rightShoulderGroup, _limbP0);
+    toLocal(this.rightElbowGroup, _limbP1);
     if (inter?.rightHandAnchorWorld) {
-      worldToLocal(inter.rightHandAnchorWorld, p2);
-      p1.lerpVectors(p0, p2, 0.5);
-      p1.x += 0.14;
-      p1.y -= 0.08;
+      worldToLocal(inter.rightHandAnchorWorld, _limbP2);
+      _limbP1.lerpVectors(_limbP0, _limbP2, 0.5);
+      _limbP1.x = Math.max(_limbP1.x + 0.16, minTorsoSideClearX);
+      _limbP1.y -= 0.075;
     } else {
-      toLocal(this.rightHandGroup, p2);
+      toLocal(this.rightHandGroup, _limbP2);
+      _limbMid.lerpVectors(_limbP0, _limbP2, 0.5);
+      const bendMag = _limbDiff.subVectors(_limbP1, _limbMid).length();
+      if (bendMag < 0.045) {
+        _limbP1.x += 0.055;
+        _limbP1.z += 0.025;
+      }
+      if (_limbP1.z > -0.12 && _limbP1.z < 0.18 && _limbP1.x < minTorsoSideClearX) {
+        _limbP1.x = minTorsoSideClearX;
+      }
     }
-    this.noodleLimbs.armR.updateCurve(p0, p1, p2);
+    this.noodleLimbs.armR.updateCurve(_limbP0, _limbP1, _limbP2, handPoseToTipScale(this.rightHandPose));
 
-    // Left Leg
-    toLocal(this.leftHipGroup, p0);
-    toLocal(this.leftKneeGroup, p1);
+    // Left Leg (forward knee curve + y=0 flush shoe grounding)
+    const shoeHalfH = 0.082 * 0.62;
+    toLocal(this.leftHipGroup, _limbP0);
+    toLocal(this.leftKneeGroup, _limbP1);
     if (inter?.leftFootAnchorWorld) {
-      worldToLocal(inter.leftFootAnchorWorld, p2);
-      p1.lerpVectors(p0, p2, 0.5);
-      p1.z += 0.14;
+      worldToLocal(inter.leftFootAnchorWorld, _limbP2);
+      _limbP1.lerpVectors(_limbP0, _limbP2, 0.5);
+      _limbP1.z += 0.15;
     } else {
-      toLocal(this.leftFootMarker, p2);
+      toLocal(this.leftFootMarker, _limbP2);
+      if (!isLying && _limbP2.y < shoeHalfH) {
+        _limbP2.y = shoeHalfH;
+      }
+      _limbMid.lerpVectors(_limbP0, _limbP2, 0.5);
+      if (_limbDiff.subVectors(_limbP1, _limbMid).length() < 0.03) {
+        _limbP1.z += 0.035;
+      }
     }
-    this.noodleLimbs.legL.updateCurve(p0, p1, p2, [0.95, 0.62, 1.48]);
+    this.noodleLimbs.legL.updateCurve(_limbP0, _limbP1, _limbP2, [0.95, 0.62, 1.48]);
 
-    // Right Leg
-    toLocal(this.rightHipGroup, p0);
-    toLocal(this.rightKneeGroup, p1);
+    // Right Leg (forward knee curve + y=0 flush shoe grounding)
+    toLocal(this.rightHipGroup, _limbP0);
+    toLocal(this.rightKneeGroup, _limbP1);
     if (inter?.rightFootAnchorWorld) {
-      worldToLocal(inter.rightFootAnchorWorld, p2);
-      p1.lerpVectors(p0, p2, 0.5);
-      p1.z += 0.14;
+      worldToLocal(inter.rightFootAnchorWorld, _limbP2);
+      _limbP1.lerpVectors(_limbP0, _limbP2, 0.5);
+      _limbP1.z += 0.15;
     } else {
-      toLocal(this.rightFootMarker, p2);
+      toLocal(this.rightFootMarker, _limbP2);
+      if (!isLying && _limbP2.y < shoeHalfH) {
+        _limbP2.y = shoeHalfH;
+      }
+      _limbMid.lerpVectors(_limbP0, _limbP2, 0.5);
+      if (_limbDiff.subVectors(_limbP1, _limbMid).length() < 0.03) {
+        _limbP1.z += 0.035;
+      }
     }
-    this.noodleLimbs.legR.updateCurve(p0, p1, p2, [0.95, 0.62, 1.48]);
+    this.noodleLimbs.legR.updateCurve(_limbP0, _limbP1, _limbP2, [0.95, 0.62, 1.48]);
   }
 
   public dispose(): void {
-    if (this.noodleLimbs) {
-      this.noodleLimbs.armL.dispose();
-      this.noodleLimbs.armR.dispose();
-      this.noodleLimbs.legL.dispose();
-      this.noodleLimbs.legR.dispose();
-    }
+    this.noodleLimbs.armL.dispose();
+    this.noodleLimbs.armR.dispose();
+    this.noodleLimbs.legL.dispose();
+    this.noodleLimbs.legR.dispose();
   }
 }

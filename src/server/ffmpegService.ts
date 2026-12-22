@@ -302,26 +302,51 @@ function getFfprobeBin(): string {
   return 'ffprobe';
 }
 
-function buildEncoderArgs(encoder: FfmpegVideoEncoder, crf: number): string[] {
+function buildEncoderArgs(encoder: FfmpegVideoEncoder, crf: number, fps: number): string[] {
   const safeCrf = Math.max(14, Math.min(32, Math.round(crf)));
+  const isHighFps = fps >= 48;
+  const gop = Math.max(24, Math.round(fps * 2));
   const codecArgs =
     encoder === 'h264_nvenc'
       ? [
           '-c:v',
           'h264_nvenc',
           '-preset',
-          'p5',
+          isHighFps ? 'p4' : 'p5',
+          '-profile:v',
+          'high',
+          '-level:v',
+          isHighFps ? '4.2' : '4.0',
           '-rc',
           'vbr',
           '-cq',
           String(Math.min(34, safeCrf + 2)),
           '-b:v',
           '0',
+          '-g',
+          String(gop),
         ]
-      : ['-c:v', 'libx264', '-preset', 'medium', '-crf', String(safeCrf)];
+      : [
+          '-c:v',
+          'libx264',
+          '-preset',
+          isHighFps ? 'fast' : 'medium',
+          '-profile:v',
+          'high',
+          '-level:v',
+          isHighFps ? '4.2' : '4.0',
+          '-crf',
+          String(safeCrf),
+          '-g',
+          String(gop),
+          '-bf',
+          '2',
+        ];
 
   return [
     ...codecArgs,
+    '-r',
+    String(fps),
     '-pix_fmt',
     'yuv420p',
     '-colorspace',
@@ -471,7 +496,7 @@ export class FfmpegExportService {
       '-y',
       ...inputArgs,
       '-an',
-      ...buildEncoderArgs(encoderUsed, crf),
+      ...buildEncoderArgs(encoderUsed, crf, fps),
       '-movflags',
       '+faststart',
       tempSilentPath,
@@ -599,6 +624,36 @@ export class FfmpegExportService {
 
     session.receivedFrames += 1;
     return { receivedFrames: session.receivedFrames };
+  }
+
+  /**
+   * High-throughput binary batch frame ingestion for 60fps exports.
+   * Format: repeating [uint32_be byteLength][frameBytes] records.
+   * Cuts HTTP round-trips by 4x-8x while preserving exact frame ordering and stdin backpressure.
+   */
+  public async writeFramesBatch(
+    jobId: string,
+    packedBuffer: Buffer
+  ): Promise<{ receivedFrames: number; batchCount: number }> {
+    let offset = 0;
+    let batchCount = 0;
+    let lastReceived = 0;
+    while (offset + 4 <= packedBuffer.length) {
+      const frameLen = packedBuffer.readUInt32BE(offset);
+      offset += 4;
+      if (frameLen < 32 || offset + frameLen > packedBuffer.length) {
+        throw new Error('Dữ liệu batch frame không hợp lệ hoặc bị cắt cụt.');
+      }
+      const slice = packedBuffer.subarray(offset, offset + frameLen);
+      offset += frameLen;
+      const res = await this.writeFrame(jobId, slice);
+      lastReceived = res.receivedFrames;
+      batchCount += 1;
+    }
+    if (batchCount === 0) {
+      throw new Error('Batch frame rỗng.');
+    }
+    return { receivedFrames: lastReceived, batchCount };
   }
 
   private resolveAudioFile(audioUrl: string): string | null {

@@ -576,7 +576,8 @@ export function applyStatefulSubPartAnimation(
   if (driverDoor) {
     if (st === 'door_open') {
       doorOpenAngleRad = smoothstep(0.10, 0.72, u) * 1.05;
-      driverDoor.rotation.y = -doorOpenAngleRad;
+      // Front-hinged left door extends toward -Z; positive Y rotation maps -Z to -X (clean outward swing!)
+      driverDoor.rotation.y = doorOpenAngleRad;
     } else {
       driverDoor.rotation.y = 0;
     }

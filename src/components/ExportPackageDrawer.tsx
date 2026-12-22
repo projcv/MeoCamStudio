@@ -26,7 +26,7 @@ interface ExportPackageDrawerProps {
   captionStyle: CaptionStyleId;
   onChangeCaptionStyle: (next: CaptionStyleId) => void;
   onGenerateThumbnail: () => void;
-  onRenderFullVideo: () => void;
+  onRenderFullVideo: (fps: 24 | 30 | 60) => void;
   onCancelRenderVideo: () => void;
   onDownloadTextFile: (filename: string, content: string) => void;
   onDownloadDataUrl: (filename: string, dataUrl: string) => void;
@@ -50,6 +50,7 @@ export function ExportPackageDrawer({
   onClose,
 }: ExportPackageDrawerProps) {
   const [copiedField, setCopiedField] = useState<'title' | 'desc' | null>(null);
+  const [exportFps, setExportFps] = useState<24 | 30 | 60>(60);
 
   const handleCopyText = async (field: 'title' | 'desc', text: string) => {
     try {
@@ -110,9 +111,20 @@ export function ExportPackageDrawer({
           <div className="bg-[var(--ui-surface)] border border-[var(--ui-border)] rounded-lg p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-sm font-semibold text-[var(--ui-text)]">
-                Video 3D xuất từ kịch bản (WebM)
+                Video 3D xuất từ kịch bản (MP4 / 60fps)
               </h3>
               <div className="flex items-center gap-2">
+                <select
+                  aria-label="Tốc độ khung hình xuất video"
+                  value={exportFps}
+                  disabled={isRenderingVideo}
+                  onChange={(e) => setExportFps(Number(e.target.value) as 24 | 30 | 60)}
+                  className="bg-[var(--ui-surface-2)] border border-[var(--ui-border)] rounded-md px-2 py-1.5 text-xs text-[var(--ui-text)] focus:outline-none focus:border-[var(--ui-accent)]"
+                >
+                  <option value={24}>24 fps</option>
+                  <option value={30}>30 fps</option>
+                  <option value={60}>60 fps</option>
+                </select>
                 {isRenderingVideo ? (
                   <button
                     type="button"
@@ -124,11 +136,11 @@ export function ExportPackageDrawer({
                 ) : (
                   <button
                     type="button"
-                    onClick={onRenderFullVideo}
+                    onClick={() => onRenderFullVideo(exportFps)}
                     className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[var(--ui-accent-fg)] bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] rounded-md transition-colors whitespace-nowrap"
                   >
                     <Film className="w-3.5 h-3.5" />
-                    Sinh Video FULL 16:9
+                    Sinh Video {exportFps}fps
                   </button>
                 )}
                 {renderedVideo && (

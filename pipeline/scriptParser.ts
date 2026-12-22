@@ -1130,6 +1130,24 @@ export function parseAndValidateScript(
         }
       }
 
+      let diagramStyle: ExplainerDiagram['style'] = undefined;
+      if (dAttrs.style) {
+        const rawStyle = dAttrs.style.toLowerCase();
+        if (rawStyle === '3d' || rawStyle === 'slot' || rawStyle === '2d') {
+          diagramStyle = rawStyle;
+        } else {
+          issues.push({
+            severity: 'warning',
+            code: 'INVALID_DIAGRAM',
+            lineNumber: lineNo,
+            message: `Kiểu hiển thị @diagram style="${dAttrs.style}" không hợp lệ (chỉ nhận 3d|slot|2d).`,
+          });
+        }
+      }
+
+      const diagramPersist =
+        dAttrs.persist === 'true' || dAttrs.persist === '1' || dAttrs.hold === 'true';
+
       const parseRealWorldNumber = (raw: string): number => {
         const cleaned = raw.trim().replace(/^=\s*/, '');
         const match = cleaned.match(/[+-]?\d[\d.,\s]*/);
@@ -1221,6 +1239,8 @@ export function parseAndValidateScript(
           preset,
           position,
           accent,
+          style: diagramStyle,
+          persist: diagramPersist || undefined,
         };
       }
       continue;
@@ -1429,13 +1449,15 @@ export function parseAndValidateScript(
 
     // Phase 7 camera context & variety validation
     if (cameraIntent) {
-      if (cameraIntent === 'ots' && !partner) {
+      const rawCamMode = attrs.cam_mode?.trim().toLowerCase();
+      const isSoloPovOrInterior = rawCamMode === 'pov' || rawCamMode === 'interior';
+      if (cameraIntent === 'ots' && !partner && !isSoloPovOrInterior) {
         issues.push({
           severity: 'warning',
           code: 'BAD_CAM_FOR_CONTEXT',
           lineNumber: lineNo,
           lineId: id,
-          message: `Góc quay cam=ots ở câu ${id} yêu cầu có partner= để quay qua vai đối thoại.`,
+          message: `Góc quay cam=ots ở câu ${id} yêu cầu có partner= để quay qua vai đối thoại (trừ khi dùng cam_mode=pov|interior).`,
         });
       }
       if (
@@ -1906,6 +1928,11 @@ export function parseAndValidateScript(
       rawText,
       lineNumber: lineNo,
     });
+
+    // Shot-scoped by default: prevent @diagram from sticking across subsequent shots unless persist=true!
+    if (currentDiagram && !currentDiagram.persist) {
+      currentDiagram = undefined;
+    }
   }
 
   const parsed = ParsedScriptSchema.safeParse({

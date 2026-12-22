@@ -189,15 +189,19 @@ export function runFullLibraryAudit(): AuditSummary {
       );
     }
 
-    // 1c. Closed shoulder joint against torso + shoulder cap meshes exist
+    // 1c. Unified Capsule-Noodle 3D: closed shoulder joint embedded into torso + all 4 rubber-hose NoodleLimb3D meshes exist
     const shoulderGap = rig.shoulderX - rig.torsoRAtShoulder;
-    const hasLeftCap = Boolean(rig.leftShoulderGroup.getObjectByName('shoulder_cap_L'));
-    const hasRightCap = Boolean(rig.rightShoulderGroup.getObjectByName('shoulder_cap_R'));
+    const hasNoodleArms =
+      Boolean(rig.squashRoot.getObjectByName('noodle_arm_L')) &&
+      Boolean(rig.squashRoot.getObjectByName('noodle_arm_R'));
+    const hasNoodleLegs =
+      Boolean(rig.squashRoot.getObjectByName('noodle_leg_L')) &&
+      Boolean(rig.squashRoot.getObjectByName('noodle_leg_R'));
     check(
       '1_CHARACTERS',
       preset.id,
-      shoulderGap <= 0.03 && hasLeftCap && hasRightCap,
-      `shoulderGap=${shoulderGap.toFixed(4)}, caps=(${hasLeftCap},${hasRightCap})`
+      rig.rigStyle === 'capsule_noodle' && shoulderGap <= 0.03 && hasNoodleArms && hasNoodleLegs,
+      `rigStyle=${rig.rigStyle}, shoulderGap=${shoulderGap.toFixed(4)}, noodleArms=${hasNoodleArms}, noodleLegs=${hasNoodleLegs}`
     );
 
     // 1d. True head+hat crown height & headRadiusMeters are positive and sensible

@@ -15,7 +15,7 @@ import {
 } from '../src/engine/environment/LightingController3D';
 
 describe('CỤM 1 — Global Rig, Headgear/Hair, Outfits & Dark-Scene Face Fill Audit (All 24+ Characters)', () => {
-  it('1. Closes shoulder joints dynamically (zero gap) and includes shoulder caps across ALL 10 bodyTypes & 24 archetypes', () => {
+  it('1. Closes shoulder joints dynamically (zero gap) and mounts NoodleLimb3D rubber-hose limbs across ALL 11 bodyTypes & 24+ archetypes', () => {
     expect(CHARACTER_ARCHETYPES.length).toBeGreaterThanOrEqual(24);
 
     for (const arch of CHARACTER_ARCHETYPES) {
@@ -30,10 +30,13 @@ describe('CỤM 1 — Global Rig, Headgear/Hair, Outfits & Dark-Scene Face Fill 
         spec: stageSpec,
       });
 
-      // Shoulder pivot X must sit strictly at or inside torso radius at shoulder height -> ZERO see-through gap
+      // Universal Capsule-Noodle 3D rig style + shoulder pivot X strictly inside torso surface -> ZERO gap
+      expect(rig.rigStyle).toBe('capsule_noodle');
       expect(rig.shoulderX).toBeLessThanOrEqual(rig.torsoRAtShoulder);
-      expect(rig.leftShoulderGroup.getObjectByName('shoulder_cap_L')).toBeTruthy();
-      expect(rig.rightShoulderGroup.getObjectByName('shoulder_cap_R')).toBeTruthy();
+      expect(rig.squashRoot.getObjectByName('noodle_arm_L')).toBeTruthy();
+      expect(rig.squashRoot.getObjectByName('noodle_arm_R')).toBeTruthy();
+      expect(rig.squashRoot.getObjectByName('noodle_leg_L')).toBeTruthy();
+      expect(rig.squashRoot.getObjectByName('noodle_leg_R')).toBeTruthy();
 
       // Workshop buildCharacter also embeds shoulder pivot strictly inside torso surface radius
       const built = buildCharacter(arch);
@@ -45,7 +48,7 @@ describe('CỤM 1 — Global Rig, Headgear/Hair, Outfits & Dark-Scene Face Fill 
       built.dispose();
     }
 
-    // Verify all 10 BodyVariant presets explicitly in Actor3DRig
+    // Verify all 11 BodyVariant presets explicitly in Actor3DRig
     for (const bodyType of BODY_TYPE_IDS) {
       const base = workshopSpecToStageSpec({ ...CHARACTER_ARCHETYPES[0]!, bodyType });
       const rig = new Actor3DRig({
@@ -54,9 +57,10 @@ describe('CỤM 1 — Global Rig, Headgear/Hair, Outfits & Dark-Scene Face Fill 
         variant: bodyType,
         spec: base,
       });
+      expect(rig.rigStyle).toBe('capsule_noodle');
       expect(rig.shoulderX).toBeLessThanOrEqual(rig.torsoRAtShoulder);
-      expect(rig.leftShoulderGroup.getObjectByName('shoulder_cap_L')).toBeTruthy();
-      expect(rig.rightShoulderGroup.getObjectByName('shoulder_cap_R')).toBeTruthy();
+      expect(rig.squashRoot.getObjectByName('noodle_arm_L')).toBeTruthy();
+      expect(rig.squashRoot.getObjectByName('noodle_arm_R')).toBeTruthy();
     }
   });
 
@@ -307,8 +311,9 @@ describe('CỤM 1 — Global Rig, Headgear/Hair, Outfits & Dark-Scene Face Fill 
         spec: stageSpec,
       });
       expect(stageRig.variant).toBe('muscular_titan');
+      expect(stageRig.rigStyle).toBe('capsule_noodle');
       expect(stageRig.torsoGroup.getObjectByName('muscle_pec_L')).toBeTruthy();
-      expect(stageRig.leftShoulderGroup.getObjectByName('bicep_L')).toBeTruthy();
+      expect(stageRig.squashRoot.getObjectByName('noodle_arm_L')).toBeTruthy();
     }
   });
 

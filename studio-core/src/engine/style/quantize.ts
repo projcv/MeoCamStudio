@@ -28,7 +28,7 @@ export function resolveActorSampleFrame(
   }
 ): number {
   if (options?.enabled === false) {
-    return Math.max(0, Math.floor(frame));
+    return Math.max(0, frame);
   }
   const f = Math.max(0, Math.floor(frame));
   if (options?.fastWindows) {

@@ -219,6 +219,8 @@ export const ExplainerDiagramSchema = z.object({
   preset: OrbitDiagramPresetSchema.optional(),
   position: DiagramPositionSchema.default('top_right'),
   accent: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+  style: z.enum(['3d', 'slot', '2d']).optional(),
+  persist: z.boolean().optional(),
 });
 
 export const ScriptLineSchema = z.object({

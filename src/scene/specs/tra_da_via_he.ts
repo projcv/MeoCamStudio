@@ -159,7 +159,7 @@ export const TRA_DA_VIA_HE_SPEC: SceneSpecV3 = {
   ],
   stageMarks: [
     { id: 'center', label: 'Vỉa hè Trà Đá Méo Cam', pos: [0.0, 0.35], yaw: 0, radiusClear: 0.6 },
-    { id: 'partner', label: 'Bạn ngồi chém gió', pos: [0.65, 0.85], yaw: -75, radiusClear: 0.6 },
+    { id: 'partner', label: 'Bạn ngồi chém gió', pos: [0.78, 1.05], yaw: -75, radiusClear: 0.6 },
     { id: 'stall_front', label: 'Trước quầy Trà Đá Méo Cam', pos: [-1.75, -1.5], yaw: -90, radiusClear: 0.6 },
     { id: 'sign_spot', label: 'Bên biển hiệu Trà Đá Méo Cam', pos: [-1.65, 1.55], yaw: 45, radiusClear: 0.6 },
     { id: 'east_table', label: 'Góc bàn ghế nhựa dưới bóng cây', pos: [-0.35, -2.55], yaw: 58, radiusClear: 0.6 },

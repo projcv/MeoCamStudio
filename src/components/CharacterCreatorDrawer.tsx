@@ -98,7 +98,6 @@ type WorkshopTabId = 'shape' | 'face' | 'wardrobe' | 'accessories';
 const MAX_UNDO_HISTORY = 64;
 
 const SLOT_LABELS_VI: Record<string, string> = {
-  rigStyle: 'Kiểu nhân vật',
   bodyType: 'Thân hình',
   heightScale: 'Chiều cao',
   headShape: 'Dáng đầu',
@@ -465,9 +464,7 @@ export function CharacterCreatorDrawer({
     const safeSeed = Number.isFinite(seedInput) ? Math.floor(seedInput) : 1;
     const randSpec = randomizeValidCharacterSpec(safeSeed);
     commitSpecChange(
-      spec.rigStyle === 'capsule_noodle'
-        ? { ...randSpec, rigStyle: 'capsule_noodle' }
-        : randSpec,
+      { ...randSpec, rigStyle: 'capsule_noodle' },
       {
         fitTrigger: preview.fitTrigger + 1,
       }
@@ -616,36 +613,6 @@ export function CharacterCreatorDrawer({
             <Dices className="w-3.5 h-3.5" />
             Ngẫu nhiên
           </button>
-        </div>
-
-        {/* Rig Style Switcher: Classic Chibi vs Capsule-Noodle 3D */}
-        <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-          {(
-            [
-              ['chibi_classic', 'Chibi Cổ Điển', 'Thân đa giác chi tiết'],
-              ['capsule_noodle', 'Capsule-Noodle 3D', 'Thân viên nang · tay ống mềm'],
-            ] as const
-          ).map(([mode, label, hint]) => {
-            const active = (spec.rigStyle ?? 'chibi_classic') === mode;
-            return (
-              <button
-                key={mode}
-                type="button"
-                title={hint}
-                onClick={() =>
-                  setSlot('rigStyle', mode === 'capsule_noodle' ? 'capsule_noodle' : undefined)
-                }
-                className={`px-2.5 py-1.5 rounded-md border text-left transition-colors ${
-                  active
-                    ? 'bg-[var(--ui-accent-bg)] border-[var(--ui-accent)] text-[var(--ui-highlight)]'
-                    : 'bg-[var(--ui-surface)] border-[var(--ui-border)] text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)] hover:border-[var(--ui-border-strong)]'
-                }`}
-              >
-                <div className="text-[11px] font-semibold truncate">{label}</div>
-                <div className="text-[9px] text-[var(--ui-text-muted)] truncate">{hint}</div>
-              </button>
-            );
-          })}
         </div>
 
         {/* Turnaround & Diff Row */}

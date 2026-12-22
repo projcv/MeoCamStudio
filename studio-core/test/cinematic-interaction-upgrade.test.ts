@@ -906,11 +906,10 @@ describe('Universal Cinematography & Physical Interaction Upgrades', () => {
     expect(qa.report.overall_pass).toBe(true);
   });
 
-  it('builds Character Workshop Capsule-Noodle 3D rigs & 3 exaggerated expressions cleanly within draw-call & grounding gates', () => {
-    const chibi = buildCharacter(HOST_DEFAULT_SPEC);
-    const capsule = buildCharacter({ ...HOST_DEFAULT_SPEC, rigStyle: 'capsule_noodle' });
+  it('builds Character Workshop Capsule-Noodle 3D rigs by default & 3 exaggerated expressions cleanly within draw-call & grounding gates', () => {
+    const capsule = buildCharacter(HOST_DEFAULT_SPEC);
 
-    expect(capsule.signature).not.toBe(chibi.signature);
+    expect(capsule.resolved.spec.rigStyle).toBe('capsule_noodle');
     expect(capsule.stats.drawCalls).toBeLessThanOrEqual(40);
     expect(capsule.root.getObjectByName('capsule_collar_accent')).toBeTruthy();
 
@@ -930,7 +929,6 @@ describe('Universal Cinematography & Physical Interaction Upgrades', () => {
       exprChar.dispose();
     }
 
-    chibi.dispose();
     capsule.dispose();
   });
 

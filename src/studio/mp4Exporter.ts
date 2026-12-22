@@ -10,6 +10,11 @@ import {
   type StereoPcmBuffer,
   type VoiceClipPcm,
 } from './audioMixer';
+import {
+  computeDiagramTingTimeSec,
+  shouldRenderDiagramIn3D,
+} from '../../studio-core/src/engine/props/ExplainerDiagram3D';
+import { mixDiagramTingIntoStereo } from './diagramChimeAudio';
 
 export interface Mp4ExportOptions {
   canvas: HTMLCanvasElement;
@@ -36,20 +41,82 @@ export function isWebCodecsMp4Supported(): boolean {
   );
 }
 
+export function computeRecommendedBitrate(
+  resolution: 'hd' | 'preview',
+  fps: number
+): number {
+  const safeFps = Math.max(12, Math.min(60, fps));
+  if (resolution === 'hd') {
+    if (safeFps >= 50) return 12_000_000;
+    if (safeFps >= 28) return 8_000_000;
+    return 6_500_000;
+  }
+  if (safeFps >= 50) return 4_000_000;
+  return 2_500_000;
+}
+
+/**
+ * Packs a list of JPEG frame buffers into a compact binary stream:
+ * repeating [uint32_be length][frame bytes]. Zero base64 overhead.
+ */
+export function packJpegFramesBatch(frames: readonly Uint8Array[]): Uint8Array {
+  let totalBytes = 0;
+  for (const f of frames) totalBytes += 4 + f.byteLength;
+  const out = new Uint8Array(totalBytes);
+  const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+  let offset = 0;
+  for (const f of frames) {
+    view.setUint32(offset, f.byteLength, false);
+    offset += 4;
+    out.set(f, offset);
+    offset += f.byteLength;
+  }
+  return out;
+}
+
+/**
+ * Unpacks a binary batch produced by `packJpegFramesBatch`.
+ */
+export function unpackJpegFramesBatch(packed: Uint8Array): Uint8Array[] {
+  const view = new DataView(packed.buffer, packed.byteOffset, packed.byteLength);
+  const frames: Uint8Array[] = [];
+  let offset = 0;
+  while (offset + 4 <= packed.byteLength) {
+    const len = view.getUint32(offset, false);
+    offset += 4;
+    if (offset + len > packed.byteLength) {
+      throw new Error('Dữ liệu batch JPEG bị cắt cụt.');
+    }
+    frames.push(packed.subarray(offset, offset + len));
+    offset += len;
+  }
+  return frames;
+}
+
 async function pickSupportedVideoCodec(
   width: number,
   height: number,
   fps: number,
   bitrate: number
 ): Promise<string> {
-  const candidates = [
-    'avc1.64002a', // High Profile Level 4.2 (1080p60/30)
-    'avc1.640028', // High Profile Level 4.0 (1080p30)
-    'avc1.4d002a', // Main Profile Level 4.2
-    'avc1.4d0028', // Main Profile Level 4.0
-    'avc1.42E028', // Baseline Level 4.0
-    'avc1.42001f', // Baseline Level 3.1
-  ];
+  const candidates =
+    fps >= 48
+      ? [
+          'avc1.640032', // High Profile Level 5.0 (1080p60+ high bitrate)
+          'avc1.64002a', // High Profile Level 4.2 (1080p60 standard)
+          'avc1.4d002a', // Main Profile Level 4.2 (1080p60)
+          'avc1.640028', // High Profile Level 4.0
+          'avc1.4d0028', // Main Profile Level 4.0
+          'avc1.42E028', // Baseline Level 4.0
+        ]
+      : [
+          'avc1.64002a', // High Profile Level 4.2 (1080p60/30)
+          'avc1.640028', // High Profile Level 4.0 (1080p30)
+          'avc1.4d002a', // Main Profile Level 4.2
+          'avc1.4d0028', // Main Profile Level 4.0
+          'avc1.42E028', // Baseline Level 4.0
+          'avc1.42001f', // Baseline Level 3.1
+        ];
   for (const codec of candidates) {
     try {
       const support = await VideoEncoder.isConfigSupported({
@@ -58,6 +125,7 @@ async function pickSupportedVideoCodec(
         height,
         bitrate,
         framerate: fps,
+        hardwareAcceleration: 'prefer-hardware',
       });
       if (support.supported) return codec;
     } catch {
@@ -134,7 +202,27 @@ async function mixThreeTrackOfflineForWebCodecs(
     }
   }
 
-  if (voiceClips.length === 0 && sfxCues.length === 0 && bgmSegments.length === 0) {
+  const diagramTingTimesSec: number[] = [];
+  if (plan) {
+    const fps = Math.max(1, plan.fps || 30);
+    for (const s of plan.shots) {
+      if (shouldRenderDiagramIn3D(s.diagram)) {
+        const shotStartSec = s.time.start_frame / fps;
+        const shotDurSec = Math.max(1, s.time.end_frame - s.time.start_frame) / fps;
+        const t = shotStartSec + computeDiagramTingTimeSec(s.diagram!, shotDurSec);
+        if (t >= 0 && t < durationSec) {
+          diagramTingTimesSec.push(t);
+        }
+      }
+    }
+  }
+
+  if (
+    voiceClips.length === 0 &&
+    sfxCues.length === 0 &&
+    bgmSegments.length === 0 &&
+    diagramTingTimesSec.length === 0
+  ) {
     return null;
   }
 
@@ -145,6 +233,15 @@ async function mixThreeTrackOfflineForWebCodecs(
     sfxCues,
     bgmSegments,
   });
+  for (const tingSec of diagramTingTimesSec) {
+    mixDiagramTingIntoStereo(
+      mixed.master.left,
+      mixed.master.right,
+      AUDIO_SAMPLE_RATE,
+      tingSec,
+      0.22
+    );
+  }
   return mixed.master;
 }
 
@@ -227,6 +324,51 @@ export async function exportFfmpegMp4(opts: FfmpegMp4ExportOptions): Promise<Blo
   }
   const { jobId } = (await startResp.json()) as { jobId: string };
 
+  const isHighFps = fps >= 48;
+  const jpegQuality = isHighFps ? 0.90 : 0.92;
+  const batchSize = isHighFps ? 8 : 4;
+  let useBatchEndpoint = true;
+  let pendingUpload: Promise<void> | null = null;
+  let batchFrames: Uint8Array[] = [];
+
+  const uploadBatch = async (framesToSend: Uint8Array[], lastFrameIndex: number): Promise<void> => {
+    if (framesToSend.length === 0) return;
+    if (useBatchEndpoint) {
+      const packed = packJpegFramesBatch(framesToSend);
+      const batchResp = await fetch(`/api/export/ffmpeg/${encodeURIComponent(jobId)}/frames-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/octet-stream' },
+        signal,
+        body: packed as unknown as BodyInit,
+      });
+      if (batchResp.ok) {
+        onProgress?.(lastFrameIndex + 1, totalFrames);
+        return;
+      }
+      if (batchResp.status !== 404) {
+        const errJson = (await batchResp.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errJson.error ?? `Lỗi gửi batch frame tại khung ${lastFrameIndex + 1} sang FFmpeg.`);
+      }
+      // Graceful fallback if an older server only exposes /frame
+      useBatchEndpoint = false;
+    }
+
+    for (let k = 0; k < framesToSend.length; k++) {
+      const fBytes = framesToSend[k]!;
+      const frameResp = await fetch(`/api/export/ffmpeg/${encodeURIComponent(jobId)}/frame`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'image/jpeg' },
+        signal,
+        body: fBytes as unknown as BodyInit,
+      });
+      if (!frameResp.ok) {
+        const errJson = (await frameResp.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errJson.error ?? `Lỗi gửi frame ${lastFrameIndex + 1} sang FFmpeg.`);
+      }
+    }
+    onProgress?.(lastFrameIndex + 1, totalFrames);
+  };
+
   try {
     for (let i = 0; i < totalFrames; i++) {
       if (signal?.aborted) {
@@ -234,21 +376,27 @@ export async function exportFfmpegMp4(opts: FfmpegMp4ExportOptions): Promise<Blo
       }
 
       renderFrame(i);
-      const jpegBlob = await canvasToJpegBlob(canvas, 0.92);
-      const frameResp = await fetch(`/api/export/ffmpeg/${encodeURIComponent(jobId)}/frame`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'image/jpeg' },
-        signal,
-        body: jpegBlob,
-      });
-      if (!frameResp.ok) {
-        const errJson = (await frameResp.json().catch(() => ({}))) as { error?: string };
-        throw new Error(errJson.error ?? `Lỗi gửi frame ${i + 1} sang FFmpeg.`);
-      }
+      const jpegBlob = await canvasToJpegBlob(canvas, jpegQuality);
+      const jpegBytes = new Uint8Array(await jpegBlob.arrayBuffer());
+      batchFrames.push(jpegBytes);
 
-      if (i % 2 === 0 || i === totalFrames - 1) {
-        onProgress?.(i + 1, totalFrames);
+      const isBatchReady = batchFrames.length >= batchSize || i === totalFrames - 1;
+      if (isBatchReady) {
+        // Pipeline: wait for previous batch HTTP upload to finish right before dispatching the next batch
+        // so GPU rendering & JPEG compression overlap with server FFmpeg H.264 encoding!
+        if (pendingUpload) {
+          await pendingUpload;
+          pendingUpload = null;
+        }
+        const toSend = batchFrames;
+        batchFrames = [];
+        pendingUpload = uploadBatch(toSend, i);
       }
+    }
+
+    if (pendingUpload) {
+      await pendingUpload;
+      pendingUpload = null;
     }
 
     const audioClips = collectTtsClipTimings(timings, baseOffsetSec, durationSec, ttsAudioMap).map(
@@ -376,11 +524,14 @@ export async function exportSeekableMp4(opts: Mp4ExportOptions): Promise<Blob> {
     height: encH,
     bitrate,
     framerate: fps,
+    hardwareAcceleration: 'prefer-hardware',
     avc: { format: 'avc' },
   });
 
-  const frameDurationUs = Math.round(1_000_000 / fps);
-  const keyFrameInterval = fps * 2; // keyframe every 2 seconds for instant scrubbing
+  const isHighFps = fps >= 48;
+  const keyFrameInterval = Math.max(24, Math.round(fps * 2)); // keyframe every 2 seconds for instant scrubbing
+  const maxEncodeQueue = isHighFps ? 14 : 8;
+  const uiYieldStride = Math.max(2, Math.round(fps / 12)); // ~12 UI progress updates/sec without stalling 60fps loops
 
   try {
     for (let i = 0; i < totalFrames; i++) {
@@ -391,20 +542,25 @@ export async function exportSeekableMp4(opts: Mp4ExportOptions): Promise<Blob> {
 
       renderFrame(i);
 
+      // Drift-free exact microsecond timestamps (critical at 60fps where 1_000_000 / 60 = 16666.67us)
+      const timestampUs = Math.round((i * 1_000_000) / fps);
+      const nextTimestampUs = Math.round(((i + 1) * 1_000_000) / fps);
+      const durationUs = Math.max(1, nextTimestampUs - timestampUs);
+
       const frame = new VideoFrame(canvas, {
-        timestamp: i * frameDurationUs,
-        duration: frameDurationUs,
+        timestamp: timestampUs,
+        duration: durationUs,
       });
 
       videoEncoder.encode(frame, { keyFrame: i % keyFrameInterval === 0 });
       frame.close();
 
-      // Backpressure so GPU/RAM never blows up on long 1080p renders
-      while (videoEncoder.encodeQueueSize > 8) {
-        await new Promise((r) => setTimeout(r, 8));
+      // Backpressure so GPU/RAM never blows up on long 1080p60 renders
+      while (videoEncoder.encodeQueueSize > maxEncodeQueue) {
+        await new Promise((r) => setTimeout(r, 4));
       }
 
-      if (i % 2 === 0 || i === totalFrames - 1) {
+      if (i % uiYieldStride === 0 || i === totalFrames - 1) {
         onProgress?.(i + 1, totalFrames);
         // Yield to UI event loop so progress bar stays responsive
         await new Promise((r) => setTimeout(r, 0));

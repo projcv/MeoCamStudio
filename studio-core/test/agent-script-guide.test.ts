@@ -28,7 +28,10 @@ import {
   buildAgentGuideData,
   buildAgentScriptPromptMarkdown,
   createAgentStarterScript,
+  createCapsuleShortsSampleScript,
 } from '../../src/studio/agentScriptGuide';
+import { CAMERA_MODE_IDS, PARTICLE_FX_3D_IDS } from '../../src/studio/studioRegistry';
+import { runNineGateQa } from '../../pipeline/qaEngine';
 import { mergeAssetCatalog } from '../../src/studio/assetLibrary';
 
 const BASE_MANIFEST = PackManifestSchema.parse(storytellingManifestJson);
@@ -277,8 +280,40 @@ highlights:
     for (const prop of INTERACTIVE_PROP_CATALOG) expect(promptMd, `missing prop ${prop.id}`).toContain(`\`${prop.id}\``);
     for (const scene of ALL_SCENE_SPECS_V3) expect(promptMd, `missing scene ${scene.id}`).toContain(`\`${scene.id}\``);
 
+    for (const fx3d of PARTICLE_FX_3D_IDS) expect(promptMd, `missing @fx3d ${fx3d}`).toContain(`\`${fx3d}\``);
+    for (const camMode of CAMERA_MODE_IDS) expect(promptMd, `missing cam_mode ${camMode}`).toContain(camMode);
+
     expect(promptMd).not.toContain('[PARTIALLY_SUPPORTED]');
-    expect(promptMd).toContain('v3.1 Engine Phase 1 & Phase 2');
+    expect(promptMd).toContain('v3.3 Capsule-Noodle 3D Engine');
+    expect(promptMd).toContain('VISUAL-FIRST DIRECTOR PLAYBOOK');
+    expect(promptMd).toContain('Context-to-Cinematic Matrix');
+    expect(promptMd).toContain('drone_pullback');
+    expect(promptMd).toContain('rig_style: capsule_noodle');
+  });
+
+  it('validates Sample 4 (createCapsuleShortsSampleScript) with 0 errors, 0 warnings, and ALL 21 QA gates PASS', () => {
+    const ws = createDefaultProjectWorkspace();
+    const runtime = buildRuntimePackManifest(BASE_MANIFEST, ws);
+    const sample4 = createCapsuleShortsSampleScript();
+    const parsed = parseAndValidateScript(
+      sample4,
+      runtime,
+      voiceProfilesJson.supported_tags,
+      KNOWN_OBJECT_IDS
+    );
+    expect(parsed.issues.filter((i) => i.severity === 'error')).toEqual([]);
+    expect(parsed.issues.filter((i) => i.severity === 'warning')).toEqual([]);
+    expect(parsed.script).not.toBeNull();
+    expect(parsed.script!.frontmatter.rig_style).toBe('capsule_noodle');
+
+    const timings = generateDeterministicTimings(parsed.script!);
+    const fullPlan = buildFullShotPlan(parsed.script!, timings, runtime);
+    const qa = runNineGateQa(parsed.script!, timings, fullPlan, {
+      manifest: runtime,
+      sfxCatalog: SFX_CATALOG,
+      bgmCatalog: BGM_CATALOG,
+    });
+    expect(qa.report.overall_pass).toBe(true);
   });
 
   it('parses all SKILL v3.1 directives (extras_action, @lighting presets + direction, new framings, kneel->stand_up) with 0 errors and 0 false warnings', () => {
