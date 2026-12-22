@@ -483,6 +483,18 @@ function getShellPalette(spec) {
 			glowHex: "#ffd686",
 			apronHex: "#7a7568"
 		};
+		case "endless_highway": return {
+			wallHex: "#88a0b5",
+			wainscotHex: "#5a7254",
+			floorHex: "#464d56",
+			rugHex: "#3c434b",
+			woodHex: "#735436",
+			stoneHex: "#9aa0a6",
+			tileHex: "#e5c158",
+			accentHex: "#facc15",
+			glowHex: "#fff2b2",
+			apronHex: "#6d9d54"
+		};
 		default: return {
 			wallHex: "#e5d4aa",
 			wainscotHex: "#6d4529",
@@ -2941,6 +2953,115 @@ function buildExteriorArchitecture(spec, pal, seed, receiveShadow) {
 				-6.4,
 				3.8,
 				z
+			] });
+		}
+	} else if (spec.id === "endless_highway") {
+		const laneYellow = pool.getToon({
+			color: "#facc15",
+			layer: "mid"
+		});
+		const laneWhite = pool.getToon({
+			color: "#f8fafc",
+			layer: "mid"
+		});
+		const asphaltExtMat = pool.getToon({
+			color: "#434a53",
+			layer: "back"
+		});
+		const grassShoulderMat = pool.getToon({
+			color: "#6b9e4f",
+			layer: "back"
+		});
+		const hillFarMat = pool.getToon({
+			color: "#558246",
+			layer: "back"
+		});
+		const fenceWoodMat = pool.getToon({
+			color: "#8c6540",
+			layer: "mid"
+		});
+		const poleMat = pool.getToon({
+			color: "#68513c",
+			layer: "back"
+		});
+		// Extend endless asphalt highway ribbon far toward horizon (+/- 72m)
+		detailBatch.add(asphaltExtMat, new BoxGeometry(7.4, .016, 144), { pos: [
+			0,
+			.004,
+			0
+		] });
+		// Sunlit green grass shoulders flanking both edges of the 7.4m asphalt highway
+		detailBatch.add(grassShoulderMat, new BoxGeometry(16.0, .014, 144), { pos: [
+			-11.7,
+			.002,
+			0
+		] });
+		detailBatch.add(grassShoulderMat, new BoxGeometry(16.0, .014, 144), { pos: [
+			11.7,
+			.002,
+			0
+		] });
+		// Crisp dashed golden-yellow centerline + solid white lane edges
+		for (let z = -66; z <= 66; z += 3.2) {
+			detailBatch.add(laneYellow, new BoxGeometry(.16, .022, 1.55), { pos: [
+				0,
+				.015,
+				z
+			] });
+		}
+		detailBatch.add(laneWhite, new BoxGeometry(.12, .02, 140), { pos: [
+			-3.45,
+			.015,
+			0
+		] });
+		detailBatch.add(laneWhite, new BoxGeometry(.12, .02, 140), { pos: [
+			3.45,
+			.015,
+			0
+		] });
+		// Low pasture fence posts & horizontal rails set well back at x = ±7.8m
+		for (const sx of [-7.8, 7.8]) {
+			for (let z = -36; z <= 36; z += 3.6) {
+				detailBatch.add(fenceWoodMat, new BoxGeometry(.11, .92, .11), { pos: [
+					sx,
+					.46,
+					z
+				] });
+			}
+			detailBatch.add(fenceWoodMat, new BoxGeometry(.06, .08, 72), { pos: [
+				sx,
+				.74,
+				0
+			] });
+			detailBatch.add(fenceWoodMat, new BoxGeometry(.06, .08, 72), { pos: [
+				sx,
+				.42,
+				0
+			] });
+		}
+		// Distant utility poles along west roadside & rolling emerald hills in far background
+		for (let z = -48; z <= 48; z += 16) {
+			detailBatch.add(poleMat, new CylinderGeometry(.09, .13, 5.4, 6), { pos: [
+				-9.4,
+				2.7,
+				z
+			] });
+			detailBatch.add(poleMat, new BoxGeometry(1.15, .09, .09), { pos: [
+				-9.4,
+				5.15,
+				z
+			] });
+		}
+		for (let hIdx = -2; hIdx <= 2; hIdx++) {
+			detailBatch.add(hillFarMat, new ConeGeometry(11.5, 6.2 + Math.abs(hIdx) * 1.4, 7), { pos: [
+				-24,
+				2.6,
+				hIdx * 18
+			] });
+			detailBatch.add(hillFarMat, new ConeGeometry(12.5, 5.8 + (2 - Math.abs(hIdx)) * 1.2, 7), { pos: [
+				25,
+				2.4,
+				hIdx * 19 + 5
 			] });
 		}
 	} else if (spec.kind === "forest") {

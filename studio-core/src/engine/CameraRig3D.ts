@@ -5,7 +5,7 @@ import {
   type CameraIntent,
   type CameraPresetConfig,
 } from '../tokens/tokens';
-import type { CameraParams } from '../schemas/index';
+import type { CameraParams, ShotFraming } from '../schemas/index';
 
 // Module-scope reusable vectors (zero GC in render loop)
 const _pos = new THREE.Vector3();
@@ -242,6 +242,10 @@ export function applyCameraRigFrame(
       fov = THREE.MathUtils.clamp(fov - eased * 11 * paceMul, 20, 75);
     } else if (cp.dolly === 'zoom_out') {
       fov = THREE.MathUtils.clamp(fov + eased * 11 * paceMul, 20, 75);
+    } else if (cp.dolly === 'crane_up' || cp.dolly === 'crane_down') {
+      const sign = cp.dolly === 'crane_up' ? 1 : -1;
+      _pos.y += eased * 1.45 * paceMul * sign;
+      _pos.addScaledVector(_viewDir, -eased * 0.85 * paceMul * sign);
     } else {
       const speedMul = (cp.dolly === 'slow' ? 0.55 : cp.dolly === 'fast' ? 1.55 : 1.0) * paceMul;
       const sign = cp.dolly === 'out' ? -1 : 1;
@@ -591,6 +595,12 @@ export interface DynamicFramingInput {
   azimuthOverrideRad?: number;
   /** Optional explicit elevation delta in radians (used for pre-validated poses) */
   elevationOffsetRad?: number;
+  /** Optional explicit shot framing override (`extreme_close_up`, `close_up`, `two_shot`, `wide_shot`, etc.) */
+  framing?: ShotFraming;
+  /** True when the camera is explicitly targeting a prop/object instead of a standing character */
+  targetIsProp?: boolean;
+  /** Real height of targeted prop/object in world meters (used when targetIsProp is true) */
+  targetHeightM?: number;
 }
 
 export interface DynamicFramingSolution {
@@ -643,20 +653,32 @@ export function solveDynamicBoundingBoxFraming(
   const inv = HEADROOM_INVARIANTS[input.aspect];
 
   const [sx, sy, sz] = input.subjectFeetWorld;
-  const headTopY = Math.max(sy + 0.95, input.headTopWorldY);
-  const charHeightM = Math.max(0.95, headTopY - sy);
-  const headRadiusM = Math.max(0.16, input.headRadiusM);
+  const isPropTarget = Boolean(input.targetIsProp);
+  const headTopY = isPropTarget
+    ? sy + Math.max(0.28, input.targetHeightM ?? 0.45)
+    : Math.max(sy + 0.95, input.headTopWorldY);
+  const charHeightM = isPropTarget
+    ? Math.max(0.28, headTopY - sy)
+    : Math.max(0.95, headTopY - sy);
+  const headRadiusM = isPropTarget
+    ? Math.max(0.10, charHeightM * 0.24)
+    : Math.max(0.16, input.headRadiusM);
+  const framing = input.framing;
+  const isTightFraming = framing === 'extreme_close_up' || framing === 'close_up' || framing === 'medium_close_up';
   const actorCount = Math.max(1, input.actorCount ?? (input.secondarySubjectWorld ? 2 : 1));
   const multiDistMul =
-    input.intent === 'reaction' || input.intent === 'insert'
+    isPropTarget ||
+    input.intent === 'reaction' ||
+    input.intent === 'insert' ||
+    isTightFraming
       ? 1.0
-      : actorCount >= 3
+      : framing === 'group_shot' || actorCount >= 3
         ? 1.28
-        : actorCount === 2
+        : framing === 'two_shot' || actorCount === 2
           ? 1.14
           : 1.0;
 
-  // Intent-specific vertical framing budget (how many character heights fit in the frame vertically)
+  // Intent-specific vertical framing budget (how many subject heights fit in the frame vertically)
   // Carefully calibrated so top headroom hits 18–22% (9:16) or 12–15% (16:9) without cutting head/hat
   // AND keeps portrait subjects above the bottom 18% subtitle safe zone!
   const intentHeightSpanFactor: Record<CameraIntent, { p9x16: number; p16x9: number; fov: number; elDeg: number }> = {
@@ -667,17 +689,40 @@ export function solveDynamicBoundingBoxFraming(
     ots: { p9x16: 1.82, p16x9: 1.55, fov: 44, elDeg: isPortrait ? 7.5 : 4.5 },
     reaction: { p9x16: 1.48, p16x9: 1.28, fov: 42, elDeg: 3 },
     insert: { p9x16: 1.38, p16x9: 1.20, fov: 40, elDeg: 4 },
-    low_angle: { p9x16: 1.88, p16x9: 1.62, fov: 45, elDeg: -7 },
-    high_angle: { p9x16: 2.15, p16x9: 1.85, fov: 47, elDeg: 16 },
+    low_angle: { p9x16: 1.84, p16x9: 1.58, fov: 46, elDeg: -11 },
+    high_angle: { p9x16: 2.20, p16x9: 1.90, fov: 48, elDeg: 19 },
   };
   const cfg = intentHeightSpanFactor[input.intent] ?? intentHeightSpanFactor.readable_action;
-  let fovDeg = THREE.MathUtils.clamp(input.baseFovDeg ?? cfg.fov, 36, 56);
+
+  // Explicit ShotFraming overrides (`framing=` / `close_up=` / `two_shot=`) so V3 stage honors exact shot sizes!
+  const framingSpanOverride: Record<ShotFraming, { p9x16: number; p16x9: number; fov: number }> = {
+    extreme_close_up: { p9x16: 0.92, p16x9: 0.80, fov: 36 },
+    close_up: { p9x16: 1.24, p16x9: 1.08, fov: 38 },
+    medium_close_up: { p9x16: 1.52, p16x9: 1.32, fov: 40 },
+    medium_shot: { p9x16: 1.82, p16x9: 1.58, fov: 43 },
+    full_body: { p9x16: 2.08, p16x9: 1.82, fov: 46 },
+    two_shot: { p9x16: 1.92, p16x9: 1.66, fov: 44 },
+    group_shot: { p9x16: 2.38, p16x9: 2.05, fov: 49 },
+    wide_shot: { p9x16: 2.65, p16x9: 2.28, fov: 52 },
+  };
+  const fCfg = framing ? framingSpanOverride[framing] : null;
+  let fovDeg = THREE.MathUtils.clamp(input.baseFovDeg ?? fCfg?.fov ?? cfg.fov, 34, 56);
   const halfFovRad = THREE.MathUtils.degToRad(fovDeg * 0.5);
 
-  // Compute required visible vertical span at subject plane from real characterHeightM
-  const visibleHeightM = charHeightM * (isPortrait ? cfg.p9x16 : cfg.p16x9) * Math.min(1.18, multiDistMul);
-  const minPortraitDist = Math.max(1.8, headRadiusM * 6.5);
-  const minLandscapeDist = Math.max(1.45, headRadiusM * 5.2);
+  // Compute required visible vertical span at subject plane from real subject height
+  const baseHeightMul = isPortrait ? (fCfg?.p9x16 ?? cfg.p9x16) : (fCfg?.p16x9 ?? cfg.p16x9);
+  const propSpanMul = isPropTarget ? Math.max(1.45, baseHeightMul * 1.15) : baseHeightMul;
+  const visibleHeightM = charHeightM * propSpanMul * Math.min(1.18, multiDistMul);
+  const minPortraitDist = isPropTarget
+    ? Math.max(0.85, headRadiusM * 4.5)
+    : framing === 'extreme_close_up'
+      ? Math.max(1.35, headRadiusM * 5.0)
+      : Math.max(1.8, headRadiusM * 6.5);
+  const minLandscapeDist = isPropTarget
+    ? Math.max(0.75, headRadiusM * 3.8)
+    : framing === 'extreme_close_up'
+      ? Math.max(1.15, headRadiusM * 4.2)
+      : Math.max(1.45, headRadiusM * 5.2);
   let desiredDist = Math.max(
     isPortrait ? minPortraitDist : minLandscapeDist,
     visibleHeightM / (2 * Math.tan(halfFovRad))
@@ -692,10 +737,12 @@ export function solveDynamicBoundingBoxFraming(
 
   // Horizontal fit: BOTH characters of a two-person shot must stay inside the (narrow) portrait frame.
   const isPairShot =
+    !isPropTarget &&
     Boolean(input.secondarySubjectWorld) &&
     input.intent !== 'reaction' &&
     input.intent !== 'insert' &&
-    input.intent !== 'ots';
+    input.intent !== 'ots' &&
+    !isTightFraming;
   if (isPairShot && input.secondarySubjectWorld) {
     const pairSep = Math.hypot(
       input.secondarySubjectWorld[0] - sx,
@@ -720,10 +767,12 @@ export function solveDynamicBoundingBoxFraming(
   let ax = sx;
   let az = sz;
   let azimuthRad: number;
-  let elevationRad = THREE.MathUtils.degToRad(cfg.elDeg) + (input.elevationOffsetRad ?? 0);
+  let elevationRad =
+    THREE.MathUtils.degToRad(isPropTarget && input.intent === 'low_angle' ? -4 : cfg.elDeg) +
+    (input.elevationOffsetRad ?? 0);
   let otsForegroundEdgeFraction: number | null = null;
 
-  if (input.intent === 'ots' && input.secondarySubjectWorld) {
+  if (input.intent === 'ots' && input.secondarySubjectWorld && !isPropTarget) {
     // Standardized OTS dialogue framing (15–22% foreground edge on 9:16, 180-degree axis locked):
     const [fx, , fz] = input.secondarySubjectWorld;
     const toSpeakerX = sx - fx;
@@ -760,14 +809,19 @@ export function solveDynamicBoundingBoxFraming(
     ax = sx * (1 - otsBlend) + fx * otsBlend;
     az = sz * (1 - otsBlend) + fz * otsBlend;
   } else {
-    // Blend look target gently toward partner for two-person non-reaction shots
+    // Blend look target gently toward partner for two-person non-reaction shots;
+    // explicit `framing=two_shot` centers cleanly between both characters (left/right thirds!)
     const partnerBlend =
+      !isPropTarget &&
       input.secondarySubjectWorld &&
       input.intent !== 'reaction' &&
-      input.intent !== 'insert'
-        ? isPortrait
-          ? 0.22 // keep active speaker centered in narrow 9:16 frames with partner beside them
-          : 0.36
+      input.intent !== 'insert' &&
+      !isTightFraming
+        ? framing === 'two_shot'
+          ? 0.48
+          : isPortrait
+            ? 0.24 // keep active speaker prominent in narrow 9:16 frames with partner beside them
+            : 0.38
         : 0;
     if (partnerBlend > 0 && input.secondarySubjectWorld) {
       ax = sx * (1 - partnerBlend) + input.secondarySubjectWorld[0] * partnerBlend;
@@ -931,8 +985,11 @@ export function solveDynamicBoundingBoxFraming(
     }
   }
 
-  // Analytical vertical target to place headTopY cleanly at `inv.targetTopFraction`
+  // Analytical vertical target to place headTopY cleanly at `inv.targetTopFraction` (or center prop cleanly)
   const computeTargetYForHeadroom = (distM: number, fovD: number, targetTopFrac: number): number => {
+    if (isPropTarget) {
+      return sy + charHeightM * 0.5;
+    }
     const halfSpan = distM * Math.tan(THREE.MathUtils.degToRad(fovD * 0.5));
     const desiredHeadOffsetAboveCenter = (1 - 2 * targetTopFrac) * halfSpan;
     const rawTargetY = headTopY - desiredHeadOffsetAboveCenter;
@@ -943,9 +1000,14 @@ export function solveDynamicBoundingBoxFraming(
   let targetY = computeTargetYForHeadroom(desiredDist, fovDeg, inv.targetTopFraction);
   const cosEl = Math.cos(elevationRad);
   const sinEl = Math.sin(elevationRad);
+  const minCamFloorY = isPropTarget
+    ? Math.max(0.22, sy + 0.14)
+    : input.intent === 'low_angle'
+      ? Math.max(0.28, sy + 0.28)
+      : sy + 0.42;
   let camPos: [number, number, number] = [
     ax + Math.sin(azimuthRad) * cosEl * desiredDist,
-    Math.max(sy + 0.42, targetY + sinEl * desiredDist),
+    Math.max(minCamFloorY, targetY + sinEl * desiredDist),
     az + Math.cos(azimuthRad) * cosEl * desiredDist,
   ];
 

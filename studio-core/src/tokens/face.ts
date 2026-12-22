@@ -25,11 +25,14 @@ export type ExpressionId =
   | 'proud'
   | 'tired'
   | 'sleepy'
-  // Phase 2+ animated cartoon expressions (21 total)
+  // Phase 2+ animated cartoon expressions (24 total)
   | 'crying'
   | 'dizzy'
   | 'love'
-  | 'shocked';
+  | 'shocked'
+  | 'angry_fire'
+  | 'target_lock'
+  | 'cool_shades';
 
 export type MouthShapeId =
   | 'closed'
@@ -60,7 +63,10 @@ export interface ExpressionPreset {
     | 'squint'
     | 'cry_stream'
     | 'spiral_dizzy'
-    | 'heart_love';
+    | 'heart_love'
+    | 'fire_glow'
+    | 'target_reflect'
+    | 'shades_cool';
   readonly mouthDefault: MouthShapeId;
   readonly headTiltDeg: number;
   readonly posturePitchDeg: number;
@@ -110,6 +116,9 @@ export const ALL_EXPRESSIONS: readonly ExpressionId[] = [
   'sleepy',
   'dizzy',
   'love',
+  'angry_fire',
+  'target_lock',
+  'cool_shades',
 ];
 
 export const FACE_TOKENS = {
@@ -398,6 +407,42 @@ export const FACE_TOKENS = {
       shoulderDrop: -0.045,
       motionSpeedMul: 1.38,
       defaultFx2d: 'exclaim',
+    },
+    angry_fire: {
+      browTiltDeg: 28,
+      browLiftH: -0.036,
+      eyeScaleY: 1.05,
+      eyeMode: 'fire_glow',
+      mouthDefault: 'open_big',
+      headTiltDeg: -5,
+      posturePitchDeg: 10,
+      shoulderDrop: -0.025,
+      motionSpeedMul: 1.35,
+      defaultFx2d: 'anger_vein',
+    },
+    target_lock: {
+      browTiltDeg: 4,
+      browLiftH: 0.042,
+      eyeScaleY: 1.28,
+      eyeMode: 'target_reflect',
+      mouthDefault: 'OU',
+      headTiltDeg: 0,
+      posturePitchDeg: 5,
+      shoulderDrop: -0.01,
+      motionSpeedMul: 0.85,
+      defaultFx2d: null,
+    },
+    cool_shades: {
+      browTiltDeg: 6,
+      browLiftH: 0.016,
+      eyeScaleY: 0.96,
+      eyeMode: 'shades_cool',
+      mouthDefault: 'smile',
+      headTiltDeg: -7,
+      posturePitchDeg: -5,
+      shoulderDrop: -0.02,
+      motionSpeedMul: 1.05,
+      defaultFx2d: 'sparkle',
     },
   } as const satisfies Record<ExpressionId, ExpressionPreset>,
 

@@ -232,36 +232,203 @@ export function buildVehicle3D(shape: string, ctx: BuildContext3D): CategoryBuil
   }
 
   // ---------------------------------------------------------------------------
-  // 3. SEDAN CAR & 4. CITY TAXI:
-  //    Sculpted 3-box sedan (sloped hood, cabin greenhouse with A/B/C pillars,
-  //    angled windshield & rear glass, side mirrors, door handles, bumpers,
-  //    headlights & taillights) + Taxi checkered stripe texture & glowing TAXI roof sign!
+  // 3. SEDAN CAR & 4. CITY TAXI (HOLLOW INTERIOR CABIN + STATEFUL SUB-PARTS):
+  //    Sculpted 3-box sedan with REAL recessed hollow cabin, thin A/B/C pillars,
+  //    transparent tinted glass, front bucket seats, dashboard + gauge cluster,
+  //    steering wheel (`part_steering_wheel`), optional steering spike mount
+  //    (`part_steering_spike`), seatbelt (`part_seatbelt`), airbag (`part_airbag`),
+  //    and named wheels (`part_wheel_fl/fr/rl/rr`) revealing vented brake discs &
+  //    red calipers (`part_brake_disc`, `part_brake_caliper`) during `wheel_swap`!
   // ---------------------------------------------------------------------------
   if (shape === 'vehicle_car' || shape === 'vehicle_taxi') {
     const isTaxi = shape === 'vehicle_taxi';
-    for (const [wx, wz] of [[-0.45, 0.5], [0.45, 0.5], [-0.45, -0.5], [0.45, -0.5]] as const) {
+    const wheelDefs: readonly [string, number, number][] = [
+      ['part_wheel_fl', -0.45, 0.5],
+      ['part_wheel_fr', 0.45, 0.5],
+      ['part_wheel_rl', -0.45, -0.5],
+      ['part_wheel_rr', 0.45, -0.5],
+    ];
+    const caliperMat = ctx.makeMat('#ef4444', { roughness: 0.32, metalness: 0.45 });
+    for (const [wName, wx, wz] of wheelDefs) {
+      // Vented metal brake rotor + red brake caliper right inside each wheel hub!
+      const brakeGroup = new THREE.Group();
+      brakeGroup.name = wName === 'part_wheel_fl' ? 'part_brake_assembly' : `${wName}_brake`;
+      brakeGroup.position.set(wx * 0.86, 0.21, wz);
+      const disc = addMesh(
+        brakeGroup,
+        new THREE.CylinderGeometry(0.135, 0.135, 0.025, 16),
+        mats.chrome,
+        [0, 0, 0],
+        [0, 0, Math.PI / 2]
+      );
+      disc.name = 'part_brake_disc';
+      const caliper = addMesh(
+        brakeGroup,
+        new THREE.BoxGeometry(0.045, 0.095, 0.075),
+        caliperMat,
+        [Math.sign(wx) * 0.01, 0.03, 0.085]
+      );
+      caliper.name = 'part_brake_caliper';
+      bodyGroup.add(brakeGroup);
+
       const w = buildDetailedWheel3D(mats, 0.21, 0.14);
+      w.name = wName;
       w.position.set(wx, 0.21, wz);
+      w.userData.basePosX = wx;
       bodyGroup.add(w);
       parts.wheels.push(w);
     }
 
-    // Lower chassis + wheel arches
-    addMesh(bodyGroup, new THREE.BoxGeometry(0.86, 0.1, 1.62), mats.dark, [0, 0.2, 0]);
-    // Main sculpted lower body + slightly lower front hood & rear trunk
-    addMesh(bodyGroup, new THREE.BoxGeometry(0.92, 0.32, 1.64), mats.primary, [0, 0.4, 0]);
-    addMesh(bodyGroup, new THREE.BoxGeometry(0.88, 0.08, 0.5), mats.primary, [0, 0.57, 0.52], [0.08, 0, 0]);
+    // Lower chassis floor pan
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.86, 0.09, 1.62), mats.dark, [0, 0.20, 0]);
+    // Front engine bay + sloped hood grouped as `part_hood` for crash_damage deformation
+    const hoodGroup = new THREE.Group();
+    hoodGroup.name = 'part_hood';
+    hoodGroup.position.set(0, 0.39, 0.34);
+    bodyGroup.add(hoodGroup);
+    addMesh(hoodGroup, new THREE.BoxGeometry(0.92, 0.30, 0.48), mats.primary, [0, 0, 0.24]);
+    addMesh(hoodGroup, new THREE.BoxGeometry(0.88, 0.08, 0.48), mats.primary, [0, 0.17, 0.22], [0.08, 0, 0]);
+    // Rear trunk block
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.92, 0.30, 0.44), mats.primary, [0, 0.39, -0.60]);
+    // Hollow cabin side doors (left driver door hinged at front as `part_driver_door`!)
+    const driverDoorPivot = new THREE.Group();
+    driverDoorPivot.name = 'part_driver_door';
+    driverDoorPivot.position.set(-0.422, 0.395, 0.35);
+    bodyGroup.add(driverDoorPivot);
+    addMesh(driverDoorPivot, new THREE.BoxGeometry(0.075, 0.31, 0.78), mats.primary, [0, 0, -0.37]);
+    addMesh(driverDoorPivot, new THREE.BoxGeometry(0.03, 0.028, 0.09), mats.chrome, [-0.048, 0.085, -0.30]);
+    addMesh(driverDoorPivot, new THREE.BoxGeometry(0.03, 0.028, 0.09), mats.chrome, [-0.048, 0.085, -0.59]);
+    // Right passenger side door
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.075, 0.31, 0.78), mats.primary, [0.422, 0.395, -0.02]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.03, 0.028, 0.09), mats.chrome, [0.47, 0.48, 0.05]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.03, 0.028, 0.09), mats.chrome, [0.47, 0.48, -0.24]);
 
-    // Upper cabin greenhouse + angled front windshield + rear glass + side windows w/ B-pillar!
-    addMesh(bodyGroup, new THREE.BoxGeometry(0.8, 0.32, 0.84), mats.primary, [0, 0.72, -0.06]);
-    addMesh(bodyGroup, new THREE.BoxGeometry(0.74, 0.26, 0.05), mats.glass, [0, 0.71, 0.39], [-0.46, 0, 0]);
-    addMesh(bodyGroup, new THREE.BoxGeometry(0.74, 0.25, 0.05), mats.glass, [0, 0.71, -0.5], [0.42, 0, 0]);
+    // Hollow Cabin Interior: seats, dark interior floor, sculpted dashboard + glowing gauge cluster!
+    const cabinFloorMat = ctx.makeMat('#1e293b', { roughness: 0.88 });
+    const seatMat = ctx.makeMat('#334155', { roughness: 0.78 });
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.76, 0.04, 0.76), cabinFloorMat, [0, 0.26, -0.02]);
+    // Driver & Passenger front bucket seats (driver on left -X = -0.19)
+    for (const [sName, sx] of [['part_seat_driver', -0.19], ['part_seat_passenger', 0.19]] as const) {
+      const seatGrp = new THREE.Group();
+      seatGrp.name = sName;
+      seatGrp.position.set(sx, 0.28, -0.16);
+      addMesh(seatGrp, new THREE.BoxGeometry(0.28, 0.07, 0.28), seatMat, [0, 0.04, 0.06]);
+      addMesh(seatGrp, new THREE.BoxGeometry(0.26, 0.34, 0.07), seatMat, [0, 0.22, -0.08], [-0.14, 0, 0]);
+      addMesh(seatGrp, new THREE.BoxGeometry(0.16, 0.10, 0.06), seatMat, [0, 0.42, -0.11]);
+      bodyGroup.add(seatGrp);
+    }
+    // Dashboard + glowing digital instrument cluster
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.76, 0.16, 0.22), cabinFloorMat, [0, 0.50, 0.28]);
+    const gaugeTex = ctx.makeCanvasTexture(128, 48, (c, w, h) => {
+      c.fillStyle = '#0f172a';
+      c.fillRect(0, 0, w, h);
+      c.strokeStyle = '#38bdf8';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.arc(36, 26, 15, Math.PI * 0.8, Math.PI * 2.2);
+      c.stroke();
+      c.strokeStyle = '#22c55e';
+      c.beginPath();
+      c.arc(92, 26, 15, Math.PI * 0.8, Math.PI * 2.2);
+      c.stroke();
+      c.fillStyle = '#f8fafc';
+      c.font = 'bold 12px sans-serif';
+      c.textAlign = 'center';
+      c.fillText('42', 36, 30);
+      c.fillText('MPH', 92, 30);
+    });
+    const gaugeMat = ctx.makeMat('#ffffff', {
+      map: gaugeTex,
+      emissive: '#38bdf8',
+      emissiveIntensity: 0.45,
+      roughness: 0.3,
+    });
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.32, 0.09, 0.02), gaugeMat, [-0.16, 0.56, 0.175]);
+
+    // Steering Column & Wheel (`part_steering_wheel`) + Stateful Spike (`part_steering_spike`) + Airbag (`part_airbag`)
+    const steeringGroup = new THREE.Group();
+    steeringGroup.name = 'part_steering_wheel';
+    steeringGroup.position.set(-0.19, 0.56, 0.14);
+    steeringGroup.rotation.x = -0.35;
+    addMesh(steeringGroup, new THREE.CylinderGeometry(0.024, 0.028, 0.16, 10), mats.dark, [0, 0, 0.06], [Math.PI / 2, 0, 0]);
+    addMesh(steeringGroup, new THREE.TorusGeometry(0.115, 0.018, 10, 20), mats.dark, [0, 0, -0.02]);
+    addMesh(steeringGroup, new THREE.CylinderGeometry(0.036, 0.036, 0.025, 12), mats.dark, [0, 0, -0.02], [Math.PI / 2, 0, 0]);
+    // 3 spokes
+    addMesh(steeringGroup, new THREE.BoxGeometry(0.21, 0.018, 0.014), mats.metal, [0, 0, -0.02]);
+    addMesh(steeringGroup, new THREE.BoxGeometry(0.018, 0.11, 0.014), mats.metal, [0, -0.055, -0.02]);
+
+    // Stateful Steel Spike bolted to steering wheel center (hidden until state=spike_install / spike_on)
+    const spikeGrp = new THREE.Group();
+    spikeGrp.name = 'part_steering_spike';
+    spikeGrp.position.set(0, 0, -0.035);
+    spikeGrp.visible = false;
+    addMesh(spikeGrp, new THREE.CylinderGeometry(0.026, 0.026, 0.024, 6), mats.chrome, [0, 0, 0], [Math.PI / 2, 0, 0]);
+    addMesh(spikeGrp, new THREE.ConeGeometry(0.022, 0.19, 12), mats.chrome, [0, 0, -0.095], [-Math.PI / 2, 0, 0]);
+    steeringGroup.add(spikeGrp);
+
+    // Stateful Airbag pillow (hidden until state=airbag_inflate)
+    const airbagMesh = addMesh(
+      steeringGroup,
+      new THREE.SphereGeometry(0.16, 14, 12),
+      mats.white,
+      [0, 0, -0.10]
+    );
+    airbagMesh.name = 'part_airbag';
+    airbagMesh.scale.set(0.01, 0.01, 0.01);
+    airbagMesh.visible = false;
+    bodyGroup.add(steeringGroup);
+
+    // Stateful Diagonal Seatbelt strap across driver seat (hidden until state=seatbelt_latch / buckled)
+    const beltMat = ctx.makeMat('#111827', { roughness: 0.72 });
+    const seatbeltGrp = new THREE.Group();
+    seatbeltGrp.name = 'part_seatbelt';
+    seatbeltGrp.position.set(-0.19, 0.48, -0.10);
+    seatbeltGrp.visible = false;
+    addMesh(seatbeltGrp, new THREE.BoxGeometry(0.032, 0.34, 0.012), beltMat, [0, 0, 0], [0, 0, -0.62]);
+    addMesh(seatbeltGrp, new THREE.BoxGeometry(0.045, 0.055, 0.022), mats.red, [0.11, -0.11, 0.01]);
+    bodyGroup.add(seatbeltGrp);
+
+    // Roof + thin A/B/C structural pillars framing transparent tinted glass (so characters inside are 100% visible!)
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.78, 0.045, 0.78), mats.primary, [0, 0.87, -0.05]);
+    const clearGlassMat = ctx.makeMat('#bae6fd', {
+      roughness: 0.14,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.26,
+      side: THREE.DoubleSide,
+    });
+    clearGlassMat.depthWrite = false;
+    // Front & rear angled transparent glass + animated twin windshield wipers + spiderweb crack overlay
+    const wsFront = addMesh(bodyGroup, new THREE.PlaneGeometry(0.72, 0.30), clearGlassMat, [0, 0.71, 0.36], [-0.46, 0, 0]);
+    wsFront.renderOrder = 3;
+    const crackGrp = new THREE.Group();
+    crackGrp.name = 'part_crack_glass';
+    crackGrp.position.set(0, 0.71, 0.375);
+    crackGrp.rotation.x = -0.46;
+    crackGrp.visible = false;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 + 0.2;
+      addMesh(crackGrp, new THREE.BoxGeometry(0.24, 0.008, 0.004), mats.white, [-0.10, 0.02, 0], [0, 0, a]);
+    }
+    bodyGroup.add(crackGrp);
+    for (const [wName, wx] of [['part_wiper_l', -0.20], ['part_wiper_r', 0.14]] as const) {
+      const wPivot = new THREE.Group();
+      wPivot.name = wName;
+      wPivot.position.set(wx, 0.59, 0.43);
+      wPivot.rotation.x = -0.46;
+      addMesh(wPivot, new THREE.BoxGeometry(0.016, 0.22, 0.014), mats.dark, [0, 0.10, 0.008]);
+      bodyGroup.add(wPivot);
+    }
+    const wsRear = addMesh(bodyGroup, new THREE.PlaneGeometry(0.72, 0.29), clearGlassMat, [0, 0.71, -0.47], [0.42, 0, 0]);
+    wsRear.renderOrder = 3;
     for (const side of [-1, 1]) {
-      addMesh(bodyGroup, new THREE.BoxGeometry(0.04, 0.22, 0.74), mats.glass, [side * 0.4, 0.72, -0.06]);
-      // Black B-pillar divider + door handles
-      addMesh(bodyGroup, new THREE.BoxGeometry(0.05, 0.24, 0.06), mats.dark, [side * 0.402, 0.72, -0.06]);
-      addMesh(bodyGroup, new THREE.BoxGeometry(0.03, 0.028, 0.09), mats.chrome, [side * 0.47, 0.48, 0.05]);
-      addMesh(bodyGroup, new THREE.BoxGeometry(0.03, 0.028, 0.09), mats.chrome, [side * 0.47, 0.48, -0.28]);
+      // A-pillar (front sloped), B-pillar (center), C-pillar (rear sloped)
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.04, 0.34, 0.045), mats.primary, [side * 0.39, 0.71, 0.35], [-0.38, 0, 0]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.042, 0.31, 0.05), mats.dark, [side * 0.395, 0.71, -0.05]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.04, 0.33, 0.05), mats.primary, [side * 0.39, 0.71, -0.44], [0.36, 0, 0]);
+      // Side transparent window panes
+      const sideGlass = addMesh(bodyGroup, new THREE.PlaneGeometry(0.68, 0.25), clearGlassMat, [side * 0.392, 0.72, -0.05], [0, Math.PI / 2, 0]);
+      sideGlass.renderOrder = 3;
     }
     addSideMirrors(bodyGroup, ctx, 0.45, 0.62, 0.3);
 
@@ -298,7 +465,7 @@ export function buildVehicle3D(shape: string, ctx: BuildContext3D): CategoryBuil
         emissive: '#fde047',
         emissiveIntensity: 0.55,
       });
-      const sign = addMesh(bodyGroup, new THREE.BoxGeometry(0.32, 0.11, 0.14), signMat, [0, 0.93, -0.02]);
+      const sign = addMesh(bodyGroup, new THREE.BoxGeometry(0.32, 0.11, 0.14), signMat, [0, 0.94, -0.02]);
       parts.lights.push(sign);
     }
 
@@ -309,7 +476,178 @@ export function buildVehicle3D(shape: string, ctx: BuildContext3D): CategoryBuil
       bumperY: 0.27,
       lightY: 0.43,
     });
-    return { seatHeight: 0.56, interactHeight: 0.65, handHoldScale: 0.18 };
+    // Mark vehicle as having a real hollow driver cabin seat & semantic limb anchors!
+    bodyGroup.userData.hasHollowCabin = true;
+    bodyGroup.userData.driverSeatLocal = [-0.19, 0.30, -0.14];
+    bodyGroup.userData.steeringLocal = [-0.19, 0.56, 0.12];
+    bodyGroup.userData.anchors = {
+      gripL: [-0.29, 0.57, 0.11],
+      gripR: [-0.09, 0.57, 0.11],
+      seat: [-0.19, 0.30, -0.14],
+      footL: [-0.25, 0.29, 0.17],
+      footR: [-0.13, 0.29, 0.17],
+    };
+    return { seatHeight: 0.34, interactHeight: 0.65, handHoldScale: 0.18 };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4B. TOW TRUCK (XE CỨU HỘ KÉO XE):
+  //     Heavy duty roadside wrecker with hollow front cab, amber roof beacon,
+  //     customizable diegetic side/roof sign (`part_sign_face`), flatbed winch,
+  //     angled steel tow boom + hanging hook, wipers, crash parts & anchors!
+  // ---------------------------------------------------------------------------
+  if (shape === 'vehicle_tow_truck') {
+    for (const [wx, wz] of [[-0.48, 0.62], [0.48, 0.62], [-0.48, -0.58], [0.48, -0.58]] as const) {
+      const w = buildDetailedWheel3D(mats, 0.24, 0.16, { rimMat: mats.chrome, hubMat: mats.dark });
+      w.position.set(wx, 0.24, wz);
+      bodyGroup.add(w);
+      parts.wheels.push(w);
+    }
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.94, 0.12, 1.98), mats.dark, [0, 0.26, 0.02]);
+    // Front hood (`part_hood`) + cab walls + hollow interior + steering wheel
+    const hoodGrp = new THREE.Group();
+    hoodGrp.name = 'part_hood';
+    hoodGrp.position.set(0, 0.44, 0.66);
+    bodyGroup.add(hoodGrp);
+    addMesh(hoodGrp, new THREE.BoxGeometry(0.92, 0.32, 0.46), mats.primary, [0, 0, 0.14]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.92, 0.34, 0.72), mats.primary, [0, 0.45, 0.24]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.86, 0.06, 0.70), mats.primary, [0, 0.98, 0.22]);
+    // Pillars + transparent windshield + wipers
+    const clearGlass = ctx.makeMat('#bae6fd', { roughness: 0.15, transparent: true, opacity: 0.28, side: THREE.DoubleSide });
+    clearGlass.depthWrite = false;
+    addMesh(bodyGroup, new THREE.PlaneGeometry(0.76, 0.34), clearGlass, [0, 0.80, 0.59], [-0.18, 0, 0]);
+    for (const side of [-1, 1]) {
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.045, 0.38, 0.05), mats.primary, [side * 0.42, 0.80, 0.56]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.045, 0.38, 0.05), mats.primary, [side * 0.42, 0.80, -0.08]);
+    }
+    // Steering wheel + amber beacon + customizable roof sign (`part_sign_face`)
+    const sw = new THREE.Group();
+    sw.name = 'part_steering_wheel';
+    sw.position.set(-0.20, 0.62, 0.42);
+    sw.rotation.x = -0.3;
+    addMesh(sw, new THREE.TorusGeometry(0.11, 0.018, 8, 16), mats.dark, [0, 0, 0]);
+    bodyGroup.add(sw);
+    const beacon = addMesh(bodyGroup, new THREE.CylinderGeometry(0.07, 0.08, 0.10, 12), mats.emissiveWarm, [0, 1.06, 0.36]);
+    parts.lights.push(beacon);
+    const signMat = ctx.makeMat('#ffffff', { roughness: 0.35 });
+    const roofSign = addMesh(bodyGroup, new THREE.PlaneGeometry(0.68, 0.24), signMat, [0, 1.14, 0.12]);
+    roofSign.name = 'part_sign_face';
+
+    // Rear wrecker bed + yellow hazard stripes + angled steel tow boom + chain & hook!
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.96, 0.24, 1.06), mats.secondary, [0, 0.44, -0.46]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.98, 0.06, 1.08), mats.yellow, [0, 0.52, -0.46]);
+    // A-frame tow boom & winch drum
+    addMesh(bodyGroup, new THREE.CylinderGeometry(0.08, 0.08, 0.36, 12), mats.metal, [0, 0.64, -0.22], [0, 0, Math.PI / 2]);
+    for (const side of [-1, 1]) {
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.06, 0.07, 0.96), mats.chrome, [side * 0.16, 0.84, -0.62], [0.46, 0, 0]);
+    }
+    addMesh(bodyGroup, new THREE.CylinderGeometry(0.014, 0.014, 0.42, 8), mats.metal, [0, 0.82, -1.04]);
+    addMesh(bodyGroup, new THREE.TorusGeometry(0.07, 0.018, 8, 12, Math.PI * 1.4), mats.red, [0, 0.58, -1.04], [0, 0, Math.PI * 0.8]);
+
+    addSideMirrors(bodyGroup, ctx, 0.46, 0.78, 0.54);
+    addAutomotiveTrim(bodyGroup, ctx, { width: 0.92, frontZ: 1.03, rearZ: -0.99, bumperY: 0.30, lightY: 0.48 });
+    bodyGroup.userData.hasHollowCabin = true;
+    bodyGroup.userData.driverSeatLocal = [-0.20, 0.40, 0.16];
+    bodyGroup.userData.steeringLocal = [-0.20, 0.62, 0.40];
+    bodyGroup.userData.anchors = {
+      gripL: [-0.30, 0.62, 0.40],
+      gripR: [-0.10, 0.62, 0.40],
+      seat: [-0.20, 0.40, 0.16],
+    };
+    return { seatHeight: 0.46, interactHeight: 0.78, handHoldScale: 0.16 };
+  }
+
+  // ---------------------------------------------------------------------------
+  // 4C. POLICE PATROL SUV (XE CẢNH SÁT SUV):
+  //     Black-and-white interceptor SUV with hollow cabin, front push bullbar,
+  //     flashing red/blue lightbar (`part_siren_red`, `part_siren_blue`),
+  //     animated wipers, crash hood/glass, swinging door & anchors!
+  // ---------------------------------------------------------------------------
+  if (shape === 'vehicle_police_suv') {
+    for (const [wx, wz] of [[-0.47, 0.54], [0.47, 0.54], [-0.47, -0.54], [0.47, -0.54]] as const) {
+      const w = buildDetailedWheel3D(mats, 0.24, 0.15, { rimMat: mats.dark, hubMat: mats.chrome });
+      w.position.set(wx, 0.24, wz);
+      bodyGroup.add(w);
+      parts.wheels.push(w);
+    }
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.90, 0.10, 1.72), mats.dark, [0, 0.22, 0]);
+    // Front black hood (`part_hood`) + front heavy push-bar bullbar
+    const hoodGrp = new THREE.Group();
+    hoodGrp.name = 'part_hood';
+    hoodGrp.position.set(0, 0.44, 0.40);
+    bodyGroup.add(hoodGrp);
+    addMesh(hoodGrp, new THREE.BoxGeometry(0.94, 0.34, 0.48), mats.dark, [0, 0, 0.22]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.62, 0.24, 0.06), mats.dark, [0, 0.40, 0.90]);
+    // White side police doors (driver door hinged as `part_driver_door`) + gold star badge
+    const doorPivot = new THREE.Group();
+    doorPivot.name = 'part_driver_door';
+    doorPivot.position.set(-0.44, 0.44, 0.34);
+    bodyGroup.add(doorPivot);
+    addMesh(doorPivot, new THREE.BoxGeometry(0.075, 0.34, 0.78), mats.white, [0, 0, -0.38]);
+    addMesh(doorPivot, new THREE.CylinderGeometry(0.065, 0.065, 0.02, 6), mats.yellow, [-0.045, 0.02, -0.34], [0, 0, Math.PI / 2]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.075, 0.34, 0.78), mats.white, [0.44, 0.44, -0.04]);
+    addMesh(bodyGroup, new THREE.CylinderGeometry(0.065, 0.065, 0.02, 6), mats.yellow, [0.485, 0.46, 0.0], [0, 0, Math.PI / 2]);
+    // Rear SUV cargo fenders (black) + tall roof
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.94, 0.34, 0.46), mats.dark, [0, 0.44, -0.62]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.86, 0.055, 1.18), mats.white, [0, 0.96, -0.22]);
+    // Hollow interior seats + steering wheel
+    const seatMat = ctx.makeMat('#1e293b', { roughness: 0.8 });
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.78, 0.04, 0.86), seatMat, [0, 0.28, -0.06]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.28, 0.32, 0.07), seatMat, [-0.20, 0.48, -0.22]);
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.28, 0.32, 0.07), seatMat, [0.20, 0.48, -0.22]);
+    const sw = new THREE.Group();
+    sw.name = 'part_steering_wheel';
+    sw.position.set(-0.20, 0.62, 0.18);
+    sw.rotation.x = -0.32;
+    addMesh(sw, new THREE.TorusGeometry(0.11, 0.018, 8, 16), mats.dark, [0, 0, 0]);
+    bodyGroup.add(sw);
+    // Transparent SUV glass + pillars + wipers + crack overlay
+    const clearGlass = ctx.makeMat('#bae6fd', { roughness: 0.14, transparent: true, opacity: 0.26, side: THREE.DoubleSide });
+    clearGlass.depthWrite = false;
+    addMesh(bodyGroup, new THREE.PlaneGeometry(0.76, 0.34), clearGlass, [0, 0.78, 0.38], [-0.36, 0, 0]);
+    const crackGrp = new THREE.Group();
+    crackGrp.name = 'part_crack_glass';
+    crackGrp.position.set(0, 0.78, 0.395);
+    crackGrp.rotation.x = -0.36;
+    crackGrp.visible = false;
+    for (let i = 0; i < 5; i++) {
+      addMesh(crackGrp, new THREE.BoxGeometry(0.24, 0.008, 0.004), mats.white, [-0.08, 0.02, 0], [0, 0, i * 0.62]);
+    }
+    bodyGroup.add(crackGrp);
+    for (const [wName, wx] of [['part_wiper_l', -0.20], ['part_wiper_r', 0.14]] as const) {
+      const wp = new THREE.Group();
+      wp.name = wName;
+      wp.position.set(wx, 0.64, 0.45);
+      wp.rotation.x = -0.36;
+      addMesh(wp, new THREE.BoxGeometry(0.016, 0.22, 0.014), mats.dark, [0, 0.10, 0.008]);
+      bodyGroup.add(wp);
+    }
+    for (const side of [-1, 1]) {
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.045, 0.36, 0.05), mats.dark, [side * 0.42, 0.78, 0.35], [-0.32, 0, 0]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.045, 0.34, 0.05), mats.dark, [side * 0.42, 0.78, -0.05]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.045, 0.34, 0.06), mats.dark, [side * 0.42, 0.78, -0.78]);
+    }
+    // Flashing Red & Blue Police Lightbar (`part_siren_red`, `part_siren_blue`)
+    addMesh(bodyGroup, new THREE.BoxGeometry(0.68, 0.04, 0.14), mats.chrome, [0, 1.00, 0.02]);
+    const redMat = ctx.makeMat('#ef4444', { emissive: '#ef4444', emissiveIntensity: 1.5, roughness: 0.2 });
+    const blueMat = ctx.makeMat('#3b82f6', { emissive: '#3b82f6', emissiveIntensity: 0.2, roughness: 0.2 });
+    const sirenR = addMesh(bodyGroup, new THREE.BoxGeometry(0.28, 0.095, 0.13), redMat, [-0.19, 1.05, 0.02]);
+    sirenR.name = 'part_siren_red';
+    const sirenB = addMesh(bodyGroup, new THREE.BoxGeometry(0.28, 0.095, 0.13), blueMat, [0.19, 1.05, 0.02]);
+    sirenB.name = 'part_siren_blue';
+    parts.lights.push(sirenR, sirenB);
+
+    addSideMirrors(bodyGroup, ctx, 0.46, 0.66, 0.34);
+    addAutomotiveTrim(bodyGroup, ctx, { width: 0.94, frontZ: 0.86, rearZ: -0.86, bumperY: 0.30, lightY: 0.48 });
+    bodyGroup.userData.hasHollowCabin = true;
+    bodyGroup.userData.driverSeatLocal = [-0.20, 0.34, -0.14];
+    bodyGroup.userData.steeringLocal = [-0.20, 0.62, 0.16];
+    bodyGroup.userData.anchors = {
+      gripL: [-0.30, 0.62, 0.15],
+      gripR: [-0.10, 0.62, 0.15],
+      seat: [-0.20, 0.34, -0.14],
+    };
+    return { seatHeight: 0.38, interactHeight: 0.72, handHoldScale: 0.17 };
   }
 
   // ---------------------------------------------------------------------------

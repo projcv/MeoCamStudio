@@ -160,6 +160,7 @@ export default function App() {
     lineBoil: true,
     fx2d: true,
     postFx: true,
+    rigStyle: 'auto',
   });
 
   const [characterPreview, setCharacterPreview] = useState<CharacterPreviewState>({
@@ -1660,6 +1661,36 @@ export default function App() {
                         {label}
                       </button>
                     ))}
+                  </div>
+
+                  {/* Universal Rig Style Switcher (Auto / Classic Chibi / Capsule Noodle 3D) */}
+                  <div
+                    className="flex items-center rounded border border-[var(--ui-border)] bg-[var(--ui-surface-2)] p-0.5"
+                    title="Kiểu hình thể nhân vật 3D"
+                  >
+                    {(
+                      [
+                        ['auto', 'Auto'],
+                        ['chibi_classic', 'Chibi'],
+                        ['capsule_noodle', 'Capsule 3D'],
+                      ] as const
+                    ).map(([mode, label]) => {
+                      const active = (lookDev.rigStyle ?? 'auto') === mode;
+                      return (
+                        <button
+                          key={mode}
+                          type="button"
+                          onClick={() => setLookDev((prev) => ({ ...prev, rigStyle: mode }))}
+                          className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-[var(--ui-accent)] text-[var(--ui-accent-fg)] font-semibold'
+                              : 'text-[var(--ui-text-secondary)] hover:text-[var(--ui-text)]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

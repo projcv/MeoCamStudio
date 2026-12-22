@@ -316,7 +316,7 @@ describe('System-Wide Engine Upgrade Regression Suite (5 Core Invariants)', () =
   // TEST 2: Global Texture Filtering Audit (ALL 27 V3 Scenes + Outfits)
   // ---------------------------------------------------------------------------
   it('Invariant 2: 100% of floor/wall/outfit textures across all 36 V3 scenes enforce trilinear mipmapping, anisotropy >= 4, and sRGB color space', () => {
-    expect(ALL_SCENE_SPECS_V3.length).toBe(36);
+    expect(ALL_SCENE_SPECS_V3.length).toBe(37);
 
     const floorKinds = new Set<TextureKindV3>();
     const wallKinds = new Set<TextureKindV3>();

@@ -170,6 +170,11 @@ export function buildFace(resolved, builtHead) {
 		polygonOffsetUnits: -2
 	});
 	const heartMat = makeFlatMat("#f43f5e", 2);
+	const fireOuterMat = makeFlatMat("#f97316", 2);
+	const fireInnerMat = makeFlatMat("#facc15", 2);
+	const targetRedMat = makeFlatMat("#ef4444", 2);
+	const shadesMat = makeFlatMat("#0f172a", 2);
+	const shadesGlintMat = makeFlatMat("#f8fafc", 2);
 	const blushMat = new MeshBasicMaterial({
 		color: new Color("#fb7185"),
 		transparent: true,
@@ -206,6 +211,56 @@ export function buildFace(resolved, builtHead) {
 		heartGrp.add(heartMesh);
 		heartGrp.visible = false;
 		group.add(heartGrp);
+		// Angry fire flame eyes
+		const fireGrp = new Group();
+		fireGrp.name = side < 0 ? "fire_L" : "fire_R";
+		const fs = r * 1.28;
+		const fOuter = new Shape();
+		fOuter.moveTo(0, -fs * .72);
+		fOuter.bezierCurveTo(-fs * 1.05, -fs * .3, -fs * .88, fs * .45, -fs * .22, fs * 1.08);
+		fOuter.quadraticCurveTo(0, fs * .62, fs * .22, fs * 1.18);
+		fOuter.bezierCurveTo(fs * .92, fs * .45, fs * 1.05, -fs * .3, 0, -fs * .72);
+		const fOuterMesh = new Mesh(new ShapeGeometry(fOuter, 12), fireOuterMat);
+		fOuterMesh.position.z = .011;
+		const fInner = new Shape();
+		const fi = fs * .56;
+		fInner.moveTo(0, -fi * .68);
+		fInner.bezierCurveTo(-fi * .85, -fi * .15, -fi * .6, fi * .65, 0, fi * 1.05);
+		fInner.bezierCurveTo(fi * .6, fi * .65, fi * .85, -fi * .15, 0, -fi * .68);
+		const fInnerMesh = new Mesh(new ShapeGeometry(fInner, 10), fireInnerMat);
+		fInnerMesh.position.set(0, -fs * .12, .014);
+		fireGrp.add(fOuterMesh, fInnerMesh);
+		fireGrp.visible = false;
+		group.add(fireGrp);
+		// Target lock crosshair eyes (merged into 1 red mesh + 1 center dot = 2 DC/eye)
+		const targetGrp = new Group();
+		targetGrp.name = side < 0 ? "target_L" : "target_R";
+		const tr = r * 1.18;
+		const tParts = [
+			new RingGeometry(tr * .78, tr * 1.02, 20),
+			new RingGeometry(tr * .34, tr * .52, 16),
+			new PlaneGeometry(tr * 2.25, tr * .18),
+			new PlaneGeometry(tr * .18, tr * 2.25)
+		];
+		tParts[0].translate(0, 0, .011);
+		tParts[1].translate(0, 0, .012);
+		tParts[2].translate(0, 0, .013);
+		tParts[3].translate(0, 0, .013);
+		const preppedTarget = tParts.map((g) => {
+			const out = g.index ? g.toNonIndexed() : g;
+			if (out !== g) g.dispose();
+			if (!out.getAttribute("normal")) out.computeVertexNormals();
+			if (!out.getAttribute("uv")) out.setAttribute("uv", new BufferAttribute(new Float32Array(out.getAttribute("position").count * 2), 2));
+			return out;
+		});
+		const mergedTarget = mergeGeometries(preppedTarget, false);
+		for (const g of preppedTarget) g.dispose();
+		if (mergedTarget) targetGrp.add(new Mesh(mergedTarget, targetRedMat));
+		const tDot = new Mesh(new CircleGeometry(tr * .18, 10), fireInnerMat);
+		tDot.position.z = .015;
+		targetGrp.add(tDot);
+		targetGrp.visible = false;
+		group.add(targetGrp);
 		const tearGrp = new Group();
 		tearGrp.name = side < 0 ? "tear_L" : "tear_R";
 		const stream = new Mesh(new PlaneGeometry(.056 * headScaleMul, .22 * headScaleMul), tearMat);
@@ -223,6 +278,8 @@ export function buildFace(resolved, builtHead) {
 		return {
 			spiralGrp,
 			heartGrp,
+			fireGrp,
+			targetGrp,
 			tearGrp,
 			drop,
 			blushMesh
@@ -230,6 +287,38 @@ export function buildFace(resolved, builtHead) {
 	};
 	const leftOverlay = buildOverlayEye(-1);
 	const rightOverlay = buildOverlayEye(1);
+	// Cool glossy black cartoon sunglasses spanning both eyes
+	const shadesGrp = new Group();
+	shadesGrp.name = "cool_shades_group";
+	{
+		const sHalfX = Math.max(.14, eyeParams.spacing * .52) * headScaleMul;
+		const lensW = Math.max(.19, eyeParams.rx * 2.55) * headScaleMul;
+		const lensH = Math.max(.13, eyeParams.ry * 1.95) * headScaleMul;
+		const lensParts = [];
+		for (const side of [-1, 1]) {
+			const lens = new PlaneGeometry(lensW, lensH);
+			lens.translate(side * sHalfX, 0, .018);
+			lensParts.push(lens);
+		}
+		const bridge = new PlaneGeometry(sHalfX * 2.15 + lensW * .65, lensH * .28);
+		bridge.translate(0, lensH * .34, .018);
+		lensParts.push(bridge);
+		const mergedShades = mergeGeometries(lensParts, false);
+		for (const g of lensParts) g.dispose();
+		if (mergedShades) shadesGrp.add(new Mesh(mergedShades, shadesMat));
+		const glintParts = [];
+		for (const side of [-1, 1]) {
+			const g1 = new PlaneGeometry(lensW * .16, lensH * .88);
+			g1.rotateZ(-.45);
+			g1.translate(side * sHalfX - lensW * .18, 0, .022);
+			glintParts.push(g1);
+		}
+		const mergedGlint = mergeGeometries(glintParts, false);
+		for (const g of glintParts) g.dispose();
+		if (mergedGlint) shadesGrp.add(new Mesh(mergedGlint, shadesGlintMat));
+	}
+	shadesGrp.visible = false;
+	group.add(shadesGrp);
 	const buildBrow = (side) => {
 		const bGroup = new Group();
 		bGroup.name = side < 0 ? "brow_L_group" : "brow_R_group";
@@ -350,9 +439,18 @@ export function buildFace(resolved, builtHead) {
 		builtHead.headMaterial.color.copy(skinCol);
 		const showSpiral = Boolean(exp.spiralEyes);
 		const showHeart = Boolean(exp.heartEyes);
+		const showFire = Boolean(exp.fireEyes);
+		const showTarget = Boolean(exp.targetEyes);
+		const showShades = Boolean(exp.coolShades);
 		const showTears = Boolean(exp.tearFlow);
 		const blushOpacity = MathUtils.clamp(exp.blushBoost ?? 0, 0, .85) * .55;
 		blushMat.opacity = blushOpacity;
+		shadesGrp.visible = showShades;
+		if (showShades) {
+			const shadesProj = builtHead.projectSurface(slideRad + trembleX, eyeEl + trembleY, .032);
+			shadesGrp.position.copy(shadesProj.position);
+			orientToNormal(shadesGrp, shadesProj.normal);
+		}
 		for (const [side, eyeObj, ov] of [[
 			-1,
 			leftEye,
@@ -364,7 +462,7 @@ export function buildFace(resolved, builtHead) {
 		]]) {
 			const isFar = yawDeg > 0 && side < 0 || yawDeg < 0 && side > 0;
 			const visibleEye = !(farEyeHidden && isFar);
-			eyeObj.eyeGroup.visible = visibleEye && !showSpiral && !showHeart;
+			eyeObj.eyeGroup.visible = visibleEye && !showSpiral && !showHeart && !showFire && !showTarget && !showShades;
 			const farShrink = absYaw > FACE_TOKENS.faceCheat.yawThresholdDeg && isFar ? 1 - FACE_TOKENS.faceCheat.farEyeShrinkRatio : 1;
 			const proj = builtHead.projectSurface(side * eyeAz + slideRad + trembleX, eyeEl + trembleY, .022);
 			eyeObj.eyeGroup.position.copy(proj.position);
@@ -387,6 +485,21 @@ export function buildFace(resolved, builtHead) {
 				orientToNormal(ov.heartGrp, proj.normal);
 				const pulse = 1 + Math.sin(frame * .25) * .14;
 				ov.heartGrp.scale.set(farShrink * pulse, pulse, 1);
+			}
+			ov.fireGrp.visible = visibleEye && showFire;
+			if (ov.fireGrp.visible) {
+				ov.fireGrp.position.copy(proj.position);
+				orientToNormal(ov.fireGrp, proj.normal);
+				const flicker = 1 + Math.sin(frame * .55 + side) * .12;
+				ov.fireGrp.scale.set(farShrink, flicker, 1);
+			}
+			ov.targetGrp.visible = visibleEye && showTarget;
+			if (ov.targetGrp.visible) {
+				ov.targetGrp.position.copy(proj.position);
+				orientToNormal(ov.targetGrp, proj.normal);
+				ov.targetGrp.rotateZ(frame * .08 * side);
+				const lockPulse = 1 + Math.sin(frame * .35) * .08;
+				ov.targetGrp.scale.set(farShrink * lockPulse, lockPulse, 1);
 			}
 			ov.tearGrp.visible = visibleEye && showTears;
 			if (ov.tearGrp.visible) {

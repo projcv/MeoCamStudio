@@ -192,6 +192,104 @@ function createTearStreamGroup(sclW: number, sclH: number): {
   return { group, drops };
 }
 
+function createFireGlowEyeGroup(radius: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'eye_fire_glow';
+  const outer = new THREE.Mesh(
+    new THREE.CircleGeometry(radius * 1.12, 16),
+    unlitFaceMat('#ea580c', 0.94)
+  );
+  outer.position.z = 0.013;
+  const mid = new THREE.Mesh(
+    new THREE.CircleGeometry(radius * 0.78, 14),
+    unlitFaceMat('#f97316')
+  );
+  mid.position.set(0, -radius * 0.04, 0.015);
+  const core = new THREE.Mesh(
+    new THREE.CircleGeometry(radius * 0.44, 12),
+    unlitFaceMat('#fef08a')
+  );
+  core.position.set(0, -radius * 0.06, 0.017);
+  // Stylized flame licks rising along the top edge
+  const lickShape = new THREE.Shape();
+  lickShape.moveTo(-radius * 0.55, radius * 0.25);
+  lickShape.quadraticCurveTo(-radius * 0.28, radius * 1.15, 0, radius * 0.68);
+  lickShape.quadraticCurveTo(radius * 0.28, radius * 1.25, radius * 0.55, radius * 0.25);
+  lickShape.closePath();
+  const licks = new THREE.Mesh(new THREE.ShapeGeometry(lickShape), unlitFaceMat('#fb923c', 0.92));
+  licks.position.z = 0.014;
+  group.add(outer, licks, mid, core);
+  group.visible = false;
+  return group;
+}
+
+function createTargetReflectEyeGroup(radius: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'eye_target_reflect';
+  const outerRed = new THREE.Mesh(
+    new THREE.RingGeometry(radius * 0.62, radius * 0.92, 20),
+    unlitFaceMat('#ef4444')
+  );
+  outerRed.position.z = 0.015;
+  const innerWhite = new THREE.Mesh(
+    new THREE.RingGeometry(radius * 0.34, radius * 0.62, 18),
+    unlitFaceMat('#ffffff')
+  );
+  innerWhite.position.z = 0.016;
+  const bullseye = new THREE.Mesh(
+    new THREE.CircleGeometry(radius * 0.34, 14),
+    unlitFaceMat('#dc2626')
+  );
+  bullseye.position.z = 0.017;
+  const dot = new THREE.Mesh(
+    new THREE.CircleGeometry(radius * 0.14, 10),
+    unlitFaceMat('#fef08a')
+  );
+  dot.position.z = 0.018;
+  group.add(outerRed, innerWhite, bullseye, dot);
+  group.visible = false;
+  return group;
+}
+
+function createCoolShadesOverlay(eyeBaseX: number, sclW: number, sclH: number): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'face_cool_shades';
+  const lensW = Math.max(sclW * 1.48, eyeBaseX * 0.94);
+  const lensH = Math.max(sclH * 1.12, lensW * 0.58);
+  const frameMat = unlitFaceMat('#09090b');
+  const glintMat = unlitFaceMat('#f8fafc', 0.86);
+
+  for (const side of [-1, 1]) {
+    const lensGroup = new THREE.Group();
+    lensGroup.position.set(side * eyeBaseX, 0, 0);
+    const lens = new THREE.Mesh(new THREE.BoxGeometry(lensW, lensH, 0.022), frameMat);
+    lensGroup.add(lens);
+
+    // Crisp diagonal cartoon reflection stripes across dark shades
+    const glint1 = new THREE.Mesh(new THREE.BoxGeometry(lensW * 0.16, lensH * 0.96, 0.008), glintMat);
+    glint1.position.set(-lensW * 0.16, 0, 0.014);
+    glint1.rotation.z = -0.45;
+    lensGroup.add(glint1);
+
+    const glint2 = new THREE.Mesh(new THREE.BoxGeometry(lensW * 0.08, lensH * 0.88, 0.008), glintMat);
+    glint2.position.set(lensW * 0.05, 0, 0.014);
+    glint2.rotation.z = -0.45;
+    lensGroup.add(glint2);
+
+    group.add(lensGroup);
+  }
+
+  const bridge = new THREE.Mesh(
+    new THREE.BoxGeometry(eyeBaseX * 1.95, lensH * 0.24, 0.024),
+    frameMat
+  );
+  bridge.position.set(0, lensH * 0.34, 0.002);
+  group.add(bridge);
+
+  group.visible = false;
+  return group;
+}
+
 /**
  * 3D-on-2D Spherical Face System (Section 5.2 + Phase 2 Animated Expressions):
  * - Physical face feature meshes projected strictly onto the true head ellipsoid surface
@@ -211,6 +309,12 @@ export class FaceRig3D {
   private readonly rightSpiralGroup: THREE.Group;
   private readonly leftHeartGroup: THREE.Group;
   private readonly rightHeartGroup: THREE.Group;
+  private readonly leftFireGroup: THREE.Group;
+  private readonly rightFireGroup: THREE.Group;
+  private readonly leftTargetGroup: THREE.Group;
+  private readonly rightTargetGroup: THREE.Group;
+  private readonly coolShadesGroup: THREE.Group;
+  private readonly coolShadesBaseY: number;
   private readonly leftTearGroup: THREE.Group;
   private readonly rightTearGroup: THREE.Group;
   private readonly tearDrops: THREE.Mesh[] = [];
@@ -315,11 +419,13 @@ export class FaceRig3D {
 
       eyeGroup.add(pupilGroup);
 
-      // Special animated overlays: dizzy spiral, love heart, crying tears
+      // Special animated overlays: dizzy spiral, love heart, fire glow, target reticle, crying tears
       const spiral = createSpiralEyeGroup(Math.min(sclW, sclH) * 0.44, inkHex);
       const heart = createHeartEyeGroup(Math.min(sclW, sclH) * 0.48);
+      const fire = createFireGlowEyeGroup(Math.min(sclW, sclH) * 0.48);
+      const target = createTargetReflectEyeGroup(Math.min(sclW, sclH) * 0.46);
       const tears = createTearStreamGroup(sclW, sclH);
-      eyeGroup.add(spiral, heart, tears.group);
+      eyeGroup.add(spiral, heart, fire, target, tears.group);
 
       // Curved upper lash rim hugging the top sclera curve
       const upperLashGeo = new THREE.RingGeometry(0.92, 1.09, 20, 1, Math.PI * 0.12, Math.PI * 0.76);
@@ -359,7 +465,7 @@ export class FaceRig3D {
       orientLocalToNormal(eyeGroup, eyeProj.normal);
       this.pivot.add(eyeGroup);
 
-      return { spiral, heart, tears, normal: eyeProj.normal };
+      return { spiral, heart, fire, target, tears, normal: eyeProj.normal };
     };
 
     const leftBuilt = buildEye(-1, this.leftEyeGroup, this.leftPupilGroup);
@@ -368,11 +474,23 @@ export class FaceRig3D {
     this.rightSpiralGroup = rightBuilt.spiral;
     this.leftHeartGroup = leftBuilt.heart;
     this.rightHeartGroup = rightBuilt.heart;
+    this.leftFireGroup = leftBuilt.fire;
+    this.rightFireGroup = rightBuilt.fire;
+    this.leftTargetGroup = leftBuilt.target;
+    this.rightTargetGroup = rightBuilt.target;
     this.leftTearGroup = leftBuilt.tears.group;
     this.rightTearGroup = rightBuilt.tears.group;
     this.leftEyeNormal = leftBuilt.normal;
     this.rightEyeNormal = rightBuilt.normal;
     this.tearDrops.push(...leftBuilt.tears.drops, ...rightBuilt.tears.drops);
+
+    // Cool sunglasses overlay mounted slightly proud of both eyes for `cool_shades`
+    this.coolShadesGroup = createCoolShadesOverlay(this.eyeBaseX, sclW, sclH);
+    const shadesProj = projectFrontEllipsoidXY(0, this.eyeBaseY, this.rx, this.ry, this.rz, baseClearance + 0.032);
+    this.coolShadesBaseY = shadesProj.position.y;
+    this.coolShadesGroup.position.copy(shadesProj.position);
+    orientLocalToNormal(this.coolShadesGroup, shadesProj.normal);
+    this.pivot.add(this.coolShadesGroup);
 
     // Glasses bridge bar
     if (config.eyeStyle === 'glasses_round') {
@@ -589,11 +707,21 @@ export class FaceRig3D {
     this.leftEyeGroup.visible = !(leftIsFar && absYaw >= farEyeHideYawDeg);
     this.rightEyeGroup.visible = !(rightIsFar && absYaw >= farEyeHideYawDeg);
 
-    // 2. Stepped 2-frame blink squash (1 -> 0.1) — disabled during wide, spiral_dizzy, heart_love
+    // 2. Stepped 2-frame blink squash (1 -> 0.1) — disabled during wide, spiral_dizzy, heart_love, fire_glow, target_reflect, shades_cool
     const isSpiral = preset.eyeMode === 'spiral_dizzy';
     const isHeart = preset.eyeMode === 'heart_love';
+    const isFire = preset.eyeMode === 'fire_glow';
+    const isTarget = preset.eyeMode === 'target_reflect';
+    const isShades = preset.eyeMode === 'shades_cool';
     const isCry = preset.eyeMode === 'cry_stream' || Boolean(preset.tearFlow);
-    const allowBlink = params.blinking && preset.eyeMode !== 'wide' && !isSpiral && !isHeart;
+    const allowBlink =
+      params.blinking &&
+      preset.eyeMode !== 'wide' &&
+      !isSpiral &&
+      !isHeart &&
+      !isFire &&
+      !isTarget &&
+      !isShades;
     const eyeScaleY = allowBlink ? 0.1 : preset.eyeScaleY;
 
     this.leftEyeGroup.scale.set(leftScaleX, eyeScaleY, 1);
@@ -604,13 +732,19 @@ export class FaceRig3D {
     this.leftPupilGroup.scale.set(1, pupilCompY, 1);
     this.rightPupilGroup.scale.set(1, pupilCompY, 1);
 
-    // Toggle special eye modes (normal pupils vs dizzy spirals vs heart eyes)
-    this.leftPupilGroup.visible = !isSpiral && !isHeart;
-    this.rightPupilGroup.visible = !isSpiral && !isHeart;
+    // Toggle special eye modes (normal pupils vs dizzy spirals vs heart eyes vs fire glow vs target lock vs cool shades)
+    const hideStandardPupil = isSpiral || isHeart || isFire || isTarget;
+    this.leftPupilGroup.visible = !hideStandardPupil;
+    this.rightPupilGroup.visible = !hideStandardPupil;
     this.leftSpiralGroup.visible = isSpiral;
     this.rightSpiralGroup.visible = isSpiral;
     this.leftHeartGroup.visible = isHeart;
     this.rightHeartGroup.visible = isHeart;
+    this.leftFireGroup.visible = isFire;
+    this.rightFireGroup.visible = isFire;
+    this.leftTargetGroup.visible = isTarget;
+    this.rightTargetGroup.visible = isTarget;
+    this.coolShadesGroup.visible = isShades;
 
     if (isSpiral) {
       const spin = frame * 0.28;
@@ -621,6 +755,24 @@ export class FaceRig3D {
       const pulse = 0.94 + Math.abs(Math.sin(frame * 0.18)) * 0.22;
       this.leftHeartGroup.scale.setScalar(pulse);
       this.rightHeartGroup.scale.setScalar(pulse);
+    }
+    if (isFire) {
+      const flicker = 0.94 + Math.abs(Math.sin(frame * 0.42)) * 0.20;
+      const sway = Math.sin(frame * 0.35) * 0.08;
+      this.leftFireGroup.scale.set(1.0, flicker, 1);
+      this.rightFireGroup.scale.set(1.0, flicker, 1);
+      this.leftFireGroup.rotation.z = sway;
+      this.rightFireGroup.rotation.z = -sway;
+    }
+    if (isTarget) {
+      const lockPulse = 0.96 + Math.sin(frame * 0.25) * 0.10;
+      this.leftTargetGroup.scale.setScalar(lockPulse);
+      this.rightTargetGroup.scale.setScalar(lockPulse);
+    }
+    if (isShades) {
+      // Subtle confident bounce/settle on the sunglasses
+      const settle = Math.sin(frame * 0.12) * 0.005;
+      this.coolShadesGroup.position.y = this.coolShadesBaseY + settle;
     }
 
     // Animated streaming 3D tears during crying
@@ -670,7 +822,7 @@ export class FaceRig3D {
 
     // 4b. Eye slant modulation applied cleanly in the tangent plane of each eye's surface normal
     const slantZ =
-      preset.eyeMode === 'angry_slant'
+      preset.eyeMode === 'angry_slant' || preset.eyeMode === 'fire_glow'
         ? 0.14
         : preset.eyeMode === 'happy_arc'
           ? -0.08

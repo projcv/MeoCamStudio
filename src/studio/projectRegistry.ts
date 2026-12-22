@@ -407,6 +407,22 @@ const INTERACTION_VERB_META: Readonly<
   dig: { labelVi: 'Đào đất (dig)', hintVi: 'Cầm cuốc/xẻng đào đất theo nhịp', example: 'dig(center)' },
   cut: { labelVi: 'Cắt / Thái (cut)', hintVi: 'Thao tác cắt gọn gàng trên mặt bàn', example: 'cut(center)' },
   photograph: { labelVi: 'Chụp ảnh (photograph)', hintVi: 'Đưa máy ảnh ngang mắt căn khung chụp', example: 'photograph(partner)' },
+  roll: { labelVi: 'Lăn vật trên sàn (roll)', hintVi: 'Cúi thấp đẩy vật thể lăn sát mặt đất có vòng xoay thực tế', example: 'roll(prop_soccer_ball,partner)' },
+  inspect: { labelVi: 'Cầm xem xét 2 tay (inspect)', hintVi: 'Nâng vật ngang tầm mắt bằng hai tay và nghiêng xoay quan sát', example: 'inspect(tea_cup)' },
+  strike: { labelVi: 'Vung tay giáng đòn (strike)', hintVi: 'Giơ cao lấy đà rồi vung mạnh xuống mục tiêu kèm rung va chạm', example: 'strike(wooden_club,prop_ammo_crate)' },
+  hide_behind: { labelVi: 'Nấp sau vật cản (hide_behind)', hintVi: 'Lách người cúi rạp nấp phòng thủ phía sau vật cản', example: 'hide_behind(prop_ammo_crate)' },
+  peek: { labelVi: 'Thò đầu quan sát (peek)', hintVi: 'Nghiêng người ló mặt thận trọng quét ánh nhìn quanh vật cản', example: 'peek(partner)' },
+  fall_over: { labelVi: 'Ngã bật ngửa (fall_over)', hintVi: 'Mất thăng bằng ngã lăn ra sàn kèm khói bụi và sao choáng', example: 'fall_over' },
+  steer: { labelVi: 'Đánh lái vô-lăng (steer)', hintVi: 'Cầm vô-lăng 2 tay tư thế 10-2 đánh lái mượt trong khoang xe', example: 'steer(vehicle_sedan_car)' },
+  buckle: { labelVi: 'Thắt dây an toàn (buckle)', hintVi: 'Vươn tay kéo dây an toàn chéo ngực rồi bấm khóa chốt', example: 'buckle(vehicle_sedan_car)' },
+  operate: { labelVi: 'Thao tác máy móc/dụng cụ (operate)', hintVi: 'Bấm công tắc, xoay cần gạt hoặc vặn bu-lông cơ khí chuẩn xác', example: 'operate(vehicle_sedan_car)' },
+  pull_cord: { labelVi: 'Kéo dây rèm/đèn (pull_cord)', hintVi: 'Vươn tay nắm kéo dây rèm cửa sổ hoặc công tắc dây giật', example: 'pull_cord(prop_window_blinds)' },
+  plant: { labelVi: 'Gieo hạt / Trồng cây (plant)', hintVi: 'Cúi xuống gieo hạt, vỗ đất kích hoạt hạt bụi 3D và cây mọc bật lên', example: 'plant(plant_ancient_tree)' },
+  climb: { labelVi: 'Leo thang (climb)', hintVi: 'Bám từng bậc thang 3D bằng tay chân tự động nâng độ cao theo bậc', example: 'climb(prop_ladder)' },
+  hammer: { labelVi: 'Đóng búa / Lắp biển (hammer)', hintVi: 'Vung búa nhịp nhàng đóng đinh hoặc lắp biển hiệu kèm tia va chạm 3D', example: 'hammer(prop_marquee_arrow)' },
+  chop: { labelVi: 'Chặt cây / Bổ củi (chop)', hintVi: 'Cầm rìu hai tay vung mạnh chặt đổ thân cây kèm mảnh gỗ và lá bay 3D', example: 'chop(tool_axe,plant_ancient_tree)' },
+  lounge: { labelVi: 'Ngả lưng thư giãn (lounge)', hintVi: 'Ngả người ra sau trên ghế xếp thư giãn, tay đặt tay vịn tự nhiên', example: 'lounge(prop_lawn_chair)' },
+  toss_items: { labelVi: 'Tung tiền / Rải vật phẩm (toss_items)', hintVi: 'Vung hai tay tung mưa tờ tiền/vật phẩm 3D bay lơ lửng quanh người', example: 'toss_items(prop_lawn_chair)' },
 };
 
 const STAGE_ACTION_LABEL: Readonly<Record<ActionType, string>> = {

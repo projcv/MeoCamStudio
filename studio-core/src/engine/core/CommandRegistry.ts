@@ -50,7 +50,7 @@ export const THEME_PACKS: readonly ThemePackSpec[] = [
   {
     id: 'urban_transport',
     labelVi: 'Phố thị & Giao thông',
-    scenes: ['city_street_day', 'night_street_neon', 'rooftop_skyline', 'train_station', 'alley_fog', 'market_edge'],
+    scenes: ['city_street_day', 'endless_highway', 'night_street_neon', 'rooftop_skyline', 'train_station', 'alley_fog', 'market_edge'],
     moodHints: ['neutral', 'intense', 'mysterious', 'dramatic'],
   },
   {

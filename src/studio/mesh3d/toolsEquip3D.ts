@@ -49,6 +49,22 @@ export function buildToolOrEquipment3D(shape: string, ctx: BuildContext3D): Cate
       return baseMetrics;
     }
 
+    if (shape === 'tool_axe') {
+      // Sculpted hickory axe handle + dark rubber grip sleeve + forged iron poll + beveled silver chopping blade!
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.026, 0.036, 0.72, 12), mats.wood, [0, 0.36, 0]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.038, 0.042, 0.18, 12), mats.dark, [0, 0.11, 0]);
+      // Forged iron eye & poll
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.065, 0.13, 0.14), mats.dark, [0, 0.66, 0.02]);
+      // Flared chopping axe head + shiny beveled silver cutting edge!
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.042, 0.16, 0.16), mats.metal, [0, 0.66, 0.14]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.095, 0.095, 0.024, 14, 1, false, -Math.PI * 0.45, Math.PI * 0.9), mats.chrome, [0, 0.66, 0.21], [0, 0, Math.PI / 2]);
+      bodyGroup.userData.anchors = {
+        gripL: [0, 0.16, 0],
+        gripR: [0, 0.34, 0],
+      };
+      return baseMetrics;
+    }
+
     if (shape === 'tool_wrench') {
       // Recessed chrome wrench shank + open U-jaw head on top + box-end ring on bottom!
       addMesh(bodyGroup, new THREE.BoxGeometry(0.08, 0.46, 0.03), mats.chrome, [0, 0.34, 0]);

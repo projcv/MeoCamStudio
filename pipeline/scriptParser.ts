@@ -1,6 +1,8 @@
 import {
   ActionSchema,
+  CameraBeatSchema,
   CameraIntentSchema,
+  CameraModeSchema,
   CameraParamsSchema,
   CrowdActionSchema,
   CrowdDirectiveSchema,
@@ -13,12 +15,15 @@ import {
   MoodSchema,
   OrbitDiagramPresetSchema,
   ParsedScriptSchema,
+  ParticleFx3dDirectiveSchema,
+  ParticleFx3dTypeSchema,
   SceneTransitionSchema,
   ScriptObjectInteractionSchema,
   ShotFramingSchema,
   TimeOfDaySchema,
   WeatherDirectiveSchema,
   WeatherTypeSchema,
+  type CameraBeat,
   type CameraParams,
   type CrowdDirective,
   type DiagramItem,
@@ -26,6 +31,7 @@ import {
   type LightingDirective,
   type PackManifest,
   type ParsedScript,
+  type ParticleFx3dDirective,
   type ScriptFrontmatter,
   type ScriptLine,
   type ScriptSceneObject,
@@ -284,7 +290,13 @@ function parseObjectDirective(
   knownObjectIds?: ReadonlySet<string>,
   knownObjectAnims?: ReadonlyMap<string, readonly string[]>
 ): ScriptSceneObject | null {
-  const tokens = rawBody.trim().split(/\s+/).filter(Boolean);
+  // Tokenize preserving quoted values like label="DAYS SINCE LAST CRASH" or screen="Kev: BRO|Kev: bro??"
+  const tokens: string[] = [];
+  const tokRegex = /[a-z0-9_]+=(?:"[^"]*"|'[^']*'|[^\s]+)|[^\s]+/gi;
+  let tm: RegExpExecArray | null;
+  while ((tm = tokRegex.exec(rawBody.trim())) !== null) {
+    tokens.push(tm[0]);
+  }
   const assetId = tokens[0];
   if (!assetId) return null;
 
@@ -310,13 +322,22 @@ function parseObjectDirective(
   let toX: number | undefined;
   let toZ: number | undefined;
   let speed: number | undefined;
+  let path: [number, number][] | undefined;
+  let brakeAt: number | undefined;
+  let crashAt: number | undefined;
+  let state: string | undefined;
+  let stateFrom: number | undefined;
+  let stateTo: number | undefined;
+  let label: string | undefined;
+  let screenLines: string[] | undefined;
 
   for (let i = 1; i < tokens.length; i++) {
     const tok = tokens[i]!;
     const eq = tok.indexOf('=');
     if (eq <= 0) continue;
     const k = tok.slice(0, eq).toLowerCase();
-    const v = tok.slice(eq + 1).trim();
+    const rawV = tok.slice(eq + 1).trim();
+    const v = rawV.replace(/^["']|["']$/g, '');
     if (k === 'x') {
       const n = Number(v);
       if (Number.isFinite(n)) {
@@ -332,7 +353,7 @@ function parseObjectDirective(
       }
     } else if (k === 'y') {
       const n = Number(v);
-      if (Number.isFinite(n)) y = Math.max(0, Math.min(3.5, n));
+      if (Number.isFinite(n)) y = Math.max(0, Math.min(4.5, n));
     } else if (k === 'z') {
       const n = Number(v);
       if (Number.isFinite(n)) {
@@ -360,9 +381,51 @@ function parseObjectDirective(
         toX = Math.max(-maxBound, Math.min(maxBound, pair[0]));
         toZ = Math.max(-maxBound, Math.min(maxBound, pair[1]));
       }
+    } else if (k === 'path') {
+      // Syntax: path=(x1,z1)>(x2,z2)>(x3,z3) or path=x1,z1>x2,z2
+      const pts: [number, number][] = [];
+      for (const seg of v.split('>').map((s) => s.trim()).filter(Boolean)) {
+        const pair = parsePairCoords(seg.startsWith('(') ? seg : `(${seg})`);
+        if (pair) {
+          pts.push([
+            Math.max(-maxBound * 1.6, Math.min(maxBound * 1.6, pair[0])),
+            Math.max(-maxBound * 1.6, Math.min(maxBound * 1.6, pair[1])),
+          ]);
+        }
+      }
+      if (pts.length >= 2) path = pts;
     } else if (k === 'speed') {
       const n = Number(v);
-      if (Number.isFinite(n) && n > 0) speed = Math.min(8, n);
+      if (Number.isFinite(n) && n > 0) speed = Math.min(18, n);
+    } else if (k === 'brake_at') {
+      const n = Number(v);
+      if (Number.isFinite(n)) brakeAt = Math.max(0, Math.min(1, n));
+    } else if (k === 'crash_at') {
+      const n = Number(v);
+      if (Number.isFinite(n)) crashAt = Math.max(0, Math.min(1, n));
+    } else if (k === 'state') {
+      if (v) state = v.toLowerCase();
+    } else if (k === 'state_from') {
+      const n = Number(v);
+      if (Number.isFinite(n)) stateFrom = n;
+    } else if (k === 'state_to') {
+      const n = Number(v);
+      if (Number.isFinite(n)) stateTo = n;
+    } else if (k === 'count') {
+      // Shorthand: count=0..30 -> stateFrom=0, stateTo=30
+      const parts = v.split('..').map((s) => Number(s.trim()));
+      if (parts.length === 2 && Number.isFinite(parts[0]) && Number.isFinite(parts[1])) {
+        stateFrom = parts[0]!;
+        stateTo = parts[1]!;
+      } else if (parts.length === 1 && Number.isFinite(parts[0])) {
+        stateFrom = parts[0]!;
+        stateTo = parts[0]!;
+      }
+    } else if (k === 'label' || k === 'text') {
+      if (v) label = v;
+    } else if (k === 'screen' || k === 'screen_lines') {
+      const lines = v.split('|').map((s) => s.trim()).filter(Boolean);
+      if (lines.length > 0) screenLines = lines;
     } else if (k === 'interact') {
       const parsedInt = ScriptObjectInteractionSchema.safeParse(v);
       if (parsedInt.success) {
@@ -395,6 +458,14 @@ function parseObjectDirective(
     to_x: toX,
     to_z: toZ,
     speed,
+    ...(path ? { path } : {}),
+    ...(brakeAt !== undefined ? { brake_at: brakeAt } : {}),
+    ...(crashAt !== undefined ? { crash_at: crashAt } : {}),
+    ...(state !== undefined ? { state } : {}),
+    ...(stateFrom !== undefined ? { state_from: stateFrom } : {}),
+    ...(stateTo !== undefined ? { state_to: stateTo } : {}),
+    ...(label !== undefined ? { label } : {}),
+    ...(screenLines ? { screen_lines: screenLines } : {}),
   };
 }
 
@@ -591,8 +662,9 @@ export function parseAndValidateScript(
   let currentBgm: string | undefined = frontmatterBgm;
   let currentWeather: WeatherDirective | undefined;
   let currentLighting: LightingDirective | undefined;
-  let pendingTransition: 'cut' | 'fade' | 'wipe' | undefined;
+  let pendingTransition: 'cut' | 'fade' | 'wipe' | 'dissolve' | undefined;
   let currentSceneObjects: ScriptSceneObject[] = [];
+  let currentFx3d: ParticleFx3dDirective[] = [];
   let currentDiagram: ExplainerDiagram | undefined;
 
   // Stateful per-scene continuity tracking (resets on every ## @scene)
@@ -623,6 +695,7 @@ export function parseAndValidateScript(
       currentWeather = undefined;
       currentLighting = undefined;
       currentSceneObjects = [];
+      currentFx3d = [];
       currentDiagram = undefined;
       lowPostureActors.clear();
       heldPropsByActor.clear();
@@ -818,7 +891,7 @@ export function parseAndValidateScript(
           severity: 'error',
           code: 'INVALID_TRANSITION',
           lineNumber: lineNo,
-          message: `Hiệu ứng chuyển cảnh @transition "${transitionMatch[1]}" không hợp lệ (chỉ nhận cut|fade|wipe).`,
+          message: `Hiệu ứng chuyển cảnh @transition "${transitionMatch[1]}" không hợp lệ (chỉ nhận cut|fade|wipe|dissolve).`,
         });
       }
       continue;
@@ -905,6 +978,56 @@ export function parseAndValidateScript(
 
     if (/^@clear_objects\b/i.test(trimmed)) {
       currentSceneObjects = [];
+      continue;
+    }
+
+    if (/^@clear_fx3d\b/i.test(trimmed)) {
+      currentFx3d = [];
+      continue;
+    }
+
+    // 3D Particle FX directive: @fx3d cash_rain x=0.2 y=1.8 z=0.4 at=0.1 scale=1.2 [color=#22c55e]
+    const fx3dMatch = trimmed.match(/^@fx3d\s+([a-z0-9_-]+)(?:\s+(.*))?$/i);
+    if (fx3dMatch?.[1]) {
+      const rawType = fx3dMatch[1].toLowerCase();
+      const tCheck = ParticleFx3dTypeSchema.safeParse(rawType);
+      if (!tCheck.success) {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_FX3D',
+          lineNumber: lineNo,
+          message: `Hiệu ứng 3D @fx3d "${rawType}" không hợp lệ (chỉ nhận dust_cloud|leaf_burst|debris_shockwave|smoke_plume|cash_rain|rain_streaks).`,
+        });
+        continue;
+      }
+      const rest = (fx3dMatch[2] ?? '').trim();
+      const draft: Record<string, unknown> = { type: tCheck.data };
+      for (const tok of rest.split(/\s+/).filter(Boolean)) {
+        const eq = tok.indexOf('=');
+        if (eq <= 0) continue;
+        const k = tok.slice(0, eq).toLowerCase();
+        const v = tok.slice(eq + 1).trim();
+        if (k === 'color') {
+          draft.color = v;
+        } else if (k === 'target') {
+          draft.target = v;
+        } else {
+          const num = Number(v);
+          if (Number.isFinite(num)) {
+            if (k === 'x') draft.x = num;
+            else if (k === 'y') draft.y = num;
+            else if (k === 'z') draft.z = num;
+            else if (k === 'at') draft.at = Math.max(0, Math.min(0.95, num));
+            else if (k === 'scale' && num > 0) draft.scale = Math.min(5, num);
+          } else if (k === 'at' && v.length > 0) {
+            draft.target = v;
+          }
+        }
+      }
+      const fxParsed = ParticleFx3dDirectiveSchema.safeParse(draft);
+      if (fxParsed.success) {
+        currentFx3d.push(fxParsed.data);
+      }
       continue;
     }
 
@@ -1358,6 +1481,9 @@ export function parseAndValidateScript(
       attrs.close_up !== undefined ||
       attrs.two_shot !== undefined ||
       attrs.framing !== undefined ||
+      attrs.cam_mode !== undefined ||
+      attrs.mount !== undefined ||
+      attrs.beats !== undefined ||
       attrs.slow !== undefined ||
       attrs.dynamic !== undefined;
 
@@ -1389,6 +1515,39 @@ export function parseAndValidateScript(
         const fCheck = ShotFramingSchema.safeParse(attrs.framing);
         if (fCheck.success) cpDraft.framing = fCheck.data;
         else cpDraft.framing = attrs.framing;
+      }
+      if (attrs.cam_mode !== undefined) {
+        const mCheck = CameraModeSchema.safeParse(attrs.cam_mode.toLowerCase());
+        cpDraft.cam_mode = mCheck.success ? mCheck.data : attrs.cam_mode;
+      }
+      if (attrs.mount !== undefined) cpDraft.mount = attrs.mount;
+      if (attrs.beats !== undefined) {
+        // Syntax: beats=0.0:establishing_wide|0.45:reaction:interior:vehicle_sedan_car|0.75:insert:macro:prop_phone_display
+        const parsedBeats: CameraBeat[] = [];
+        for (const seg of attrs.beats.split('|').map((s) => s.trim()).filter(Boolean)) {
+          const bParts = seg.split(':').map((s) => s.trim());
+          const atNum = Number(bParts[0]);
+          const intentStr = bParts[1];
+          if (!Number.isFinite(atNum) || !intentStr) continue;
+          const bObj: Record<string, unknown> = {
+            at: Math.max(0, Math.min(0.98, atNum)),
+            camera_intent: intentStr,
+          };
+          for (const extra of bParts.slice(2)) {
+            if (!extra) continue;
+            if (CameraModeSchema.safeParse(extra).success) bObj.cam_mode = extra;
+            else if (ShotFramingSchema.safeParse(extra).success) bObj.framing = extra;
+            else if (extra.startsWith('mount=')) bObj.mount = extra.slice(6);
+            else if (extra.startsWith('dutch=')) bObj.dutch_angle = Number(extra.slice(6));
+            else if (!bObj.cam_target) bObj.cam_target = extra;
+          }
+          const bCheck = CameraBeatSchema.safeParse(bObj);
+          if (bCheck.success) parsedBeats.push(bCheck.data);
+        }
+        if (parsedBeats.length > 0) {
+          parsedBeats.sort((a, b) => a.at - b.at);
+          cpDraft.beats = parsedBeats;
+        }
       }
       if (attrs.slow !== undefined) cpDraft.slow = attrs.slow === 'true' || attrs.slow === '1';
       if (attrs.dynamic !== undefined) cpDraft.dynamic = attrs.dynamic === 'true' || attrs.dynamic === '1';
@@ -1696,7 +1855,21 @@ export function parseAndValidateScript(
       });
     }
 
-    const lineTransition = pendingTransition;
+    let lineTransition = pendingTransition;
+    if (attrs.transition !== undefined) {
+      const trCheck = SceneTransitionSchema.safeParse(attrs.transition.toLowerCase());
+      if (trCheck.success) {
+        lineTransition = trCheck.data;
+      } else {
+        issues.push({
+          severity: 'error',
+          code: 'INVALID_TRANSITION',
+          lineNumber: lineNo,
+          lineId: id,
+          message: `Hiệu ứng chuyển cảnh transition="${attrs.transition}" ở câu ${id} không hợp lệ (chỉ nhận cut|fade|wipe|dissolve).`,
+        });
+      }
+    }
     pendingTransition = undefined;
 
     lines.push({
@@ -1716,6 +1889,7 @@ export function parseAndValidateScript(
       extras,
       crowd: crowdDirective,
       scene_objects: mergedSceneObjects,
+      fx3d: currentFx3d.map((f) => ({ ...f })),
       diagram: currentDiagram
         ? { ...currentDiagram, items: currentDiagram.items.map((it) => ({ ...it })) }
         : undefined,

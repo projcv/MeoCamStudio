@@ -333,7 +333,7 @@ highlights:
   // =========================================================================
   it('Test 5 (Mood & Emotion): supports all 11 moods and 21 expressions with distinct FaceRig3D and acting speed modulation', () => {
     expect(ALL_MOODS.length).toBe(11);
-    expect(ALL_EXPRESSIONS.length).toBe(21);
+    expect(ALL_EXPRESSIONS.length).toBe(24);
 
     // Every mood maps to a valid expression
     for (const m of ALL_MOODS) {

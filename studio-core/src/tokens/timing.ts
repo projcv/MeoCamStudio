@@ -87,5 +87,24 @@ export const TIMING = {
     dig: { anticipationFrames: 4, overshootRatio: 0.08, settleFrames: 5, easing: 'easeInOutCubic' },
     cut: { anticipationFrames: 2, overshootRatio: 0.06, settleFrames: 3, easing: 'easeInOutCubic' },
     photograph: { anticipationFrames: 3, overshootRatio: 0.04, settleFrames: 4, easing: 'easeOutQuart' },
+    // Universal cinematic physical interaction verbs
+    roll: { anticipationFrames: 4, overshootRatio: 0.12, settleFrames: 5, easing: 'easeOutQuart', fastAction: true },
+    inspect: { anticipationFrames: 2, overshootRatio: 0.04, settleFrames: 4, easing: 'easeInOutCubic' },
+    strike: { anticipationFrames: 5, overshootRatio: 0.18, settleFrames: 6, easing: 'easeOutBack', fastAction: true },
+    hide_behind: { anticipationFrames: 3, overshootRatio: 0.08, settleFrames: 5, easing: 'easeOutQuart', fastAction: true },
+    peek: { anticipationFrames: 2, overshootRatio: 0.05, settleFrames: 4, easing: 'easeInOutCubic' },
+    fall_over: { anticipationFrames: 3, overshootRatio: 0.14, settleFrames: 6, easing: 'easeOutBack', fastAction: true },
+    // Universal mechanical, vehicle & sub-part interaction verbs
+    steer: { anticipationFrames: 2, overshootRatio: 0.03, settleFrames: 4, easing: 'easeInOutCubic' },
+    buckle: { anticipationFrames: 3, overshootRatio: 0.07, settleFrames: 4, easing: 'easeOutQuart' },
+    operate: { anticipationFrames: 2, overshootRatio: 0.06, settleFrames: 4, easing: 'easeInOutCubic' },
+    pull_cord: { anticipationFrames: 3, overshootRatio: 0.10, settleFrames: 4, easing: 'easeOutBack' },
+    // Universal anchor-driven prop & physical storytelling verbs
+    plant: { anticipationFrames: 3, overshootRatio: 0.08, settleFrames: 5, easing: 'easeOutQuart' },
+    climb: { anticipationFrames: 2, overshootRatio: 0.05, settleFrames: 4, easing: 'easeInOutCubic' },
+    hammer: { anticipationFrames: 3, overshootRatio: 0.16, settleFrames: 4, easing: 'easeOutBack', fastAction: true },
+    chop: { anticipationFrames: 5, overshootRatio: 0.20, settleFrames: 6, easing: 'easeOutBack', fastAction: true },
+    lounge: { anticipationFrames: 3, overshootRatio: 0.04, settleFrames: 6, easing: 'easeOutQuart' },
+    toss_items: { anticipationFrames: 2, overshootRatio: 0.14, settleFrames: 4, easing: 'easeOutBack', fastAction: true },
   } as const satisfies Record<string, VerbActingProfile>,
 } as const;

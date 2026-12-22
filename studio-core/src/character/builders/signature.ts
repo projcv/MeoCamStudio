@@ -18,6 +18,7 @@ export function canonicalizeSpec(spec: CharacterWorkshopSpec): CharacterWorkshop
 		archetype: spec.archetype,
 		...spec.roleNote ? { roleNote: spec.roleNote } : {},
 		...spec.pack ? { pack: spec.pack } : {},
+		rigStyle: "capsule_noodle" as const,
 		bodyType: spec.bodyType,
 		heightScale: Math.round(spec.heightScale * 1e3) / 1e3,
 		headShape: spec.headShape,
@@ -49,8 +50,9 @@ export function canonicalizeSpec(spec: CharacterWorkshopSpec): CharacterWorkshop
 export function computeSlotCacheKeys(spec: CharacterWorkshopSpec): SlotCacheKeys {
 	const c = canonicalizeSpec(spec);
 	const rev = `r${c.specRevision}`;
+	const rigTag = "|capsule_noodle";
 	const paletteHash = hashString(`${rev}|${c.palette.skin}|${c.palette.main}|${c.palette.secondary}|${c.palette.accent}`);
-	const bodyKey = hashString(`${rev}|${c.bodyType}|${c.heightScale}|${paletteHash}`);
+	const bodyKey = hashString(`${rev}|${c.bodyType}|${c.heightScale}|${paletteHash}${rigTag}`);
 	const headKey = hashString(`${rev}|${c.headShape}|${c.bodyType}|${c.expression}|${c.palette.skin}|${c.catFeatures.ears}`);
 	const faceKey = hashString(`${rev}|${c.headShape}|${c.eyeStyle}|${c.brow}|${c.expression}|${c.viseme}|${c.catFeatures.whiskers}|${c.palette.skin}|${c.palette.secondary}`);
 	const headwearKey = hashString(`${rev}|${c.headwear}|${c.headShape}|${c.bodyType}|${c.catFeatures.ears}|${paletteHash}`);
@@ -60,11 +62,11 @@ export function computeSlotCacheKeys(spec: CharacterWorkshopSpec): SlotCacheKeys
 		head: headKey,
 		face: faceKey,
 		headwear: headwearKey,
-		outfit: hashString(`${rev}|${c.outfit}|${c.bodyType}|${c.heightScale}|${outfitTextureKey}|${paletteHash}`),
+		outfit: hashString(`${rev}|${c.outfit}|${c.bodyType}|${c.heightScale}|${outfitTextureKey}|${paletteHash}${rigTag}`),
 		outfitTexture: outfitTextureKey,
-		limbs: hashString(`${rev}|${c.bodyType}|${c.heightScale}|${c.outfit}|${c.footwear}|${c.hands}|${paletteHash}`),
-		footwear: hashString(`${rev}|${c.footwear}|${c.bodyType}|${c.heightScale}|${paletteHash}`),
-		hands: hashString(`${rev}|${c.hands}|${c.bodyType}|${c.palette.skin}|${c.palette.secondary}`),
+		limbs: hashString(`${rev}|${c.bodyType}|${c.heightScale}|${c.outfit}|${c.footwear}|${c.hands}|${paletteHash}${rigTag}`),
+		footwear: hashString(`${rev}|${c.footwear}|${c.bodyType}|${c.heightScale}|${paletteHash}${rigTag}`),
+		hands: hashString(`${rev}|${c.hands}|${c.bodyType}|${c.palette.skin}|${c.palette.secondary}${rigTag}`),
 		accessories: hashString(`${rev}|${c.accessories.join(",")}|${c.bodyType}|${c.headShape}|${c.heightScale}|${c.hands}|${paletteHash}`),
 		palette: paletteHash
 	};
@@ -78,7 +80,7 @@ export function computeSpecSignature(
   geometryHash?: string
 ): string {
 	const c = canonicalizeSpec(spec);
-	return hashString([
+	const parts = [
 		`rev:${c.specRevision}`,
 		`body:${c.bodyType}@${c.heightScale}`,
 		`head:${c.headShape}`,
@@ -95,6 +97,8 @@ export function computeSpecSignature(
 		`vis:${c.viseme}`,
 		`keys:${slotKeys.body}:${slotKeys.head}:${slotKeys.face}:${slotKeys.headwear}:${slotKeys.outfit}:${slotKeys.footwear}:${slotKeys.hands}:${slotKeys.accessories}`,
 		geometryHash ? `geo:${geometryHash}` : ""
-	].join("|"));
+	];
+	parts.push("rig:capsule_noodle");
+	return hashString(parts.join("|"));
 }
 

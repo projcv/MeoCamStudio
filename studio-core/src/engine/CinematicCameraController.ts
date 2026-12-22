@@ -4,7 +4,8 @@ import {
   type AspectMode,
   type CameraIntent,
 } from '../tokens/tokens';
-import type { CameraParams } from '../schemas/index';
+import type { CameraBeat, CameraParams } from '../schemas/index';
+import type { CameraModeId } from '../registry/enums';
 import {
   easeInOutCubic,
   easeInOutSine,
@@ -413,13 +414,35 @@ export function classifyShotTransition(
   const prevGroup = CONTRAST_INTENT_GROUP[prevShot.intent];
   const nextGroup = CONTRAST_INTENT_GROUP[nextShot.intent];
 
-  // Strong camera intent jump check (e.g., wide <-> extreme insert, high <-> low)
+  const getFramingTier = (cp?: CameraParams | null): 'tight' | 'mid' | 'wide' | null => {
+    const f = cp?.framing ?? (cp?.close_up ? 'close_up' : cp?.two_shot ? 'two_shot' : undefined);
+    if (!f) return null;
+    if (f === 'extreme_close_up' || f === 'close_up') return 'tight';
+    if (f === 'wide_shot' || f === 'group_shot' || f === 'full_body' || f === 'two_shot') return 'wide';
+    return 'mid';
+  };
+  const prevTier = getFramingTier(prevShot.cameraParams);
+  const nextTier = getFramingTier(nextShot.cameraParams);
+  const isStrongFramingJump =
+    (prevTier === 'tight' && nextTier === 'wide') ||
+    (prevTier === 'wide' && nextTier === 'tight');
+
+  const isHighLowContrast =
+    (prevGroup === 'high' && nextGroup === 'low') ||
+    (prevGroup === 'low' && nextGroup === 'high');
+
+  // Strong camera intent or framing jump check (e.g., wide <-> close-up/insert, high <-> low)
   const isStrongIntentJump =
+    isStrongFramingJump ||
+    isHighLowContrast ||
     (prevGroup === 'wide' && (nextGroup === 'insert' || nextGroup === 'ots')) ||
     (prevGroup === 'insert' && nextGroup === 'wide') ||
-    (prevGroup === 'high' && nextGroup === 'low') ||
-    (prevGroup === 'low' && nextGroup === 'high') ||
     (prevGroup === 'ots' && nextGroup === 'ots' && !sameSpeaker);
+
+  // Explicit tight <-> wide framing contrast or high <-> low contrast always uses crisp INSTANT_CUT
+  if (isStrongFramingJump || isHighLowContrast) {
+    return { mode: 'INSTANT_CUT', sameSpeakerContinuity: false, smoothTimeSec: baseSmoothTime };
+  }
 
   // Same-Speaker Continuity: same speaker in same scene without a strong camera jump
   if (sameSpeaker && !isStrongIntentJump && !glidePathOccluded) {
@@ -448,6 +471,54 @@ export function classifyShotTransition(
     mode: 'SMOOTH_GLIDE',
     sameSpeakerContinuity: sameSpeaker,
     smoothTimeSec: baseSmoothTime,
+  };
+}
+
+export interface ResolvedCameraBeat {
+  readonly beatIndex: number;
+  readonly intent: CameraIntent;
+  readonly cameraParams: CameraParams | null;
+}
+
+/**
+ * Resolves the active camera beat within a single dialogue shot (`beats=0.0:...|0.45:...|0.75:...`).
+ * Enables rapid 0.8s–1.5s multi-angle visual pacing inside a single sentence WITHOUT breaking
+ * the 1-line = 1-shot lock invariant or audio timing sync.
+ */
+export function resolveActiveCameraBeat(
+  baseIntent: CameraIntent,
+  baseParams: CameraParams | null | undefined,
+  shotProgress01: number
+): ResolvedCameraBeat {
+  const beats: readonly CameraBeat[] | undefined = baseParams?.beats;
+  if (!beats || beats.length === 0) {
+    return {
+      beatIndex: -1,
+      intent: baseIntent,
+      cameraParams: baseParams ?? null,
+    };
+  }
+  const p = THREE.MathUtils.clamp(shotProgress01, 0, 1);
+  let activeIdx = 0;
+  for (let i = 0; i < beats.length; i++) {
+    if (p >= beats[i]!.at) {
+      activeIdx = i;
+    } else {
+      break;
+    }
+  }
+  const b = beats[activeIdx]!;
+  return {
+    beatIndex: activeIdx,
+    intent: b.camera_intent,
+    cameraParams: {
+      ...(baseParams ?? {}),
+      ...(b.cam_mode ? { cam_mode: b.cam_mode } : {}),
+      ...(b.framing ? { framing: b.framing } : {}),
+      ...(b.cam_target ? { cam_target: b.cam_target } : {}),
+      ...(b.mount ? { mount: b.mount } : {}),
+      ...(b.dutch_angle !== undefined ? { dutch_angle: b.dutch_angle } : {}),
+    },
   };
 }
 
@@ -492,6 +563,22 @@ export interface ShotCameraRequest {
   readonly userOrbitAzimuth?: number;
   readonly userOrbitElevation?: number;
   readonly userOrbitZoom?: number;
+  /** True when camera target is a ground/table prop rather than a standing character */
+  readonly targetIsProp?: boolean;
+  /** Physical height of prop target in meters when `targetIsProp` is true */
+  readonly targetHeightM?: number;
+  /** Live world position [x, y, z] for smooth spring follow-tracking (`track=` or moving/rolled/thrown prop) */
+  readonly liveTrackWorld?: readonly [number, number, number] | null;
+  /** Reactive physical impact shake impulse [0..1] (e.g. strike hit, throw bounce, fall landing) */
+  readonly impactShakeImpulse?: number;
+  /** Active camera beat index (-1 when shot has no multi-beat cuts) */
+  readonly beatIndex?: number;
+  /** Rigid camera mount anchor world position [x, y, z] when `cameraParams.mount` attaches camera to a moving vehicle/object */
+  readonly mountAnchorWorld?: readonly [number, number, number] | null;
+  /** Rigid camera mount world yaw (radians) when `cameraParams.mount` is active */
+  readonly mountYawRad?: number;
+  /** True when subject actor is currently seated inside a hollow vehicle cabin (enables windshield POV framing) */
+  readonly mountedVehicleCabin?: boolean;
 }
 
 export interface EvaluatedCameraFrame {
@@ -543,6 +630,13 @@ interface PrevalidatedShotPlan {
   readonly fps: number;
   readonly cameraParams: CameraParams | null;
   readonly wallCutaway: readonly ('north' | 'south' | 'east' | 'west')[];
+  readonly initialTrackAnchor: readonly [number, number, number] | null;
+  readonly targetIsProp: boolean;
+  readonly camMode: CameraModeId;
+  readonly initialMountAnchor: readonly [number, number, number] | null;
+  readonly initialMountYawRad: number;
+  readonly roomBounds: CameraRoomBounds | null;
+  readonly clampCamVolume: ((pos: readonly [number, number, number]) => readonly [number, number, number]) | null;
 }
 
 function insideBounds(
@@ -897,18 +991,26 @@ export class CinematicCameraController {
     const durationSec = Math.max(0.25, durationFrames / fps);
 
     const subjectFeet = req.targetWorldOverride ?? req.subjectFeetWorld;
-    const headTopY = Math.max(subjectFeet[1] + 0.95, req.headTopWorldY);
-    const charHeightM = Math.max(0.95, headTopY - subjectFeet[1]);
-    const speakerHead: readonly [number, number, number] = [
-      req.subjectFeetWorld[0],
-      headTopY - req.headRadiusM * 0.85,
-      req.subjectFeetWorld[2],
-    ];
-    const speakerChest: readonly [number, number, number] = [
-      req.subjectFeetWorld[0],
-      req.subjectFeetWorld[1] + charHeightM * 0.52,
-      req.subjectFeetWorld[2],
-    ];
+    const isPropTarget = Boolean(req.targetIsProp);
+    const propH = Math.max(0.24, req.targetHeightM ?? 0.38);
+    const headTopY = isPropTarget
+      ? subjectFeet[1] + propH
+      : Math.max(subjectFeet[1] + 0.95, req.headTopWorldY);
+    const charHeightM = isPropTarget ? propH : Math.max(0.95, headTopY - subjectFeet[1]);
+    const speakerHead: readonly [number, number, number] = isPropTarget
+      ? [subjectFeet[0], subjectFeet[1] + propH * 0.55, subjectFeet[2]]
+      : [
+          req.subjectFeetWorld[0],
+          headTopY - req.headRadiusM * 0.85,
+          req.subjectFeetWorld[2],
+        ];
+    const speakerChest: readonly [number, number, number] = isPropTarget
+      ? speakerHead
+      : [
+          req.subjectFeetWorld[0],
+          req.subjectFeetWorld[1] + charHeightM * 0.52,
+          req.subjectFeetWorld[2],
+        ];
 
     const dialogueAxisNormalXZ = this.resolveDialogueAxisNormal(
       req.env,
@@ -928,40 +1030,130 @@ export class CinematicCameraController {
 
     const furniture = req.furnitureMeshes ?? [];
     const hasExplicitOrient = Boolean(cp?.pan || cp?.tilt || cp?.dutch_angle);
+    const activeFraming =
+      cp?.framing ?? (cp?.close_up ? 'close_up' : cp?.two_shot ? 'two_shot' : undefined);
+    const camMode: CameraModeId = cp?.cam_mode ?? 'standard';
+    const isPortrait = req.aspect === '9x16';
 
-    // Solve base framing ONCE at shot entry (pushProgress01 = 0 -> we control smooth intra-shot motion explicitly)
-    const baseSol = solveDynamicBoundingBoxFraming({
-      intent: req.intent,
-      aspect: req.aspect,
-      subjectFeetWorld: subjectFeet,
-      headTopWorldY: headTopY,
-      headRadiusM: req.headRadiusM,
-      subjectYawRad: req.subjectYawRad,
-      hintCameraPos: req.hintCameraPos,
-      secondarySubjectWorld: req.secondarySubjectWorld ?? null,
-      actorCount: req.actorCount,
-      roomBounds: req.roomBounds ?? null,
-      hasExplicitOrient,
-      dialogueAxisNormalXZ,
-    });
+    let baseTarget: [number, number, number];
+    let basePos: [number, number, number];
+    let baseFov: number;
 
-    const baseTarget: [number, number, number] = [
-      baseSol.target[0],
-      baseSol.target[1],
-      baseSol.target[2],
-    ];
-    const basePos = resolveStaticFurnitureOcclusionOnce({
-      candidatePos: baseSol.position,
-      lookTarget: baseTarget,
-      speakerHead,
-      speakerChest,
-      furnitureMeshes: furniture,
-      roomBounds: req.roomBounds,
-      clampCamVolume: req.clampCamVolume,
-      dialogueAxisNormalXZ,
-      dialogueAxisOriginXZ,
-    });
-    const baseFov = baseSol.fovDeg;
+    if (camMode === 'interior' || camMode === 'pov' || camMode === 'macro') {
+      // Enclosed Interior / POV / Macro Insert Camera Mode:
+      // Bypasses exterior wall push-out and 1.8m minimum safety distance so camera can sit cleanly
+      // inside a vehicle cabin, behind window blinds, over a character's hands, or inches from a phone/gauge!
+      const yaw = req.subjectYawRad;
+      const fwdX = Math.sin(yaw);
+      const fwdZ = Math.cos(yaw);
+      const rightX = Math.cos(yaw);
+      const rightZ = -Math.sin(yaw);
+
+      if (camMode === 'macro') {
+        const targetY = isPropTarget
+          ? subjectFeet[1] + propH * 0.55
+          : Math.max(subjectFeet[1] + 0.55, headTopY - req.headRadiusM * 1.15);
+        baseTarget = [subjectFeet[0], targetY, subjectFeet[2]];
+        const dist = isPortrait ? 0.58 : 0.48;
+        const side = isPortrait ? 0.12 : 0.14;
+        basePos = [
+          baseTarget[0] + fwdX * dist + rightX * side,
+          Math.max(0.22, targetY + 0.05),
+          baseTarget[2] + fwdZ * dist + rightZ * side,
+        ];
+        baseFov = isPortrait ? 38 : 34;
+      } else if (camMode === 'pov') {
+        // Over-the-hands / windshield / first-person vantage looking forward along actor yaw or toward explicit target
+        const inVehicleCabin = Boolean(req.mountedVehicleCabin || req.mountAnchorWorld);
+        const eyeY = isPropTarget
+          ? subjectFeet[1] + propH * 0.85
+          : Math.max(subjectFeet[1] + 0.72, headTopY - req.headRadiusM * (inVehicleCabin ? 0.58 : 0.65));
+        const lookDist = inVehicleCabin ? 4.8 : 1.45;
+        if (req.targetWorldOverride) {
+          baseTarget = [
+            req.targetWorldOverride[0],
+            Math.max(0.22, req.targetWorldOverride[1]),
+            req.targetWorldOverride[2],
+          ];
+          const dx = baseTarget[0] - req.subjectFeetWorld[0];
+          const dz = baseTarget[2] - req.subjectFeetWorld[2];
+          const dLen = Math.max(0.2, Math.hypot(dx, dz));
+          const ux = dx / dLen;
+          const uz = dz / dLen;
+          const back = Math.min(0.62, Math.max(0.36, dLen * 0.55));
+          basePos = [
+            baseTarget[0] - ux * back,
+            Math.max(0.32, eyeY),
+            baseTarget[2] - uz * back,
+          ];
+        } else {
+          // Inside a vehicle cabin, place camera just ahead of the driver's head behind the windshield
+          const fwdOffset = inVehicleCabin ? 0.26 : 0.12;
+          basePos = [
+            req.subjectFeetWorld[0] + fwdX * fwdOffset,
+            Math.max(0.32, eyeY),
+            req.subjectFeetWorld[2] + fwdZ * fwdOffset,
+          ];
+          baseTarget = [
+            basePos[0] + fwdX * lookDist,
+            Math.max(0.25, eyeY - (inVehicleCabin ? 0.14 : 0.08)),
+            basePos[2] + fwdZ * lookDist,
+          ];
+        }
+        baseFov = inVehicleCabin ? (isPortrait ? 62 : 56) : (isPortrait ? 58 : 52);
+      } else {
+        // 'interior' — tight enclosed cabin camera (across dashboard / window looking at seated/standing character)
+        const faceY = isPropTarget
+          ? subjectFeet[1] + propH * 0.62
+          : Math.max(subjectFeet[1] + 0.55, headTopY - req.headRadiusM * 0.88);
+        baseTarget = [subjectFeet[0], faceY, subjectFeet[2]];
+        const dist = isPortrait ? 0.94 : 0.80;
+        const side = isPortrait ? 0.34 : 0.40;
+        basePos = [
+          baseTarget[0] + fwdX * dist + rightX * side,
+          Math.max(0.30, faceY + 0.04),
+          baseTarget[2] + fwdZ * dist + rightZ * side,
+        ];
+        baseFov = isPortrait ? 56 : 48;
+      }
+    } else {
+      // Solve base framing ONCE at shot entry (pushProgress01 = 0 -> we control smooth intra-shot motion explicitly)
+      const baseSol = solveDynamicBoundingBoxFraming({
+        intent: req.intent,
+        aspect: req.aspect,
+        subjectFeetWorld: subjectFeet,
+        headTopWorldY: headTopY,
+        headRadiusM: req.headRadiusM,
+        subjectYawRad: req.subjectYawRad,
+        hintCameraPos: req.hintCameraPos,
+        secondarySubjectWorld: req.secondarySubjectWorld ?? null,
+        actorCount: req.actorCount,
+        roomBounds: req.roomBounds ?? null,
+        hasExplicitOrient,
+        dialogueAxisNormalXZ,
+        framing: activeFraming,
+        targetIsProp: isPropTarget,
+        targetHeightM: isPropTarget ? propH : undefined,
+      });
+
+      baseTarget = [
+        baseSol.target[0],
+        baseSol.target[1],
+        baseSol.target[2],
+      ];
+      basePos = resolveStaticFurnitureOcclusionOnce({
+        candidatePos: baseSol.position,
+        lookTarget: baseTarget,
+        speakerHead,
+        speakerChest,
+        furnitureMeshes: furniture,
+        roomBounds: req.roomBounds,
+        clampCamVolume: req.clampCamVolume,
+        dialogueAxisNormalXZ,
+        dialogueAxisOriginXZ,
+      });
+      baseFov = baseSol.fovDeg;
+    }
 
     // Classify transition from previous shot (checking angular contrast + glide-path occlusion)
     const nextDescriptor: ShotTransitionDescriptor = {
@@ -1001,12 +1193,21 @@ export class CinematicCameraController {
       }
     }
 
-    const transition = classifyShotTransition(
-      this.lastShotDescriptor,
-      nextDescriptor,
-      angleDeltaDeg,
-      glidePathOccluded
-    );
+    const prevCamMode: CameraModeId = this.lastShotDescriptor?.cameraParams?.cam_mode ?? 'standard';
+    const beatOrModeJump =
+      prevCamMode !== camMode || (req.beatIndex !== undefined && req.beatIndex >= 0);
+    const transition: TransitionClassification = beatOrModeJump
+      ? {
+          mode: 'INSTANT_CUT',
+          sameSpeakerContinuity: false,
+          smoothTimeSec: CINEMATIC_CAMERA_CONFIG.smoothTimeByIntent[req.intent] ?? 0.55,
+        }
+      : classifyShotTransition(
+          this.lastShotDescriptor,
+          nextDescriptor,
+          angleDeltaDeg,
+          glidePathOccluded
+        );
 
     // Build pre-validated trajectory endpoints according to shot intent & continuity
     let motionKind: ShotMotionKind = 'static_micro_drift';
@@ -1126,14 +1327,14 @@ export class CinematicCameraController {
       ];
     } else if (req.intent === 'reveal_pullback') {
       motionKind = 'reveal_pullback';
-      // Start slightly closer (0.80× distance) and pull smoothly back to basePos using easeInOutCubic
+      // Start noticeably tighter (0.68× distance, slightly lower) and pull dramatically back to basePos
       const vx = basePos[0] - baseTarget[0];
       const vy = basePos[1] - baseTarget[1];
       const vz = basePos[2] - baseTarget[2];
       const startCand: [number, number, number] = [
-        baseTarget[0] + vx * 0.8,
-        baseTarget[1] + vy * 0.88,
-        baseTarget[2] + vz * 0.8,
+        baseTarget[0] + vx * 0.68,
+        Math.max(isPropTarget ? 0.28 : 0.55, baseTarget[1] + vy * 0.82),
+        baseTarget[2] + vz * 0.68,
       ];
       startPos = resolveStaticFurnitureOcclusionOnce({
         candidatePos: startCand,
@@ -1176,6 +1377,33 @@ export class CinematicCameraController {
           eFov = THREE.MathUtils.clamp(baseFov - 8 * paceMul, 26, 58);
         } else if (cp.dolly === 'zoom_out') {
           eFov = THREE.MathUtils.clamp(baseFov + 8 * paceMul, 26, 58);
+        } else if (cp.dolly === 'crane_up') {
+          const lift = 1.15 * paceMul;
+          const pullBack = 0.85 * paceMul;
+          ePos[0] -= vnx * pullBack;
+          ePos[1] += lift;
+          ePos[2] -= vnz * pullBack;
+          eTarget[1] += 0.14 * paceMul;
+        } else if (cp.dolly === 'crane_down') {
+          const drop = 0.85 * paceMul;
+          const pushIn = Math.min(0.55 * paceMul, Math.max(0, viewLen - 1.15));
+          ePos[0] += vnx * pushIn;
+          ePos[1] = Math.max(isPropTarget ? 0.25 : 0.45, ePos[1] - drop);
+          ePos[2] += vnz * pushIn;
+          eTarget[1] -= 0.1 * paceMul;
+        } else if (cp.dolly === 'drone_pullback') {
+          // Cinematic aerial drone pullback: rises high above subject while pulling far back horizontally
+          const maxCeilingY = req.roomBounds ? req.roomBounds.maxY - 0.15 : basePos[1] + 4.4;
+          const lift = Math.min(4.2 * paceMul, Math.max(1.1, maxCeilingY - ePos[1]));
+          const pullBack = 4.8 * paceMul;
+          const hLen = Math.max(0.1, Math.hypot(vnx, vnz));
+          const hnx = vnx / hLen;
+          const hnz = vnz / hLen;
+          ePos[0] -= hnx * pullBack;
+          ePos[1] += lift;
+          ePos[2] -= hnz * pullBack;
+          eTarget[1] += 0.22 * paceMul;
+          eFov = THREE.MathUtils.clamp(baseFov + 6 * paceMul, 32, 66);
         } else {
           const speedMul = (cp.dolly === 'slow' ? 0.45 : cp.dolly === 'fast' ? 1.2 : 0.75) * paceMul;
           const sign = cp.dolly === 'out' ? -1 : 1;
@@ -1391,8 +1619,9 @@ export class CinematicCameraController {
       for (const w of detectBlockingWalls(glideMidPos, glideMidTarget, wallMeshes)) wallSet.add(w);
     }
 
+    const beatKey = req.beatIndex !== undefined && req.beatIndex >= 0 ? `:b${req.beatIndex}` : '';
     let plan: PrevalidatedShotPlan = {
-      shotKey: `${req.shotId}:${req.env}:${req.aspect}:${req.intent}`,
+      shotKey: `${req.shotId}:${req.env}:${req.aspect}:${req.intent}:${activeFraming ?? ''}:${camMode}:${isPropTarget ? 'p' : 'c'}${beatKey}`,
       descriptor: nextDescriptor,
       transition: finalTransition,
       motionKind,
@@ -1413,7 +1642,18 @@ export class CinematicCameraController {
       durationFrames,
       fps,
       cameraParams: cp,
-      wallCutaway: Array.from(wallSet),
+      wallCutaway: camMode === 'standard' ? Array.from(wallSet) : [],
+      initialTrackAnchor: req.liveTrackWorld
+        ? [req.liveTrackWorld[0], req.liveTrackWorld[1], req.liveTrackWorld[2]]
+        : null,
+      targetIsProp: isPropTarget,
+      camMode,
+      initialMountAnchor: req.mountAnchorWorld
+        ? [req.mountAnchorWorld[0], req.mountAnchorWorld[1], req.mountAnchorWorld[2]]
+        : null,
+      initialMountYawRad: req.mountYawRad ?? 0,
+      roomBounds: camMode === 'standard' ? (req.roomBounds ?? null) : null,
+      clampCamVolume: camMode === 'standard' ? (req.clampCamVolume ?? null) : null,
     };
 
     // Exact Spring Dry-Run Verification (runs ONCE per shot on entry, <0.3ms):
@@ -1598,7 +1838,12 @@ export class CinematicCameraController {
   ): EvaluatedCameraFrame {
     const fps = Math.max(1, req.fps || TOKENS.fps);
     const dt = 1 / fps;
-    const shotKey = `${req.shotId}:${req.env}:${req.aspect}:${req.intent}`;
+    const activeFramingKey =
+      req.cameraParams?.framing ??
+      (req.cameraParams?.close_up ? 'close_up' : req.cameraParams?.two_shot ? 'two_shot' : '');
+    const activeCamMode: CameraModeId = req.cameraParams?.cam_mode ?? 'standard';
+    const beatKey = req.beatIndex !== undefined && req.beatIndex >= 0 ? `:b${req.beatIndex}` : '';
+    const shotKey = `${req.shotId}:${req.env}:${req.aspect}:${req.intent}:${activeFramingKey}:${activeCamMode}:${req.targetIsProp ? 'p' : 'c'}${beatKey}`;
 
     const frameGap = req.globalFrame - this.lastGlobalFrame;
     const isSequential =
@@ -1625,6 +1870,87 @@ export class CinematicCameraController {
       _evalDesiredPos,
       _evalDesiredTarget
     );
+
+    // Rigid Parent–Child Camera Mount (`mount=<vehicle_or_object_id>`):
+    // Rotates and translates both camera position and look target cleanly with the moving vehicle/object!
+    if (req.mountAnchorWorld && plan.initialMountAnchor) {
+      const dYaw = (req.mountYawRad ?? plan.initialMountYawRad) - plan.initialMountYawRad;
+      const cosY = Math.cos(dYaw);
+      const sinY = Math.sin(dYaw);
+      const m0x = plan.initialMountAnchor[0];
+      const m0y = plan.initialMountAnchor[1];
+      const m0z = plan.initialMountAnchor[2];
+      const m1x = req.mountAnchorWorld[0];
+      const m1y = req.mountAnchorWorld[1];
+      const m1z = req.mountAnchorWorld[2];
+
+      const pRelX = _evalDesiredPos.x - m0x;
+      const pRelY = _evalDesiredPos.y - m0y;
+      const pRelZ = _evalDesiredPos.z - m0z;
+      _evalDesiredPos.set(
+        m1x + pRelX * cosY + pRelZ * sinY,
+        Math.max(0.22, m1y + pRelY),
+        m1z - pRelX * sinY + pRelZ * cosY
+      );
+
+      const tRelX = _evalDesiredTarget.x - m0x;
+      const tRelY = _evalDesiredTarget.y - m0y;
+      const tRelZ = _evalDesiredTarget.z - m0z;
+      _evalDesiredTarget.set(
+        m1x + tRelX * cosY + tRelZ * sinY,
+        Math.max(0.18, m1y + tRelY),
+        m1z - tRelX * sinY + tRelZ * cosY
+      );
+    } else if (req.liveTrackWorld && plan.initialTrackAnchor) {
+      // Live spring follow-tracking (`track=` or moving/rolled/thrown prop)
+      const dx = req.liveTrackWorld[0] - plan.initialTrackAnchor[0];
+      const dy = req.liveTrackWorld[1] - plan.initialTrackAnchor[1];
+      const dz = req.liveTrackWorld[2] - plan.initialTrackAnchor[2];
+      _evalDesiredTarget.x += dx;
+      _evalDesiredTarget.y += dy * 0.85;
+      _evalDesiredTarget.z += dz;
+
+      const candFollowPos: [number, number, number] =
+        plan.camMode === 'standard'
+          ? clampToBounds(
+              [
+                _evalDesiredPos.x + dx * 0.65,
+                Math.max(plan.targetIsProp ? 0.24 : 0.35, _evalDesiredPos.y + dy * 0.35),
+                _evalDesiredPos.z + dz * 0.65,
+              ],
+              plan.roomBounds,
+              plan.clampCamVolume
+            )
+          : [
+              _evalDesiredPos.x + dx * 0.65,
+              Math.max(0.22, _evalDesiredPos.y + dy * 0.35),
+              _evalDesiredPos.z + dz * 0.65,
+            ];
+      const furniture = plan.camMode === 'standard' ? (req.furnitureMeshes ?? []) : [];
+      if (
+        furniture.length === 0 ||
+        !checkFurnitureLineOfSight(
+          candFollowPos,
+          [_evalDesiredTarget.x, _evalDesiredTarget.y, _evalDesiredTarget.z],
+          furniture
+        ).blocked
+      ) {
+        _evalDesiredPos.set(candFollowPos[0], candFollowPos[1], candFollowPos[2]);
+      }
+    }
+
+    // Reactive physical impact shake impulse (strike impact, bounce, fall landing)
+    const impactShake = THREE.MathUtils.clamp(req.impactShakeImpulse ?? 0, 0, 1);
+    if (impactShake > 0.001) {
+      const t = req.shotLocalFrame / plan.fps;
+      const amp = impactShake * 0.14;
+      const ix = (Math.sin(t * 47.3) * 0.65 + Math.cos(t * 79.1) * 0.35) * amp;
+      const iy = (Math.cos(t * 53.7) * 0.65 + Math.sin(t * 71.9) * 0.35) * amp;
+      _evalDesiredPos.x += ix;
+      _evalDesiredPos.y += iy;
+      _evalDesiredTarget.x += ix * 0.7;
+      _evalDesiredTarget.y += iy * 0.7;
+    }
 
     const shouldSnap =
       !this.initialized ||

@@ -27,6 +27,9 @@ export interface ExpressionParams {
   readonly tearFlow?: boolean;
   readonly spiralEyes?: boolean;
   readonly heartEyes?: boolean;
+  readonly fireEyes?: boolean;
+  readonly targetEyes?: boolean;
+  readonly coolShades?: boolean;
   readonly blushBoost?: number;
 }
 
@@ -235,6 +238,51 @@ const RECORDS: readonly ExpressionRecord[] = [
       lidOpen: 0.70, pupilMul: 1.0, defaultViseme: 'rest', mouthCurve: -0.15, mouthOffsetX: -0.032,
       headTiltDeg: 6, leanDelta: 0.01, cheekLift: 0,
       angrySkinTintRatio: 0, angrySkinHex: '#7b3fe4', trembleAmp: 0, gazeOffset: [0.25, 0.30], wavyMouth: false,
+    },
+  },
+  {
+    id: 'angry_fire',
+    label: 'Bốc lửa (Mắt cháy)',
+    silhouetteHint: 'fire_eyes_rage',
+    requires: [],
+    conflicts: [],
+    minEffect: { slot: 'expression', regionPixelDiffPct: CHARACTER_TOKENS.gates.c2FacePixelDiffPct.expression },
+    params: {
+      browYL: -0.26, browYR: -0.26, browAngleL: -26, browAngleR: -26,
+      lidOpen: 0.92, pupilMul: 0.85, defaultViseme: 'AH', mouthCurve: -0.65, mouthOffsetX: 0,
+      headTiltDeg: 0, leanDelta: 0.04, cheekLift: 0,
+      angrySkinTintRatio: 0.42, angrySkinHex: '#dc2626', trembleAmp: 0.012, gazeOffset: [0, 0], wavyMouth: false,
+      fireEyes: true,
+    },
+  },
+  {
+    id: 'target_lock',
+    label: 'Khóa mục tiêu (Target)',
+    silhouetteHint: 'target_crosshair_eyes',
+    requires: [],
+    conflicts: [],
+    minEffect: { slot: 'expression', regionPixelDiffPct: CHARACTER_TOKENS.gates.c2FacePixelDiffPct.expression },
+    params: {
+      browYL: -0.14, browYR: -0.14, browAngleL: -16, browAngleR: -16,
+      lidOpen: 1.0, pupilMul: 0.72, defaultViseme: 'EH', mouthCurve: -0.22, mouthOffsetX: 0,
+      headTiltDeg: -3, leanDelta: 0.03, cheekLift: 0,
+      angrySkinTintRatio: 0, angrySkinHex: '#7b3fe4', trembleAmp: 0.004, gazeOffset: [0, 0], wavyMouth: false,
+      targetEyes: true,
+    },
+  },
+  {
+    id: 'cool_shades',
+    label: 'Ngầu lòi (Kính râm)',
+    silhouetteHint: 'cool_shades_smirk',
+    requires: [],
+    conflicts: [],
+    minEffect: { slot: 'expression', regionPixelDiffPct: CHARACTER_TOKENS.gates.c2FacePixelDiffPct.expression },
+    params: {
+      browYL: 0.16, browYR: -0.06, browAngleL: -4, browAngleR: -10,
+      lidOpen: 0.65, pupilMul: 1.0, defaultViseme: 'IH', mouthCurve: 0.68, mouthOffsetX: 0.035,
+      headTiltDeg: -6, leanDelta: -0.02, cheekLift: 0.2,
+      angrySkinTintRatio: 0, angrySkinHex: '#7b3fe4', trembleAmp: 0, gazeOffset: [0, 0], wavyMouth: false,
+      coolShades: true,
     },
   },
 ];

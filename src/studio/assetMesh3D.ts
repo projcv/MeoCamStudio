@@ -268,6 +268,16 @@ export function buildAssetMesh3D(
     }
   }
 
+  // Forward semantic interaction anchors & hollow cabin metadata from bodyGroup onto root
+  if (bodyGroup.userData.anchors) {
+    root.userData.anchors = bodyGroup.userData.anchors;
+  }
+  if (bodyGroup.userData.hasHollowCabin) {
+    root.userData.hasHollowCabin = true;
+    root.userData.driverSeatLocal = bodyGroup.userData.driverSeatLocal;
+    root.userData.steeringLocal = bodyGroup.userData.steeringLocal;
+  }
+
   // Tag every child mesh with instanceId for O(1) raycasting selection
   if (options?.instanceId) {
     root.traverse((obj) => {

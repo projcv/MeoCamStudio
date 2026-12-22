@@ -71,6 +71,12 @@ export function computeCharacterWorldBox(
       ) {
         return;
       }
+      // Exclude props set down on the floor beside the character so put-down actions don't jitter camera auto-fit
+      let ancestor = obj.parent;
+      while (ancestor && ancestor !== target) {
+        if (ancestor.name === 'ground_placed_props_group') return;
+        ancestor = ancestor.parent;
+      }
       meshBox.setFromObject(obj);
       if (!meshBox.isEmpty()) {
         box.union(meshBox);

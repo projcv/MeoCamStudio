@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   ACTION_IDS,
   CAMERA_INTENT_IDS,
+  CAMERA_MODE_IDS,
   CROWD_ACTION_IDS,
   DIAGRAM_NUMBER_FORMATS,
   DIAGRAM_POSITIONS,
@@ -10,11 +11,27 @@ import {
   LIGHTING_PRESETS,
   MOOD_IDS,
   ORBIT_DIAGRAM_PRESETS,
+  PARTICLE_FX_3D_IDS,
+  RIG_STYLE_IDS,
   SCENE_TRANSITION_IDS,
   SHOT_FRAMING_IDS,
   WEATHER_PRESETS,
 } from '../registry/enums';
 import { Fx2dTypeSchema, InteractionStepSchema } from './v2';
+
+export const RigStyleSchema = z.enum(RIG_STYLE_IDS);
+export const ParticleFx3dTypeSchema = z.enum(PARTICLE_FX_3D_IDS);
+export const ParticleFx3dDirectiveSchema = z.object({
+  type: ParticleFx3dTypeSchema,
+  x: z.number().default(0),
+  y: z.number().default(0.2),
+  z: z.number().default(0),
+  at: z.number().min(0).max(0.95).default(0),
+  target: z.string().min(1).optional(),
+  scale: z.number().positive().default(1),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(),
+});
+export type ParticleFx3dDirective = z.infer<typeof ParticleFx3dDirectiveSchema>;
 
 export const QualityTierSchema = z.enum(['high', 'mid', 'low']);
 export const TimeOfDaySchema = z.enum(['day', 'dusk', 'night']);
@@ -46,6 +63,7 @@ export const ScriptFrontmatterSchema = z.object({
   highlights: z.array(HighlightRangeSchema).default([]),
   bgm: z.string().min(1).optional(),
   language: z.string().min(2).optional(),
+  rig_style: RigStyleSchema.optional(),
   description: z.string().optional(),
   tags: z.array(z.string().min(1)).optional(),
 });
@@ -96,12 +114,39 @@ export const LightingDirectiveSchema = z.object({
 });
 
 export const ShotFramingSchema = z.enum(SHOT_FRAMING_IDS);
+export const CameraModeSchema = z.enum(CAMERA_MODE_IDS);
+
+export const CameraBeatSchema = z.object({
+  at: z.number().min(0).max(0.98),
+  camera_intent: CameraIntentSchema,
+  cam_mode: CameraModeSchema.optional(),
+  framing: ShotFramingSchema.optional(),
+  cam_target: z.string().min(1).optional(),
+  mount: z.string().min(1).optional(),
+  dutch_angle: z.number().min(-35).max(35).optional(),
+});
+export type CameraBeat = z.infer<typeof CameraBeatSchema>;
 
 export const CameraParamsSchema = z.object({
   cam_target: z.string().min(1).optional(),
   cam_duration: z.number().min(0.1).max(15).optional(),
   cam_shake: z.number().min(0).max(1).optional(),
-  dolly: z.union([z.number().min(-3).max(3), z.enum(['in', 'out', 'zoom_in', 'zoom_out', 'slow', 'fast'])]).optional(),
+  dolly: z
+    .union([
+      z.number().min(-3).max(3),
+      z.enum([
+        'in',
+        'out',
+        'zoom_in',
+        'zoom_out',
+        'slow',
+        'fast',
+        'crane_up',
+        'crane_down',
+        'drone_pullback',
+      ]),
+    ])
+    .optional(),
   pan: z.union([z.number().min(-3).max(3), z.enum(['left', 'right', 'slow', 'fast'])]).optional(),
   tilt: z.union([z.number().min(-2).max(2), z.enum(['up', 'down', 'slow', 'fast'])]).optional(),
   track: z.union([z.boolean(), z.string().min(1)]).optional(),
@@ -109,6 +154,9 @@ export const CameraParamsSchema = z.object({
   close_up: z.boolean().optional(),
   two_shot: z.boolean().optional(),
   framing: ShotFramingSchema.optional(),
+  cam_mode: CameraModeSchema.optional(),
+  mount: z.string().min(1).optional(),
+  beats: z.array(CameraBeatSchema).optional(),
   slow: z.boolean().optional(),
   dynamic: z.boolean().optional(),
 });
@@ -137,6 +185,14 @@ export const ScriptSceneObjectSchema = z.object({
   to_x: z.number().optional(),
   to_z: z.number().optional(),
   speed: z.number().positive().optional(),
+  path: z.array(z.tuple([z.number(), z.number()])).optional(),
+  brake_at: z.number().min(0).max(1).optional(),
+  crash_at: z.number().min(0).max(1).optional(),
+  state: z.string().min(1).optional(),
+  state_from: z.number().optional(),
+  state_to: z.number().optional(),
+  label: z.string().optional(),
+  screen_lines: z.array(z.string()).optional(),
 });
 
 export const DiagramTypeSchema = z.enum(DIAGRAM_TYPES);
@@ -182,6 +238,7 @@ export const ScriptLineSchema = z.object({
   extras: z.array(z.string().min(1)).default([]),
   crowd: CrowdDirectiveSchema.optional(),
   scene_objects: z.array(ScriptSceneObjectSchema).default([]),
+  fx3d: z.array(ParticleFx3dDirectiveSchema).default([]),
   diagram: ExplainerDiagramSchema.optional(),
   time_of_day: TimeOfDaySchema.optional(),
   weather: WeatherDirectiveSchema.optional(),
@@ -265,6 +322,7 @@ export const ShotSchema = z.object({
   extras: z.array(z.string().min(1)).default([]),
   crowd: CrowdDirectiveSchema.optional(),
   scene_objects: z.array(ScriptSceneObjectSchema).default([]),
+  fx3d: z.array(ParticleFx3dDirectiveSchema).optional(),
   diagram: ExplainerDiagramSchema.optional(),
   holding_prop: z.string().nullable().default(null),
   act: z.array(InteractionStepSchema).default([]),
@@ -291,6 +349,7 @@ export const ShotPlanSchema = z.object({
   slug: z.string().min(1),
   pack: z.string().min(1),
   format: FormatSchema,
+  rig_style: RigStyleSchema.optional(),
   highlight_id: z.string().optional(),
   fps: z.number().int().positive(),
   total_frames: z.number().int().positive(),

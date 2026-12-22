@@ -1453,6 +1453,60 @@ function drawProceduralShape(
       ctx.ellipse(-12, -32 + lidLift, 14, 9, -0.3, 0, Math.PI * 2);
       ctx.ellipse(12, -32 + lidLift, 14, 9, 0.3, 0, Math.PI * 2);
       fillStroke(ctx, pal.secondary, pal);
+    } else if (shape === 'prop_flip_counter') {
+      roundRectPath(ctx, -48, -38, 96, 70, 8);
+      fillStroke(ctx, pal.secondary, pal);
+      roundRectPath(ctx, -44, -34, 88, 20, 4);
+      fillStroke(ctx, pal.primary, pal);
+      roundRectPath(ctx, -38, -8, 34, 34, 4);
+      fillStroke(ctx, '#0f172a', pal);
+      roundRectPath(ctx, 4, -8, 34, 34, 4);
+      fillStroke(ctx, '#0f172a', pal);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('3', -21, 10);
+      ctx.fillText('0', 21, 10);
+    } else if (shape === 'prop_phone_display') {
+      roundRectPath(ctx, -28, -48, 56, 96, 10);
+      fillStroke(ctx, pal.primary, pal);
+      roundRectPath(ctx, -23, -42, 46, 84, 6);
+      fillStroke(ctx, pal.secondary, pal);
+      roundRectPath(ctx, -18, -10, 36, 14, 4);
+      fillStroke(ctx, '#ffffff', pal);
+      roundRectPath(ctx, -18, 10, 36, 14, 4);
+      fillStroke(ctx, '#ffffff', pal);
+    } else if (shape === 'prop_traffic_light') {
+      roundRectPath(ctx, -6, 10, 12, 46, 3);
+      fillStroke(ctx, pal.primary, pal);
+      roundRectPath(ctx, -22, -52, 44, 66, 8);
+      fillStroke(ctx, pal.primary, pal);
+      const colors = ['#ef4444', '#facc15', '#22c55e'];
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.arc(0, -37 + i * 19, 7, 0, Math.PI * 2);
+        fillStroke(ctx, colors[i]!, pal);
+      }
+    } else if (shape === 'prop_window_blinds') {
+      roundRectPath(ctx, -46, -44, 92, 88, 6);
+      fillStroke(ctx, pal.secondary, pal);
+      roundRectPath(ctx, -40, -38, 80, 76, 4);
+      fillStroke(ctx, pal.accent, pal);
+      for (let i = 0; i < 6; i++) {
+        roundRectPath(ctx, -38, -32 + i * 12, 76, 6, 2);
+        fillStroke(ctx, pal.primary, pal);
+      }
+    } else if (shape === 'prop_diegetic_sign') {
+      roundRectPath(ctx, -5, -4, 10, 56, 3);
+      fillStroke(ctx, pal.secondary, pal);
+      roundRectPath(ctx, -34, -46, 68, 46, 6);
+      fillStroke(ctx, pal.primary, pal);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('STOP', 0, -23);
     } else {
       // Golden key
       ctx.rotate(state === 'rotate' ? t * 4 : Math.sin(t * 2) * 0.1);

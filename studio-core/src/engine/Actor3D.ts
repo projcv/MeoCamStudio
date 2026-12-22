@@ -23,6 +23,8 @@ import {
   computeFaceFillProfile,
   type FaceFillProfile,
 } from './environment/LightingController3D';
+import type { RigStyleId } from '../registry/enums';
+import { NoodleLimb3D } from './rig/CapsuleNoodleLimbs';
 
 export type HandPoseId = 'open' | 'relaxed' | 'grip_small' | 'grip_handle' | 'point';
 
@@ -33,6 +35,7 @@ export interface Actor3DConfig {
   isHost?: boolean;
   qualityTier?: QualityTier;
   spec?: CharacterSpec;
+  rigStyle?: RigStyleId;
 }
 
 /**
@@ -66,6 +69,7 @@ export class Actor3DRig {
   public readonly characterId: string;
   public readonly variant: BodyVariant;
   public readonly isHost: boolean;
+  public readonly rigStyle: RigStyleId;
   public readonly spec: CharacterSpec;
   public readonly shoulderX: number;
   public readonly torsoRAtShoulder: number;
@@ -85,6 +89,14 @@ export class Actor3DRig {
   private readonly leftFingersMesh: THREE.Mesh;
   private readonly rightThumbMesh: THREE.Mesh;
   private readonly rightFingersMesh: THREE.Mesh;
+  private readonly leftFootMarker = new THREE.Object3D();
+  private readonly rightFootMarker = new THREE.Object3D();
+  private readonly noodleLimbs: {
+    armL: NoodleLimb3D;
+    armR: NoodleLimb3D;
+    legL: NoodleLimb3D;
+    legR: NoodleLimb3D;
+  } | null = null;
   private faceFillState: FaceFillProfile;
   private headCrownLocalTopY = 0.56;
   private standingHeadTopHeightAtScale1 = 1.72;
@@ -103,6 +115,7 @@ export class Actor3DRig {
     this.characterId = config.characterId;
     this.variant = this.spec.body.type;
     this.isHost = config.isHost ?? this.spec.archetype === 'cat_host';
+    this.rigStyle = config.rigStyle ?? 'chibi_classic';
     this.qualityTier = config.qualityTier ?? 'mid';
     this.root.name = `actor_${config.characterId}`;
     this.headgearGroup.name = 'headgear_group';
@@ -170,8 +183,21 @@ export class Actor3DRig {
       return halfW * 0.82 * shR;
     };
 
-    const torsoGeo = new THREE.LatheGeometry(lathePoints, 24, Math.PI, Math.PI * 2);
-    torsoGeo.scale(1, 1, depthRatio);
+    const isCapsuleNoodle = this.rigStyle === 'capsule_noodle';
+    const torsoGeo = isCapsuleNoodle
+      ? (() => {
+          const capR = Math.max(0.22, halfW * 0.88);
+          const capLen = Math.max(0.16, h - capR * 1.65);
+          const g = new THREE.CapsuleGeometry(capR, capLen, 10, 22);
+          g.translate(0, h * 0.5, 0);
+          g.scale(1, 1, Math.max(0.78, depthRatio));
+          return g;
+        })()
+      : (() => {
+          const g = new THREE.LatheGeometry(lathePoints, 24, Math.PI, Math.PI * 2);
+          g.scale(1, 1, depthRatio);
+          return g;
+        })();
     const outfitTex = getCachedOutfitTexture(
       `${this.spec.id}_${pal.primary}`,
       this.spec.outfit.top,
@@ -801,11 +827,78 @@ export class Actor3DRig {
       this.toonBundles.push(sole);
       shoeGroup.add(sole.group);
 
+      const footMarker = side < 0 ? this.leftFootMarker : this.rightFootMarker;
+      footMarker.name = side < 0 ? 'foot_marker_L' : 'foot_marker_R';
+      footMarker.position.set(0, -legLen * 0.5 - TOKENS.limb.footHeight * 0.52, 0.05);
+      kneeGroup.add(footMarker);
       kneeGroup.add(shoeGroup);
     };
 
     buildLeg(-1, this.leftHipGroup, this.leftKneeGroup);
     buildLeg(1, this.rightHipGroup, this.rightKneeGroup);
+
+    // Universal Capsule-Noodle Rig: hide classic segmented limb meshes while keeping the exact
+    // kinematic joint hierarchy intact, and mount 4 zero-GC Bezier rubber-hose NoodleLimb3D limbs!
+    if (this.rigStyle === 'capsule_noodle') {
+      const hideClassicChildren = (grp: THREE.Group, preserveNames: Set<string>) => {
+        for (const ch of grp.children) {
+          if (!preserveNames.has(ch.name)) {
+            ch.visible = false;
+          }
+        }
+      };
+      const keepJoints = new Set(['hand_l_mount', 'hand_r_mount', 'foot_marker_L', 'foot_marker_R']);
+      hideClassicChildren(this.leftShoulderGroup, new Set());
+      this.leftElbowGroup.visible = true;
+      hideClassicChildren(this.leftElbowGroup, keepJoints);
+      hideClassicChildren(this.leftHandGroup, new Set());
+
+      hideClassicChildren(this.rightShoulderGroup, new Set());
+      this.rightElbowGroup.visible = true;
+      hideClassicChildren(this.rightElbowGroup, keepJoints);
+      hideClassicChildren(this.rightHandGroup, new Set());
+
+      hideClassicChildren(this.leftHipGroup, new Set());
+      this.leftKneeGroup.visible = true;
+      hideClassicChildren(this.leftKneeGroup, keepJoints);
+
+      hideClassicChildren(this.rightHipGroup, new Set());
+      this.rightKneeGroup.visible = true;
+      hideClassicChildren(this.rightKneeGroup, keepJoints);
+
+      const noodleInk = '#18181b';
+      const armL = new NoodleLimb3D({
+        name: 'noodle_arm_L',
+        radius: 0.044,
+        tipRadius: 0.068,
+        color: noodleInk,
+        tipColor: noodleInk,
+      });
+      const armR = new NoodleLimb3D({
+        name: 'noodle_arm_R',
+        radius: 0.044,
+        tipRadius: 0.068,
+        color: noodleInk,
+        tipColor: noodleInk,
+      });
+      const legL = new NoodleLimb3D({
+        name: 'noodle_leg_L',
+        radius: 0.050,
+        tipRadius: 0.082,
+        color: noodleInk,
+        tipColor: '#231d19',
+      });
+      const legR = new NoodleLimb3D({
+        name: 'noodle_leg_R',
+        radius: 0.050,
+        tipRadius: 0.082,
+        color: noodleInk,
+        tipColor: '#231d19',
+      });
+      this.squashRoot.add(armL.group, armR.group, legL.group, legR.group);
+      this.noodleLimbs = { armL, armR, legL, legR };
+      this.syncNoodleLimbs();
+    }
 
     // Measure deterministic rest/standing head+crown height once at scale=1 before any animation runs
     this.standingHeadTopHeightAtScale1 = Math.max(
@@ -1959,6 +2052,11 @@ export class Actor3DRig {
         walkWeight?: number;
         walkPhaseRad?: number;
         cupLiquidLevel01?: number;
+        /** Optional world-space prop anchor points for noodle/IK limb reach (steering wheel, ladder rungs, tools) */
+        leftHandAnchorWorld?: THREE.Vector3 | null;
+        rightHandAnchorWorld?: THREE.Vector3 | null;
+        leftFootAnchorWorld?: THREE.Vector3 | null;
+        rightFootAnchorWorld?: THREE.Vector3 | null;
       };
     }
   ): THREE.Vector3 {
@@ -2073,6 +2171,15 @@ export class Actor3DRig {
     // Shift hips gently back over seat center when sitting so knees clear front chair edge cleanly
     const seatedBackZ = (pose.pelvisOffsetZ ?? 0) * (1 - sitBlend) - sitBlend * 0.055;
     const effectivePelvisPitchX = (pose.pelvisPitchX ?? 0) * (1 - sitBlend) + (inter?.pelvisPitchX ?? 0) - lieBlend * Math.PI * 0.48;
+
+    // Capsule-noodle style gets a slightly livelier cartoon squash & stretch response
+    if (this.rigStyle === 'capsule_noodle') {
+      squashScale.set(
+        1 + (squashScale.x - 1) * 1.25,
+        1 + (squashScale.y - 1) * 1.25,
+        1 + (squashScale.z - 1) * 1.25
+      );
+    }
 
     this.squashRoot.scale.set(
       this.spec.height_ch * squashScale.x,
@@ -2225,11 +2332,23 @@ export class Actor3DRig {
     let hipSpreadL = (pose.leftHipRotZ ?? 0) * (1 - sitBlend);
     let hipSpreadR = (pose.rightHipRotZ ?? 0) * (1 - sitBlend);
 
-    // Exact seated biomechanics: thighs bend 90° forward (-π/2), knees bend 90° downward (+π/2)
-    hipL = THREE.MathUtils.lerp(hipL, -Math.PI * 0.5, sitBlend);
-    kneeL = THREE.MathUtils.lerp(kneeL, Math.PI * 0.5, sitBlend);
-    hipR = THREE.MathUtils.lerp(hipR, -Math.PI * 0.5, sitBlend);
-    kneeR = THREE.MathUtils.lerp(kneeR, Math.PI * 0.5, sitBlend);
+    // Height-adaptive seated biomechanics:
+    // Standard/tall chair -> exact 90° thigh/knee bend (-π/2, +π/2).
+    // Low stool/floor cushion (availSeatLegH < shinLen) -> knees raise gently so feet stay flush on y = 0.
+    const availSeatLegH = Math.max(0.05, targetSeatedPelvisY - TOKENS.limb.footHeight);
+    const shinLen = Math.max(0.12, legLen * 0.52);
+    let sitHipAngle = -Math.PI * 0.5;
+    let sitKneeAngle = Math.PI * 0.5;
+    if (availSeatLegH < shinLen) {
+      const ratio = THREE.MathUtils.clamp(availSeatLegH / shinLen, 0.15, 1.0);
+      const kneeLift = Math.acos(ratio) * 0.52;
+      sitHipAngle = -Math.PI * 0.5 - kneeLift;
+      sitKneeAngle = Math.PI * 0.5 + kneeLift * 1.15;
+    }
+    hipL = THREE.MathUtils.lerp(hipL, sitHipAngle, sitBlend);
+    kneeL = THREE.MathUtils.lerp(kneeL, sitKneeAngle, sitBlend);
+    hipR = THREE.MathUtils.lerp(hipR, sitHipAngle, sitBlend);
+    kneeR = THREE.MathUtils.lerp(kneeR, sitKneeAngle, sitBlend);
 
     // Kneel blend
     if (kneelBlend > 0) {
@@ -2274,6 +2393,94 @@ export class Actor3DRig {
     const jumpFactor = Math.max(0.55, 1 - Math.min(pose.leftFootY, pose.rightFootY) * 0.9);
     this.blobShadow.scale.set(jumpFactor, 1, jumpFactor * 1.38);
 
+    if (this.noodleLimbs) {
+      this.syncNoodleLimbs(inter);
+    }
+
     return squashScale;
+  }
+
+  /**
+   * Updates all 4 Bezier rubber-hose NoodleLimb3D tubes in `squashRoot` local coordinates
+   * from the live articulated joint hierarchy, optionally reaching seamlessly to world-space prop anchors.
+   */
+  private syncNoodleLimbs(inter?: {
+    leftHandAnchorWorld?: THREE.Vector3 | null;
+    rightHandAnchorWorld?: THREE.Vector3 | null;
+    leftFootAnchorWorld?: THREE.Vector3 | null;
+    rightFootAnchorWorld?: THREE.Vector3 | null;
+  }): void {
+    if (!this.noodleLimbs) return;
+    this.root.updateMatrixWorld(true);
+    const invSquash = new THREE.Matrix4().copy(this.squashRoot.matrixWorld).invert();
+    const toLocal = (obj: THREE.Object3D, out: THREE.Vector3): THREE.Vector3 => {
+      obj.getWorldPosition(out);
+      return out.applyMatrix4(invSquash);
+    };
+    const worldToLocal = (w: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 =>
+      out.copy(w).applyMatrix4(invSquash);
+
+    const p0 = new THREE.Vector3();
+    const p1 = new THREE.Vector3();
+    const p2 = new THREE.Vector3();
+
+    // Left Arm
+    toLocal(this.leftShoulderGroup, p0);
+    toLocal(this.leftElbowGroup, p1);
+    if (inter?.leftHandAnchorWorld) {
+      worldToLocal(inter.leftHandAnchorWorld, p2);
+      p1.lerpVectors(p0, p2, 0.5);
+      p1.x -= 0.14;
+      p1.y -= 0.08;
+    } else {
+      toLocal(this.leftHandGroup, p2);
+    }
+    this.noodleLimbs.armL.updateCurve(p0, p1, p2);
+
+    // Right Arm
+    toLocal(this.rightShoulderGroup, p0);
+    toLocal(this.rightElbowGroup, p1);
+    if (inter?.rightHandAnchorWorld) {
+      worldToLocal(inter.rightHandAnchorWorld, p2);
+      p1.lerpVectors(p0, p2, 0.5);
+      p1.x += 0.14;
+      p1.y -= 0.08;
+    } else {
+      toLocal(this.rightHandGroup, p2);
+    }
+    this.noodleLimbs.armR.updateCurve(p0, p1, p2);
+
+    // Left Leg
+    toLocal(this.leftHipGroup, p0);
+    toLocal(this.leftKneeGroup, p1);
+    if (inter?.leftFootAnchorWorld) {
+      worldToLocal(inter.leftFootAnchorWorld, p2);
+      p1.lerpVectors(p0, p2, 0.5);
+      p1.z += 0.14;
+    } else {
+      toLocal(this.leftFootMarker, p2);
+    }
+    this.noodleLimbs.legL.updateCurve(p0, p1, p2, [0.95, 0.62, 1.48]);
+
+    // Right Leg
+    toLocal(this.rightHipGroup, p0);
+    toLocal(this.rightKneeGroup, p1);
+    if (inter?.rightFootAnchorWorld) {
+      worldToLocal(inter.rightFootAnchorWorld, p2);
+      p1.lerpVectors(p0, p2, 0.5);
+      p1.z += 0.14;
+    } else {
+      toLocal(this.rightFootMarker, p2);
+    }
+    this.noodleLimbs.legR.updateCurve(p0, p1, p2, [0.95, 0.62, 1.48]);
+  }
+
+  public dispose(): void {
+    if (this.noodleLimbs) {
+      this.noodleLimbs.armL.dispose();
+      this.noodleLimbs.armR.dispose();
+      this.noodleLimbs.legL.dispose();
+      this.noodleLimbs.legR.dispose();
+    }
   }
 }

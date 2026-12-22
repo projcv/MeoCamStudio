@@ -25,18 +25,31 @@ export function buildPlantPropFurnEnv3D(
 
     if (shape === 'plant_tree') {
       shadowMesh.scale.setScalar(1.95);
-      // Flared buttress roots + gnarled bark trunk + Y-branches + lush layered multi-tone canopy + blossoms!
-      addMesh(bodyGroup, new THREE.CylinderGeometry(0.11, 0.24, 0.96, 12), mats.wood, [0, 0.48, 0]);
+      // Grounded buttress roots & lower stump (`part_stump`) so chopping leaves a clean stump!
+      const stump = new THREE.Group();
+      stump.name = 'part_stump';
+      bodyGroup.add(stump);
+      addMesh(stump, new THREE.CylinderGeometry(0.18, 0.24, 0.28, 12), mats.wood, [0, 0.14, 0]);
+      // Light inner wood cut-ring top visible after chopping
+      addMesh(stump, new THREE.CylinderGeometry(0.165, 0.165, 0.015, 12), mats.cream, [0, 0.28, 0]);
       for (let i = 0; i < 4; i++) {
         const a = (i * Math.PI) / 2 + 0.4;
-        addMesh(bodyGroup, new THREE.CylinderGeometry(0.055, 0.09, 0.34, 8), mats.wood, [Math.cos(a) * 0.16, 0.1, Math.sin(a) * 0.16], [Math.sin(a) * 0.85, 0, -Math.cos(a) * 0.85]);
+        addMesh(stump, new THREE.CylinderGeometry(0.05, 0.08, 0.24, 8), mats.wood, [Math.cos(a) * 0.16, 0.12, Math.sin(a) * 0.16], [Math.sin(a) * 0.62, 0, -Math.cos(a) * 0.62]);
       }
-      addMesh(bodyGroup, new THREE.CylinderGeometry(0.06, 0.09, 0.48, 8), mats.wood, [-0.18, 0.92, 0.06], [0.1, 0, 0.55]);
-      addMesh(bodyGroup, new THREE.CylinderGeometry(0.055, 0.085, 0.45, 8), mats.wood, [0.18, 0.94, -0.05], [-0.1, 0, -0.52]);
+
+      // Upper trunk, Y-branches, and layered canopy grouped under `part_upper_trunk` pivoted at stump top (y = 0.26)
+      // so `state=grow` scales smoothly upward and `state=chop_fall` topples cleanly onto the ground!
+      const upperTrunk = new THREE.Group();
+      upperTrunk.name = 'part_upper_trunk';
+      upperTrunk.position.set(0, 0.26, 0);
+      bodyGroup.add(upperTrunk);
+      addMesh(upperTrunk, new THREE.CylinderGeometry(0.11, 0.185, 0.72, 12), mats.wood, [0, 0.36, 0]);
+      addMesh(upperTrunk, new THREE.CylinderGeometry(0.06, 0.09, 0.48, 8), mats.wood, [-0.18, 0.66, 0.06], [0.1, 0, 0.55]);
+      addMesh(upperTrunk, new THREE.CylinderGeometry(0.055, 0.085, 0.45, 8), mats.wood, [0.18, 0.68, -0.05], [-0.1, 0, -0.52]);
 
       const crown = new THREE.Group();
-      crown.position.set(0, 1.05, 0);
-      bodyGroup.add(crown);
+      crown.position.set(0, 0.79, 0);
+      upperTrunk.add(crown);
       const puffs: Array<[number, number, number, number, THREE.Material]> = [
         [0, 0.3, 0, 0.52, mats.primary],
         [-0.42, 0.14, 0.18, 0.38, mats.primary],
@@ -502,6 +515,217 @@ export function buildPlantPropFurnEnv3D(
       addMesh(lid, new THREE.SphereGeometry(0.042, 10, 8), mats.yellow, [0, 0.09, 0.19]);
       parts.doors.push(lid);
       return metrics;
+    }
+
+    if (shape === 'prop_flip_counter') {
+      // Split-Flap Counter Board: sturdy twin A-frame metal legs + charcoal cabinet + dynamic Canvas2D counter face + hinged flip flap!
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.92, 0.05, 0.34), mats.dark, [0, 0.025, 0]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.032, 0.036, 0.72, 10), mats.metal, [-0.34, 0.38, 0]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.032, 0.036, 0.72, 10), mats.metal, [0.34, 0.38, 0]);
+      // Cabinet housing
+      addMesh(bodyGroup, new THREE.BoxGeometry(1.04, 0.78, 0.14), mats.dark, [0, 1.06, 0]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(1.08, 0.04, 0.17), mats.metal, [0, 1.46, 0]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(1.08, 0.04, 0.17), mats.metal, [0, 0.66, 0]);
+      // Front dynamic counter face (updated by DiegeticSurface3D.ts)
+      const faceMat = ctx.makeMat('#ffffff', { roughness: 0.32, metalness: 0.08 });
+      const face = addMesh(bodyGroup, new THREE.PlaneGeometry(0.96, 0.70), faceMat, [0, 1.06, 0.074]);
+      face.name = 'part_counter_face';
+      // Mechanical hinged split-flap bar across the numeric center seam
+      const flapHinge = new THREE.Group();
+      flapHinge.name = 'part_flap_hinge';
+      flapHinge.position.set(0, 0.96, 0.082);
+      bodyGroup.add(flapHinge);
+      addMesh(flapHinge, new THREE.BoxGeometry(0.84, 0.028, 0.014), mats.dark, [0, -0.014, 0]);
+      return metrics;
+    }
+
+    if (shape === 'prop_phone_display') {
+      // Sleek 3D Smartphone: rounded metallic chassis + rear dual-camera island + glowing front screen (`part_phone_screen`)
+      const chassisMat = ctx.makeMat('#1e293b', { roughness: 0.25, metalness: 0.72 });
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.24, 0.46, 0.026), chassisMat, [0, 0.23, 0]);
+      // Camera island on back
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.085, 0.095, 0.012), mats.dark, [-0.055, 0.38, -0.016]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.016, 0.016, 0.014, 12), mats.metal, [-0.055, 0.405, -0.02], [Math.PI / 2, 0, 0]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.016, 0.016, 0.014, 12), mats.metal, [-0.055, 0.358, -0.02], [Math.PI / 2, 0, 0]);
+      // Side buttons
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.01, 0.06, 0.012), mats.metal, [0.123, 0.29, 0]);
+      // Dynamic glowing front screen
+      const screenMat = ctx.makeMat('#ffffff', {
+        roughness: 0.16,
+        metalness: 0.05,
+        emissive: '#312e81',
+        emissiveIntensity: 0.22,
+      });
+      const screen = addMesh(bodyGroup, new THREE.PlaneGeometry(0.214, 0.426), screenMat, [0, 0.23, 0.0145]);
+      screen.name = 'part_phone_screen';
+      return metrics;
+    }
+
+    if (shape === 'prop_traffic_light') {
+      // Street Traffic Light: concrete base + tall steel pole + hooded 3-lens signal head (red/yellow/green)
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.22, 0.26, 0.12, 12), mats.dark, [0, 0.06, 0]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.055, 0.072, 2.35, 12), mats.metal, [0, 1.24, 0]);
+      // Signal box housing
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.32, 0.86, 0.24), mats.dark, [0, 2.34, 0.06]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.35, 0.89, 0.04), mats.yellow, [0, 2.34, -0.05]);
+
+      const bulbSpecs: Array<{ name: string; color: string; y: number; emissiveIntensity: number }> = [
+        { name: 'part_light_red', color: '#ef4444', y: 2.60, emissiveIntensity: 0.08 },
+        { name: 'part_light_yellow', color: '#facc15', y: 2.34, emissiveIntensity: 0.08 },
+        { name: 'part_light_green', color: '#22c55e', y: 2.08, emissiveIntensity: 1.45 },
+      ];
+      for (const spec of bulbSpecs) {
+        const bulbMat = ctx.makeMat(spec.color, {
+          emissive: spec.color,
+          emissiveIntensity: spec.emissiveIntensity,
+          roughness: 0.22,
+        });
+        const bulb = addMesh(bodyGroup, new THREE.SphereGeometry(0.086, 16, 12), bulbMat, [0, spec.y, 0.165]);
+        bulb.name = spec.name;
+        // Weather visor hood above each lens
+        addMesh(bodyGroup, new THREE.CylinderGeometry(0.102, 0.102, 0.12, 12, 1, true, -Math.PI * 0.5, Math.PI), mats.dark, [0, spec.y + 0.015, 0.21], [Math.PI / 2, 0, 0]);
+      }
+      return metrics;
+    }
+
+    if (shape === 'prop_window_blinds') {
+      // Interactive Venetian Window Blinds: perimeter window frame + pale sky glass backing + top headrail + 9 rotatable slats + pull cord tassel!
+      const frameMat = mats.wood;
+      // Outer window casing (grounded via sill base)
+      addMesh(bodyGroup, new THREE.BoxGeometry(1.18, 0.07, 0.12), frameMat, [0, 0.035, 0]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(1.18, 0.07, 0.12), frameMat, [0, 1.24, 0]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.07, 1.24, 0.11), frameMat, [-0.56, 0.64, 0]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.07, 1.24, 0.11), frameMat, [0.56, 0.64, 0]);
+      // Translucent glass pane behind blinds
+      const glassMat = ctx.makeMat('#bae6fd', {
+        roughness: 0.1,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.34,
+      });
+      glassMat.depthWrite = false;
+      addMesh(bodyGroup, new THREE.PlaneGeometry(1.06, 1.14), glassMat, [0, 0.64, -0.02]);
+      // Top steel headrail
+      addMesh(bodyGroup, new THREE.BoxGeometry(1.06, 0.055, 0.06), mats.metal, [0, 1.18, 0.03]);
+      // 9 rotatable horizontal Venetian slats
+      const slatMat = ctx.makeMat('#f1f5f9', { roughness: 0.42 });
+      for (let i = 0; i < 9; i++) {
+        const slatY = 0.16 + i * 0.11;
+        const slat = addMesh(bodyGroup, new THREE.BoxGeometry(1.02, 0.012, 0.072), slatMat, [0, slatY, 0.035]);
+        slat.name = `part_blind_slat_${i}`;
+        slat.userData.basePosY = slatY;
+      }
+      // Side pull cord & weighted wooden tassel
+      const cordGroup = new THREE.Group();
+      cordGroup.name = 'part_blind_cord';
+      cordGroup.position.set(0.46, 0.72, 0.075);
+      cordGroup.userData.basePosY = 0.72;
+      bodyGroup.add(cordGroup);
+      addMesh(cordGroup, new THREE.CylinderGeometry(0.008, 0.008, 0.86, 8), mats.white, [0, 0.02, 0]);
+      addMesh(cordGroup, new THREE.ConeGeometry(0.026, 0.065, 10), mats.wood, [0, -0.43, 0]);
+      return metrics;
+    }
+
+    if (shape === 'prop_diegetic_sign') {
+      // Custom Diegetic Street / Warning / Label Sign: grounded steel base + tall post + double-bolted sign plate (`part_sign_face`)
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.20, 0.24, 0.08, 12), mats.dark, [0, 0.04, 0]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.042, 0.048, 1.68, 10), mats.metal, [0, 0.88, 0]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.76, 0.76, 0.045), mats.metal, [0, 1.62, 0.04]);
+      const signFaceMat = ctx.makeMat('#ffffff', { roughness: 0.34, metalness: 0.06 });
+      const signFace = addMesh(bodyGroup, new THREE.PlaneGeometry(0.72, 0.72), signFaceMat, [0, 1.62, 0.066]);
+      signFace.name = 'part_sign_face';
+      return metrics;
+    }
+
+    if (shape === 'prop_marquee_arrow') {
+      // Flashing Broadway/Roadside Neon Marquee Arrow Sign: heavy pedestal + support post + red arrow signboard + 14 chasing light bulbs (`part_bulb_0..13`) + dynamic text face (`part_marquee_face`)!
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.26, 0.32, 0.10, 14), mats.dark, [0, 0.05, 0]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.05, 0.06, 1.72, 12), mats.metal, [0, 0.90, 0]);
+      // Red steel marquee body + directional triangular arrow tip on right side!
+      addMesh(bodyGroup, new THREE.BoxGeometry(1.18, 0.56, 0.12), mats.red, [-0.08, 1.76, 0.04]);
+      addMesh(bodyGroup, new THREE.ConeGeometry(0.42, 0.44, 3), mats.red, [0.68, 1.76, 0.04], [0, 0, -Math.PI / 2], [1, 1, 0.26]);
+      const faceMat = ctx.makeMat('#ffffff', { roughness: 0.25, emissive: '#ef4444', emissiveIntensity: 0.18 });
+      const face = addMesh(bodyGroup, new THREE.PlaneGeometry(1.06, 0.44), faceMat, [-0.08, 1.76, 0.105]);
+      face.name = 'part_marquee_face';
+      // 14 glowing marquee bulbs lining top and bottom border
+      for (let i = 0; i < 14; i++) {
+        const isTop = i < 7;
+        const col = i % 7;
+        const bx = -0.58 + col * 0.185;
+        const by = isTop ? 2.02 : 1.50;
+        const bMat = ctx.makeMat('#fef08a', { emissive: '#facc15', emissiveIntensity: i % 2 === 0 ? 1.8 : 0.15, roughness: 0.18 });
+        const bulb = addMesh(bodyGroup, new THREE.SphereGeometry(0.036, 10, 8), bMat, [bx, by, 0.115]);
+        bulb.name = `part_bulb_${i}`;
+        parts.lights.push(bulb);
+      }
+      return metrics;
+    }
+
+    if (shape === 'prop_speed_radar') {
+      // Roadside Digital Speed Radar Sign: weighted steel base + pole + solar panel cap + LED speed display (`part_radar_face`)!
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.46, 0.10, 0.46), mats.dark, [0, 0.05, 0]);
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.046, 0.054, 1.48, 12), mats.metal, [0, 0.78, 0]);
+      // Cabinet housing + top mini solar panel
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.76, 0.96, 0.14), mats.dark, [0, 1.54, 0.04]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.66, 0.03, 0.28), mats.blue, [0, 2.08, 0.02], [0.28, 0, 0]);
+      const radarMat = ctx.makeMat('#ffffff', { roughness: 0.28, emissive: '#facc15', emissiveIntensity: 0.16 });
+      const radarFace = addMesh(bodyGroup, new THREE.PlaneGeometry(0.68, 0.88), radarMat, [0, 1.54, 0.115]);
+      radarFace.name = 'part_radar_face';
+      return metrics;
+    }
+
+    if (shape === 'prop_ladder') {
+      // Tall 7-rung freestanding/leaning extension ladder with rubber safety feet and semantic climb anchors!
+      const railH = 2.15;
+      for (const side of [-1, 1]) {
+        // Side rail tilted slightly backward for realistic leaning silhouette
+        addMesh(bodyGroup, new THREE.BoxGeometry(0.048, railH, 0.075), mats.chrome, [side * 0.22, railH * 0.5, 0], [-0.14, 0, 0]);
+        // Non-slip rubber base foot flush on y = 0
+        addMesh(bodyGroup, new THREE.BoxGeometry(0.068, 0.05, 0.10), mats.dark, [side * 0.22, 0.025, 0.15]);
+      }
+      for (let r = 0; r < 7; r++) {
+        const ry = 0.26 + r * 0.28;
+        const rz = 0.11 - r * 0.038;
+        addMesh(bodyGroup, new THREE.CylinderGeometry(0.018, 0.018, 0.44, 10), mats.metal, [0, ry, rz], [0, 0, Math.PI / 2]);
+      }
+      bodyGroup.userData.anchors = {
+        gripL: [-0.22, 1.24, 0.04],
+        gripR: [0.22, 1.24, 0.04],
+        footL: [-0.14, 0.54, 0.08],
+        footR: [0.14, 0.54, 0.08],
+        climbTopY: 2.05,
+        climbStepY: 0.28,
+        climbWidthX: 0.44,
+        climbFrontZ: 0.06,
+      };
+      return { interactHeight: 1.1, handHoldScale: 0.22 };
+    }
+
+    if (shape === 'prop_lawn_chair') {
+      // Classic Folding Camp / Lawn Lounge Chair: aluminum X-frame, striped canvas seat & reclined backrest, twin armrests + cup holder + reclined seat anchor!
+      parts.groundedIdle = true;
+      for (const side of [-1, 1]) {
+        // Crossed folding aluminum X-legs grounded at y = 0
+        addMesh(bodyGroup, new THREE.CylinderGeometry(0.016, 0.016, 0.52, 8), mats.chrome, [side * 0.26, 0.22, 0], [0.58, 0, 0]);
+        addMesh(bodyGroup, new THREE.CylinderGeometry(0.016, 0.016, 0.52, 8), mats.chrome, [side * 0.26, 0.22, 0], [-0.58, 0, 0]);
+        // Vertical armrest posts + canvas armrest strap
+        addMesh(bodyGroup, new THREE.CylinderGeometry(0.015, 0.015, 0.26, 8), mats.chrome, [side * 0.27, 0.50, 0.20]);
+        addMesh(bodyGroup, new THREE.BoxGeometry(0.075, 0.025, 0.46), mats.primary, [side * 0.28, 0.62, 0.0]);
+      }
+      // Mesh cup holder on right armrest!
+      addMesh(bodyGroup, new THREE.CylinderGeometry(0.045, 0.04, 0.085, 10, 1, true), mats.dark, [0.28, 0.58, 0.26]);
+      // Seat canvas + reclined backrest canvas + white racing stripe accent
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.52, 0.045, 0.46), mats.primary, [0, 0.40, 0.02]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.52, 0.048, 0.12), mats.white, [0, 0.405, 0.02]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.52, 0.58, 0.045), mats.primary, [0, 0.66, -0.25], [-0.32, 0, 0]);
+      addMesh(bodyGroup, new THREE.BoxGeometry(0.14, 0.58, 0.048), mats.white, [0, 0.66, -0.245], [-0.32, 0, 0]);
+      bodyGroup.userData.anchors = {
+        seat: [0, 0.42, 0.02],
+        gripL: [-0.28, 0.63, 0.08],
+        gripR: [0.28, 0.63, 0.08],
+        seatLeanRad: -0.34,
+      };
+      return { seatHeight: 0.42, interactHeight: 0.56, handHoldScale: 0.22 };
     }
 
     // Ornate Antique Golden Key (Chìa Khóa Vàng Cổ): clover-leaf filigree bow + turned collar + notched ward teeth!

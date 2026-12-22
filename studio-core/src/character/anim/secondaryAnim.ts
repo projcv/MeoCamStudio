@@ -32,6 +32,17 @@ export type CharacterActionMode =
   | 'salute'
   | 'clap';
 
+export interface HeldAccessoryHandle {
+  readonly id: string;
+  readonly side: 'L' | 'R';
+  readonly group: THREE.Group;
+  readonly handParent: THREE.Group;
+  readonly restPos: readonly [number, number, number];
+  readonly restRot: readonly [number, number, number];
+  readonly groundPos: readonly [number, number, number];
+  readonly groundRot: readonly [number, number, number];
+}
+
 export interface CharacterAnimParts {
   readonly root: THREE.Group;
   readonly hipPivot: THREE.Group;
@@ -54,6 +65,8 @@ export interface CharacterAnimParts {
   readonly sleeveCuffR?: THREE.Object3D;
   readonly ponytailChain?: THREE.Group;
   readonly actionCupGroup?: THREE.Group;
+  readonly groundPropsGroup?: THREE.Group;
+  readonly heldAccessories?: readonly HeldAccessoryHandle[];
   readonly applyFaceViseme?: (viseme: VisemeId | null) => void;
 }
 
@@ -95,8 +108,53 @@ const _qHandFinal = new THREE.Quaternion();
 const _eulerTmp = new THREE.Euler(0, 0, 0, 'XYZ');
 const _footLBox = new THREE.Box3();
 const _footRBox = new THREE.Box3();
+const _propBox = new THREE.Box3();
+const _rootWorldPos = new THREE.Vector3();
+const _dropTargetHip = new THREE.Vector3();
 
 const CUP_BODY_RADIUS = 0.074;
+const MARTIAL_COMBAT_PROPS = new Set(['prehistoric_club', 'stone_spear', 'war_shield']);
+
+/**
+ * Reparents a hand-held accessory cleanly between the character's hand and the floor (y = 0)
+ * beside the character, guaranteeing flush floor contact and 100% idempotent restoration.
+ */
+function placeHeldAccessory(
+  item: HeldAccessoryHandle,
+  mode: 'in_hand' | 'on_ground',
+  groundPropsGroup: THREE.Group | undefined,
+  root: THREE.Group
+): void {
+  if (mode === 'in_hand' || !groundPropsGroup) {
+    if (item.group.parent !== item.handParent) {
+      item.handParent.add(item.group);
+    }
+    item.group.position.set(item.restPos[0], item.restPos[1], item.restPos[2]);
+    item.group.rotation.set(item.restRot[0], item.restRot[1], item.restRot[2]);
+    item.group.scale.set(1, 1, 1);
+    return;
+  }
+
+  if (item.group.parent !== groundPropsGroup) {
+    groundPropsGroup.add(item.group);
+  }
+  item.group.rotation.set(item.groundRot[0], item.groundRot[1], item.groundRot[2]);
+  item.group.scale.set(1, 1, 1);
+
+  if (typeof item.group.userData.groundOffsetY !== 'number') {
+    item.group.position.set(item.groundPos[0], 0, item.groundPos[2]);
+    root.updateMatrixWorld(true);
+    root.getWorldPosition(_rootWorldPos);
+    _propBox.setFromObject(item.group);
+    const localMinY = _propBox.isEmpty() ? 0 : _propBox.min.y - _rootWorldPos.y;
+    item.group.userData.groundOffsetY = -localMinY + 0.002;
+  }
+  item.group.position.set(
+    item.groundPos[0],
+    item.group.userData.groundOffsetY as number,
+    item.groundPos[2]
+  );
+}
 
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = THREE.MathUtils.clamp((x - edge0) / Math.max(1e-5, edge1 - edge0), 0, 1);
@@ -296,8 +354,51 @@ export function applyCharacterSecondaryAnim(
   parts.legPivotR.position.z = 0;
 
   const isDrinkAction = action === 'drink_cup' || action === 'sit_drink';
+  const heldList = parts.heldAccessories ?? [];
+  const rightHeldItems = heldList.filter((h) => h.side === 'R');
+  const leftHeldItems = heldList.filter((h) => h.side === 'L');
+  const hasRightHeld = rightHeldItems.length > 0;
+
+  // Enforce physically consistent free-hand / ground-placed prop rules across ALL actions:
+  // - idle / talk / walk: keep equipped items in hand
+  // - wave / salute: set down right-hand item on floor so hand doesn't smash prop into face
+  // - clap / arms_crossed / flex_muscles / boxing_punch / cry / dizzy: set down BOTH hands' items
+  // - martial_stance: keep combat weapons/shield in hand, set down everyday items
+  // - drink_cup / sit_drink: right-hand item is physically placed down on floor BEFORE holding cup!
+  if (!isDrinkAction) {
+    for (const item of heldList) {
+      let mode: 'in_hand' | 'on_ground' = 'in_hand';
+      if (
+        action === 'clap' ||
+        action === 'arms_crossed' ||
+        action === 'flex_muscles' ||
+        action === 'boxing_punch' ||
+        action === 'cry' ||
+        action === 'dizzy'
+      ) {
+        mode = 'on_ground';
+      } else if ((action === 'wave' || action === 'salute') && item.side === 'R') {
+        mode = 'on_ground';
+      } else if (action === 'martial_stance' && !MARTIAL_COMBAT_PROPS.has(item.id)) {
+        mode = 'on_ground';
+      }
+      placeHeldAccessory(item, mode, parts.groundPropsGroup, parts.root);
+    }
+  } else {
+    // When sitting to drink, place any left-hand item (shield/book/fan) cleanly on the floor beside left foot
+    // so it never clips into the character's lap or stool!
+    for (const item of leftHeldItems) {
+      placeHeldAccessory(
+        item,
+        action === 'sit_drink' ? 'on_ground' : 'in_hand',
+        parts.groundPropsGroup,
+        parts.root
+      );
+    }
+  }
+
   if (parts.actionCupGroup) {
-    parts.actionCupGroup.visible = isDrinkAction;
+    parts.actionCupGroup.visible = isDrinkAction && !hasRightHeld;
   }
   if (!isDrinkAction) {
     parts.applyFaceViseme?.(null);
@@ -379,20 +480,24 @@ export function applyCharacterSecondaryAnim(
     if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -0.22;
     bodySpeed = 0.28;
   } else if (isDrinkAction) {
-    // 5-PHASE STRICT BIOMECHANICAL TEACUP DRINKING (150-frame / 5.0s deterministic cycle):
-    // 1. [0.00..0.14] Anticipate & glance down at level cup in front of waist/belly
-    // 2. [0.14..0.36] Curved upright lift strictly outside belly & head (cup strictly level 0° tilt!)
-    // 3. [0.36..0.62] Lip contact + synchronized cup tilt (-0.52 rad) + head tilt back (-0.15 rad) + 'UW' sip viseme + liquid lowers
-    // 4. [0.62..0.74] Level cup BACK to 0° BEFORE pulling away + gentle swallow nod
-    // 5. [0.74..1.00] Upright lowering along clearance arc & settle
-    const cycleFrames = 150;
+    // STRICT BIOMECHANICAL TEACUP DRINKING:
+    // If character is holding a right-hand accessory (club, spear, cane, umbrella, lantern, wrench):
+    //   Phase 0 [0.00..0.22] Reach down & set held item cleanly onto floor y=0 (cup NOT in hand yet!)
+    //   Phase 1..5 [0.22..0.86] Free-hand cup lift -> sip -> level -> lower (held item rests on floor!)
+    //   Phase 6 [0.86..1.00] Set cup aside & pick held item cleanly back up (seamless loop!)
+    // Otherwise: standard 150-frame 5-phase drinking cycle.
+    const cycleFrames = hasRightHeld ? 195 : 150;
     const normFrame = ((frame % cycleFrames) + cycleFrames) % cycleFrames;
-    const u = normFrame / cycleFrames;
+    const rawCycleU = normFrame / cycleFrames;
 
     // Sitting posture for `sit_drink`: crisp ~86° thigh bend, vertical shins, hips shifted back over stool, soles on y=0
+    let activeHipY = pelvisY;
+    let activeHipZ = 0;
     if (action === 'sit_drink') {
       sitFactor = 1.0;
       const sit = computeWorkshopSitMetrics(resolved);
+      activeHipY = sit.seatedPelvisY;
+      activeHipZ = sit.hipBackZ;
       parts.hipPivot.position.y = sit.seatedPelvisY;
       parts.hipPivot.position.z = sit.hipBackZ;
       parts.legPivotL.position.y = sit.seatedPelvisY;
@@ -404,6 +509,110 @@ export function applyCharacterSecondaryAnim(
       if (parts.kneePivotL) parts.kneePivotL.rotation.x = sit.sitTheta;
       if (parts.kneePivotR) parts.kneePivotR.rotation.x = sit.sitTheta;
     }
+
+    // Handle Put-Down (Phase 0) & Pick-Back-Up (Phase 6) when holding a right-hand prop:
+    // Guarantees ZERO frames where handR holds BOTH an equipped prop AND the teacup!
+    if (hasRightHeld && (rawCycleU < 0.22 || rawCycleU >= 0.86)) {
+      const isPutDown = rawCycleU < 0.22;
+      const phaseU = isPutDown ? rawCycleU / 0.22 : (rawCycleU - 0.86) / 0.14;
+      const onGroundNow = isPutDown ? phaseU >= 0.56 : phaseU < 0.52;
+
+      for (const item of rightHeldItems) {
+        placeHeldAccessory(
+          item,
+          onGroundNow ? 'on_ground' : 'in_hand',
+          parts.groundPropsGroup,
+          parts.root
+        );
+      }
+      if (parts.actionCupGroup) {
+        parts.actionCupGroup.visible = false;
+      }
+
+      // Smooth reach-down-to-floor & return envelope (peaks at handoff moment ~0.54)
+      const reachDownEnv =
+        phaseU < 0.54
+          ? smoothstep(0.0, 0.54, phaseU)
+          : 1 - smoothstep(0.54, 1.0, phaseU);
+
+      const primaryDrop = rightHeldItems[0]!.groundPos;
+      const torsoLeanDelta = reachDownEnv * (action === 'sit_drink' ? 0.26 : 0.34);
+      const torsoYaw = -0.24 * reachDownEnv;
+      const torsoRoll = -0.14 * reachDownEnv;
+      parts.hipPivot.rotation.set(baseLean + torsoLeanDelta, torsoYaw, torsoRoll);
+      parts.headPivot.rotation.set(0.28 * reachDownEnv, -0.22 * reachDownEnv, headTiltRad);
+
+      const readyX = Math.max(0.22, baseArmR[0] + 0.08);
+      const readyY = Math.max(0.06, torsoH * 0.26);
+      const readyZ = 0.24;
+      const dropLocalX = primaryDrop[0];
+      const dropLocalY = Math.max(-activeHipY + 0.14, 0.18 - activeHipY);
+      const dropLocalZ = primaryDrop[2] - activeHipZ;
+
+      _dropTargetHip.set(
+        THREE.MathUtils.lerp(readyX, dropLocalX, reachDownEnv),
+        THREE.MathUtils.lerp(readyY, dropLocalY, reachDownEnv),
+        THREE.MathUtils.lerp(readyZ, dropLocalZ, reachDownEnv)
+      );
+
+      const rawUpperLen = parts.elbowPivotR ? parts.elbowPivotR.position.length() : armLen * 0.5;
+      const rawLowerLen = parts.elbowPivotR ? parts.handGroupR.position.length() : armLen * 0.5;
+      const rawTotalArm = Math.max(0.08, rawUpperLen + rawLowerLen);
+      _targetR.copy(_dropTargetHip).sub(parts.armPivotR.position);
+      const reqDist = _targetR.length();
+      const reachScale =
+        reqDist > rawTotalArm * 0.92
+          ? THREE.MathUtils.clamp(reqDist / (rawTotalArm * 0.92), 1.0, 2.55)
+          : 1.0;
+      parts.armPivotR.scale.setScalar(reachScale);
+      parts.handGroupR.scale.setScalar(1 / reachScale);
+      _poleR.set(0.62, -0.35, -0.58);
+      applyCurvedArmIK(
+        parts.armPivotR,
+        parts.elbowPivotR,
+        parts.handGroupR,
+        _targetR,
+        1,
+        _poleR,
+        reachScale
+      );
+
+      // Counterbalance left arm cleanly
+      const upperLenL = parts.elbowPivotL ? parts.elbowPivotL.position.length() : armLen * 0.5;
+      const lowerLenL = parts.elbowPivotL ? parts.handGroupL.position.length() : armLen * 0.5;
+      if (action === 'sit_drink') {
+        _targetL.set(0.06, -(upperLenL + lowerLenL) * 0.52, (upperLenL + lowerLenL) * 0.48);
+        _poleL.set(-0.62, -0.55, -0.52);
+        applyCurvedArmIK(
+          parts.armPivotL,
+          parts.elbowPivotL,
+          parts.handGroupL,
+          _targetL,
+          -1,
+          _poleL,
+          1.0
+        );
+      } else {
+        parts.armPivotL.rotation.set(-0.08, 0.04, -0.14 - reachDownEnv * 0.14);
+        if (parts.elbowPivotL) parts.elbowPivotL.rotation.x = -0.24;
+      }
+
+      parts.applyFaceViseme?.(null);
+      bodySpeed = 0.26;
+    } else {
+      // Drinking window: ALL right-hand items are guaranteed resting on floor y = 0, handR is free for cup!
+      if (hasRightHeld) {
+        for (const item of rightHeldItems) {
+          placeHeldAccessory(item, 'on_ground', parts.groundPropsGroup, parts.root);
+        }
+      }
+      if (parts.actionCupGroup) {
+        parts.actionCupGroup.visible = true;
+      }
+
+      const u = hasRightHeld
+        ? THREE.MathUtils.clamp((rawCycleU - 0.22) / 0.64, 0, 1)
+        : rawCycleU;
 
     // Read cup local center from buildCharacter userData so math always matches geometry
     const storedCenter = parts.actionCupGroup?.userData.cupCenterLocal as
@@ -625,6 +834,7 @@ export function applyCharacterSecondaryAnim(
 
     parts.applyFaceViseme?.(activeViseme);
     bodySpeed = 0.22;
+    }
   } else if (action === 'cry') {
     // Expressive sobbing heave + alternating hands wiping tears + shoulder shiver
     const sob = Math.abs(Math.sin(t * 7.2));

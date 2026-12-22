@@ -7,10 +7,11 @@
 
 import type { Shot, ShotPlan } from '../../studio-core/src/schemas';
 
-export type SceneTransitionType = 'cut' | 'fade' | 'wipe';
+export type SceneTransitionType = 'cut' | 'fade' | 'wipe' | 'dissolve';
 
-/** Default transition duration (0.40s = 12 frames @ 30fps, inside 0.35s–0.45s spec) */
+/** Default transition duration (0.40s = 12 frames @ 30fps, inside 0.35s–0.45s spec; dissolve uses 0.65s montage overlap) */
 export const DEFAULT_TRANSITION_DURATION_SEC = 0.4;
+export const DISSOLVE_TRANSITION_DURATION_SEC = 0.65;
 
 export interface ResolvedShotTransition {
   active: boolean;
@@ -63,11 +64,14 @@ export function resolveShotTransition(
 
   const prevShot = plan.shots[shotIndex - 1]!;
   const fps = Math.max(1, plan.fps || 30);
-  const clampedDur = Math.max(0.35, Math.min(0.45, durationSec));
+  const clampedDur =
+    type === 'dissolve'
+      ? Math.max(0.45, Math.min(0.85, durationSec === DEFAULT_TRANSITION_DURATION_SEC ? DISSOLVE_TRANSITION_DURATION_SEC : durationSec))
+      : Math.max(0.35, Math.min(0.45, durationSec));
   const shotSpanFrames = Math.max(1, shot.time.end_frame - shot.time.start_frame);
   const transitionFrames = Math.max(
     4,
-    Math.min(Math.floor(shotSpanFrames * 0.45), Math.round(clampedDur * fps))
+    Math.min(Math.floor(shotSpanFrames * (type === 'dissolve' ? 0.55 : 0.45)), Math.round(clampedDur * fps))
   );
 
   const localFrame = frame - shot.time.start_frame;
@@ -124,11 +128,12 @@ export function compositeSceneTransition(
     return;
   }
 
-  if (type === 'fade') {
+  if (type === 'fade' || type === 'dissolve') {
     ctx.save();
     ctx.globalAlpha = 1;
     ctx.drawImage(outgoingSource, 0, 0, width, height);
-    ctx.globalAlpha = p;
+    // Montage dissolve keeps both frames richly visible in the middle band (subtle S-curve overlap)
+    ctx.globalAlpha = type === 'dissolve' ? 0.5 - 0.5 * Math.cos(Math.PI * p) : p;
     ctx.drawImage(incomingSource, 0, 0, width, height);
     ctx.restore();
     return;

@@ -71,7 +71,7 @@ describe('Agent Script Guide, Runtime Manifest & Script-to-Plan Pipeline', () =>
       voiceProfiles: voiceProfilesJson,
     });
     expect(data.props.length).toBe(38);
-    expect(data.verbs.length).toBe(44);
+    expect(data.verbs.length).toBe(60);
     expect(data.cameras.length).toBe(9);
     expect(data.objects3d.length).toBeGreaterThanOrEqual(118);
     expect(data.scenes.length).toBeGreaterThanOrEqual(17);
@@ -205,7 +205,7 @@ highlights:
   it('validates all 36 canonical 3D scenes and parses War, Prehistoric & Ocean scripts with zero errors', async () => {
     const { ALL_SCENE_SPECS_V3 } = await import('../../src/scene/specs');
     const { validateSceneSpecV3 } = await import('../../src/scene/SceneSpec');
-    expect(ALL_SCENE_SPECS_V3).toHaveLength(36);
+    expect(ALL_SCENE_SPECS_V3).toHaveLength(37);
     for (const sceneSpec of ALL_SCENE_SPECS_V3) {
       expect(validateSceneSpecV3(sceneSpec).valid, `scene ${sceneSpec.id} must validate`).toBe(true);
     }

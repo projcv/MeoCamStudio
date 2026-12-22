@@ -41,6 +41,7 @@ export const CANONICAL_SCENE_IDS = [
   'quan_pho_dem',
   'tiem_tap_hoa_vn',
   'ben_do_que',
+  'endless_highway',
 ] as const;
 
 export type CanonicalSceneId = (typeof CANONICAL_SCENE_IDS)[number];
@@ -144,6 +145,11 @@ export const SCENE_ID_ALIASES: Readonly<Record<string, CanonicalSceneId>> = {
   ben_do: 'ben_do_que',
   ben_song_que: 'ben_do_que',
   ferry_landing_vn: 'ben_do_que',
+  endless_highway: 'endless_highway',
+  open_highway: 'endless_highway',
+  rural_highway: 'endless_highway',
+  country_road: 'endless_highway',
+  duong_cao_toc: 'endless_highway',
 };
 
 /** Strictly resolves any scene id/alias to CanonicalSceneId; throws on invalid id (Rule 5). */
@@ -219,6 +225,7 @@ export const SCENE_TOKENS = {
     quan_pho_dem: { w: 8.4, h: 3.4, peakH: 3.6, d: 6.8 },
     tiem_tap_hoa_vn: { w: 7.8, h: 3.3, peakH: 3.5, d: 6.4 },
     ben_do_que: { w: 22.0, h: 4.4, peakH: 5.8, d: 22.0 },
+    endless_highway: { w: 24.0, h: 5.6, peakH: 7.4, d: 24.0 },
   },
 
   /** Architectural detailing constants (B2 & B4) */

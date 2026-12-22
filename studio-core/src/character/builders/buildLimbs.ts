@@ -50,9 +50,10 @@ function mergeParts(geoms) {
 function buildHandGeometryGroup(resolved, side) {
 	const g = new Group();
 	g.name = side < 0 ? "hand_L_group" : "hand_R_group";
+	const isCapsule = resolved.spec.rigStyle === "capsule_noodle";
 	const { palmScale, thumbAngleDeg, fingerMode } = resolved.hands.params;
-	const r = .072 * resolved.derived.limbScale;
-	const skinMat = createCharacterToonMat(resolved.spec.palette.skin);
+	const r = (isCapsule ? .086 : .072) * resolved.derived.limbScale;
+	const skinMat = createCharacterToonMat(isCapsule ? "#f8fafc" : resolved.spec.palette.skin);
 	const parts = [];
 	const palmGeom = new SphereGeometry(r, 8, 6);
 	palmGeom.scale(palmScale[0], palmScale[1], palmScale[2]);
@@ -225,13 +226,20 @@ export function buildLimbs(resolved) {
 		const flare = (1 - st) * resolved.outfit.params.hemFlare * .28;
 		maxBodyShellR = Math.max(maxBodyShellR, sampleBodyProfileRadius(profile, st) + shellOff + flare);
 	}
+	const isCapsule = resolved.spec.rigStyle === "capsule_noodle";
+	const noodleMat = createCharacterToonMat("#1e1e26");
+	const noodleCuffMat = createCharacterToonMat(resolved.spec.palette.accent);
 	const buildOneArm = (side) => {
 		const pivot = new Group();
 		pivot.name = side < 0 ? "arm_L_pivot" : "arm_R_pivot";
-		pivot.position.set(side * shoulderX, shoulderYLocal, 0);
-		const requiredClearance = Math.max(0, maxBodyShellR - shoulderX) + armR * (isMuscular ? 1.85 : 1.45);
-		const elbowOutX = Math.max(.155, requiredClearance + .045);
-		const handOutX = Math.max(.185, requiredClearance + .075);
+		const capMidR = sampleBodyProfileRadius(profile, .52);
+		const capBodyR = Math.max(.22, Math.min(.36, capMidR * .92)) + .018;
+		const effShoulderX = isCapsule ? capBodyR * .96 : shoulderX;
+		const effShoulderY = isCapsule ? torsoH * .72 : shoulderYLocal;
+		pivot.position.set(side * effShoulderX, effShoulderY, 0);
+		const requiredClearance = Math.max(0, maxBodyShellR - effShoulderX) + armR * (isMuscular ? 1.85 : 1.45);
+		const elbowOutX = isCapsule ? Math.max(.14, armR * 3.8) : Math.max(.155, requiredClearance + .045);
+		const handOutX = isCapsule ? Math.max(.19, armR * 4.8) : Math.max(.185, requiredClearance + .075);
 		const curve = new QuadraticBezierCurve3(
 			new Vector3(0, 0, 0),
 			new Vector3(side * elbowOutX, -armLen * .46, .035),
@@ -248,6 +256,43 @@ export function buildLimbs(resolved) {
 		elbowPivot.name = side < 0 ? "elbow_L_pivot" : "elbow_R_pivot";
 		elbowPivot.position.copy(elbowPt);
 		pivot.add(elbowPivot);
+		if (isCapsule) {
+			const noodleR = .044 * limbScale;
+			const upperNoodleParts = [
+				new TubeGeometry(upperCurve, 10, noodleR, 10, false),
+				new SphereGeometry(noodleR * 1.15, 10, 8)
+			];
+			const upperNoodle = new Mesh(mergeParts(upperNoodleParts), noodleMat);
+			upperNoodle.name = side < 0 ? "arm_upper_L" : "arm_upper_R";
+			upperNoodle.castShadow = true;
+			pivot.add(upperNoodle);
+			const wristPt = lowerCurve.getPoint(.92);
+			const cuffGeo = new TorusGeometry(noodleR * 1.16, noodleR * .28, 6, 12);
+			cuffGeo.rotateX(Math.PI * .5);
+			cuffGeo.translate(wristPt.x, wristPt.y, wristPt.z);
+			const lowerNoodleParts = [
+				new TubeGeometry(lowerCurve, 10, noodleR * .96, 10, false),
+				new SphereGeometry(noodleR * 1.06, 10, 8),
+				cuffGeo
+			];
+			const lowerNoodle = new Mesh(mergeParts(lowerNoodleParts), noodleMat);
+			lowerNoodle.name = side < 0 ? "arm_tube_L" : "arm_tube_R";
+			lowerNoodle.castShadow = true;
+			elbowPivot.add(lowerNoodle);
+			const sleeveGroup = new Group();
+			sleeveGroup.name = side < 0 ? "sleeve_L_group" : "sleeve_R_group";
+			elbowPivot.add(sleeveGroup);
+			const handGroup = buildHandGeometryGroup(resolved, side);
+			handGroup.position.copy(handLocal);
+			elbowPivot.add(handGroup);
+			armsGroup.add(pivot);
+			return {
+				pivot,
+				elbowPivot,
+				handGroup,
+				sleeveGroup
+			};
+		}
 		if (!(sleeveStyle === "long" || sleeveStyle === "wide")) {
 			if (sleeveStyle === "none") {
 				const bareCapGeo = new SphereGeometry(armR * (isMuscular ? 1.82 : 1.5), 12, 8);
@@ -384,6 +429,57 @@ export function buildLimbs(resolved) {
 		kneePivot.name = side < 0 ? "knee_L_pivot" : "knee_R_pivot";
 		kneePivot.position.set(0, -halfLeg, 0);
 		pivot.add(kneePivot);
+		if (isCapsule) {
+			const noodleLegR = .048 * limbScale;
+			const thighParts = [
+				new CylinderGeometry(noodleLegR * 1.06, noodleLegR, halfLeg + .04, 12),
+				new SphereGeometry(noodleLegR * 1.08, 10, 8)
+			];
+			thighParts[0].translate(0, -halfLeg * .5 + .01, 0);
+			thighParts[1].translate(0, -halfLeg, 0);
+			const thighMesh = new Mesh(mergeParts(thighParts), noodleMat);
+			thighMesh.name = side < 0 ? "leg_thigh_L" : "leg_thigh_R";
+			thighMesh.castShadow = true;
+			pivot.add(thighMesh);
+			const shinGeo = new CylinderGeometry(noodleLegR, noodleLegR * .94, halfLeg + .02, 12);
+			shinGeo.translate(0, -halfLeg * .5, 0);
+			const shinMesh = new Mesh(shinGeo, noodleMat);
+			shinMesh.name = side < 0 ? "leg_mesh_L" : "leg_mesh_R";
+			shinMesh.castShadow = true;
+			kneePivot.add(shinMesh);
+			// Sleek 1-draw-call rounded pill shoe grounded flush at y = 0
+			const footGroup = new Group();
+			footGroup.name = side < 0 ? "foot_L_group" : "foot_R_group";
+			const fwP = resolved.footwear.params;
+			const shoeW = Math.max(.13, fwP.footWidth * limbScale * 1.04);
+			const shoeH = Math.max(.085, soleHeight);
+			const shoeLen = Math.max(.22, fwP.footLength * limbScale * 1.06);
+			const shoeMat = createCharacterToonMat(
+				fwP.colorMode === "skin"
+					? resolved.spec.palette.skin
+					: fwP.colorMode === "secondary"
+						? resolved.spec.palette.secondary
+						: fwP.fixedColor ?? "#262630"
+			);
+			const soleBase = new CylinderGeometry(shoeW * .48, shoeW * .5, shoeH * .55, 14);
+			soleBase.scale(1, 1, shoeLen / Math.max(.08, shoeW));
+			soleBase.translate(0, shoeH * .275, shoeLen * .16);
+			const toeDome = new SphereGeometry(shoeW * .48, 12, 8, 0, Math.PI * 2, 0, Math.PI * .52);
+			toeDome.scale(1, (shoeH * .72) / Math.max(.04, shoeW * .48), shoeLen / Math.max(.08, shoeW));
+			toeDome.translate(0, shoeH * .44, shoeLen * .16);
+			const shoeMesh = new Mesh(mergeParts([soleBase, toeDome]), shoeMat);
+			shoeMesh.name = side < 0 ? "foot_upper_L" : "foot_upper_R";
+			shoeMesh.castShadow = true;
+			footGroup.add(shoeMesh);
+			footGroup.position.set(0, -halfLeg - soleHeight, 0);
+			kneePivot.add(footGroup);
+			legsGroup.add(pivot);
+			return {
+				pivot,
+				kneePivot,
+				footGroup
+			};
+		}
 		if (!(lowerStyle === "robe_floor")) {
 			const tuckOffset = fw.shaftHeight > .12 ? Math.min(legLen * .32, fw.shaftHeight * .72) : 0;
 			const topR = effectiveLegR * 1.06;

@@ -5,7 +5,7 @@ import { ALL_SCENE_SPECS_V3 } from '../../src/scene/specs';
 
 describe('Scene V3 3D geometric invariants across all 36 scenes', () => {
   it('builds all 36 scenes cleanly with valid finite geometry and no inverted gable roofs', () => {
-    expect(ALL_SCENE_SPECS_V3.length).toBe(36);
+    expect(ALL_SCENE_SPECS_V3.length).toBe(37);
 
     let gableRoofPlaneCount = 0;
 

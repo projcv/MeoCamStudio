@@ -44,8 +44,15 @@ import { setGlobalRendererMaxAnisotropy } from '../../studio-core/src/engine/tex
 import {
   CinematicCameraController,
   collectSceneCameraObstacles,
+  resolveActiveCameraBeat,
   type SceneCameraObstacles,
 } from '../../studio-core/src/engine/CinematicCameraController';
+import {
+  evaluateObjectCollisions,
+  evaluatePathMotion,
+  type DynamicColliderBody,
+} from '../../studio-core/src/engine/physics/PathTrafficPhysics3D';
+import { applyStatefulSubPartAnimation } from '../../studio-core/src/engine/props/DiegeticSurface3D';
 import { WorkshopStage3D } from '../../studio-core/src/engine/creator/WorkshopStage3D';
 import { OcclusionFadeController } from '../../studio-core/src/engine/creator/occlusionFade';
 import {
@@ -57,10 +64,15 @@ import {
   type WorkshopCameraPose,
 } from '../../studio-core/src/engine/creator/workshopCamera';
 import { Fx2dLayer, type ActiveFx2dRequest } from '../../studio-core/src/engine/fx2d';
+import { ParticleFX3D, type ParticleFx3dRequest } from '../../studio-core/src/engine/fx/ParticleFX3D';
+import { resolveAssetWorldAnchors } from '../../studio-core/src/engine/interaction/propAnchors';
+import type { RigStyleId } from '../../studio-core/src/registry/enums';
 import {
   evaluateInteractionSequence,
+  worldToShoulderLocal,
   type SeatTargetSpec,
 } from '../../studio-core/src/engine/interaction/verbs';
+import { solveTwoBoneArmIK } from '../../studio-core/src/engine/rig/ik';
 import { LightingRig3D } from '../../studio-core/src/engine/LightingRig3D';
 import { WeatherController3D } from '../../studio-core/src/engine/environment/WeatherController3D';
 import { LightingController3D } from '../../studio-core/src/engine/environment/LightingController3D';
@@ -154,6 +166,7 @@ export interface LookDevSettings {
   lineBoil: boolean;
   fx2d: boolean;
   postFx: boolean;
+  rigStyle?: 'auto' | RigStyleId;
 }
 
 export interface RenderTelemetry {
@@ -413,9 +426,11 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
       practicalLight.visible = false;
       scene.add(practicalLight);
 
-      // Procedural 2D FX Billboard Layer
+      // Procedural 2D FX Billboard Layer + Deterministic 3D Particle FX Engine
       const fxLayer = new Fx2dLayer();
       scene.add(fxLayer.group);
+      const particleFx3d = new ParticleFX3D();
+      scene.add(particleFx3d.group);
 
       // Dedicated isolated Studio Stage & Context Occlusion Fade controller for Character Workshop
       const workshopStage = new WorkshopStage3D();
@@ -519,25 +534,34 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
       let lastMeterToStage = 1;
       const lastStageCenter = new THREE.Vector3();
 
-      const getOrBuildActor = (speakerId: string, tier: QualityTier): Actor3DRig => {
+      const getOrBuildActor = (
+        speakerId: string,
+        tier: QualityTier,
+        rigStyle: RigStyleId = 'chibi_classic',
+        rigStyleForced = false
+      ): Actor3DRig => {
         const customMatch = propsRef.current.customCharacters?.find(
           (c) => c.spec.id === speakerId
         );
+        const resolvedRigStyle: RigStyleId =
+          !rigStyleForced && customMatch?.spec.rigStyle
+            ? customMatch.spec.rigStyle
+            : rigStyle;
         let spec: CharacterSpec;
         let cacheKey = speakerId;
 
         if (customMatch) {
           spec = workshopSpecToStageSpec(customMatch.spec);
-          cacheKey = `${spec.id}:${spec.body.type}:${spec.palette.primary}:${spec.palette.skin}:${spec.hair_or_hat.id}:${spec.outfit.top}:${spec.accessories.join(',')}`;
+          cacheKey = `${spec.id}:${spec.body.type}:${spec.palette.primary}:${spec.palette.skin}:${spec.hair_or_hat.id}:${spec.outfit.top}:${spec.accessories.join(',')}:${resolvedRigStyle}`;
         } else {
           const archMatch = CHARACTER_ARCHETYPES.find((a) => a.id === speakerId);
           if (archMatch) {
             spec = workshopSpecToStageSpec(archMatch);
-            cacheKey = `${spec.id}:arch:${spec.body.type}:${spec.hair_or_hat.id}:${spec.outfit.top}`;
+            cacheKey = `${spec.id}:arch:${spec.body.type}:${spec.hair_or_hat.id}:${spec.outfit.top}:${resolvedRigStyle}`;
           } else {
             const presetMatch = CHARACTER_PRESETS.find((c) => c.id === speakerId);
             spec = presetMatch ?? getCharacterSpecById(speakerId);
-            cacheKey = spec.id;
+            cacheKey = `${spec.id}:${resolvedRigStyle}`;
           }
         }
 
@@ -550,6 +574,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             isHost: spec.archetype === 'cat_host',
             qualityTier: tier,
             spec,
+            rigStyle: resolvedRigStyle,
           });
           rig.root.visible = false;
           actorsRoot.add(rig.root);
@@ -562,6 +587,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
       let customWorkshopBuilt: BuiltCharacter | null = null;
       let customWorkshopSignature = '';
       let workshopAnimFrame = 0;
+      let lastWorkshopActionMode = '';
       let sceneV3AnimFrame = 0;
       let lastWorkshopCharId = '';
       let lastWorkshopFitTrigger = -1;
@@ -820,6 +846,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           }
           customWorkshopBuilt.root.rotation.set(0, yawRad, 0);
 
+          if (lastWorkshopActionMode !== wp.actionMode) {
+            lastWorkshopActionMode = wp.actionMode;
+            workshopAnimFrame = 0;
+          }
           const activeAnimFrame = wp.actionMode === 'idle' ? 0 : workshopAnimFrame;
           customWorkshopBuilt.applyAction(activeAnimFrame, wp.actionMode, 0.25);
           const workshopExpr =
@@ -932,6 +962,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           }
 
           fxLayer.update([], frame, tier, 'char_preview');
+          particleFx3d.clear();
           renderer.render(scene, camera);
 
           const grounding = assertCharacterGrounded(customWorkshopBuilt.animParts);
@@ -1617,6 +1648,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           }
 
           fxLayer.update([], frame, tier, 'scene_preview');
+          particleFx3d.clear();
           renderer.render(scene, camera);
           return;
         }
@@ -1743,54 +1775,25 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             oil_lamp: [centerRef[0] - 0.22, 0.74, centerRef[2] - 0.3],
             open_book: [centerRef[0] + 0.08, 0.72, centerRef[2] - 0.28],
           };
+          // Register ALL real V3 scene props into stagePropWorldPositions & stageMarksWorld
+          // so `act=walk_to(...)`, `pick_up(...)`, `hide_behind(...)`, `strike(...)`, `look_at(...)` target real geometry!
+          for (const sp of activeBuiltV3.spec.props) {
+            const propH = sp.dimsM ? Math.max(0.16, sp.dimsM[1] * 0.75) : 0.42;
+            const pWorld: readonly [number, number, number] = [
+              sp.posM[0],
+              sp.posM[1] + propH,
+              sp.posM[2],
+            ];
+            if (sp.id) {
+              stagePropWorldPositions[sp.id] = pWorld;
+              if (!stageMarksWorld[sp.id]) stageMarksWorld[sp.id] = [sp.posM[0], sp.posM[1], sp.posM[2]];
+            }
+            if (sp.meshKind && !stagePropWorldPositions[sp.meshKind]) {
+              stagePropWorldPositions[sp.meshKind] = pWorld;
+              if (!stageMarksWorld[sp.meshKind]) stageMarksWorld[sp.meshKind] = [sp.posM[0], sp.posM[1], sp.posM[2]];
+            }
+          }
         }
-
-        // Stepped "on twos" quantization applied BEFORE IK & prop attachment (Section 2A.4)
-        const fastWindows =
-          shot.action === 'shock_jump'
-            ? [{ startFrame: shot.time.start_frame, endFrame: shot.time.start_frame + 7 }]
-            : undefined;
-        const actorFrame = resolveActorSampleFrame(frame, {
-          enabled: p.lookDev.steppedTwos,
-          fastWindows,
-        });
-
-        // Primary speaker rig
-        const primaryActor = getOrBuildActor(shot.speaker, tier);
-        primaryActor.root.visible = true;
-        primaryActor.root.scale.setScalar(stageScale);
-        primaryActor.setDirectionalShadow(stageKeyDir);
-        primaryActor.setFaceFillForLighting(activeFaceLightingKey);
-
-        // Resolve partner mark early so `look_at(partnerId)`, `point_at(partnerId)`, and `hand_over` target the real partner!
-        const hasPartner = Boolean(shot.partner && shot.partner !== shot.speaker);
-        const stagePartnerMark =
-          stageMarksWorld.partner ?? ([1.35 * stageScale, 0, 0.1 * stageScale] as const);
-        const enrichedStageMarks: Record<string, readonly [number, number, number]> =
-          hasPartner && shot.partner
-            ? {
-                ...stageMarksWorld,
-                partner: [stagePartnerMark[0], 1.35 * stageScale, stagePartnerMark[2]],
-                [shot.partner]: [stagePartnerMark[0], 1.35 * stageScale, stagePartnerMark[2]],
-              }
-            : stageMarksWorld;
-
-        // Evaluate v2 pure interaction sequence (`act=`) if present
-        const hasActSteps = (shot.act?.length ?? 0) > 0;
-        const interactionState = hasActSteps
-          ? evaluateInteractionSequence({
-              frame: actorFrame,
-              shotStartFrame: shot.time.start_frame,
-              shotEndFrame: shot.time.end_frame,
-              steps: shot.act!,
-              stageMarks: enrichedStageMarks,
-              propScenePositions: stagePropWorldPositions,
-              seatTargets: stageSeatTargets,
-              obstacles: stageNavObstacles,
-              partnerPos: hasPartner ? stagePartnerMark : undefined,
-              actorWorldScale: stageScale,
-            })
-          : null;
 
         const defaultCenter = stageMarksWorld.center ?? [0, 0, 0.25 * stageScale];
         const meterToStage = stageScale / Math.max(0.1, meterScale);
@@ -1831,11 +1834,34 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           weatherController.group.visible = false;
         }
 
-        // Synchronize 3D Shared Asset Library cache & evaluate 3D character ↔ object interactions
+        // Synchronize 3D Shared Asset Library cache BEFORE evaluateInteractionSequence so `act=` verbs
+        // (`pick_up`, `roll`, `strike`, `hide_behind`, `sit`, `look_at`) share the EXACT world anchors of placed 3D objects!
         placedAssets3DGroup.visible = true;
         placedAssets3DGroup.position.set(defaultCenter[0], 0, defaultCenter[2]);
 
         const assetCatalogMap = p.assetById;
+        const shotProgress01 = THREE.MathUtils.clamp(
+          stageShotLocalFrame / Math.max(1, stageShotTotalFrames - 1),
+          0,
+          1
+        );
+        interface ScriptedObjectRuntimeMeta {
+          hasMovePath: boolean;
+          moveDistM: number;
+          pitchRad: number;
+          rollRad: number;
+          wheelSpinRad?: number;
+          isMoving: boolean;
+          state?: string;
+          stateFrom?: number;
+          stateTo?: number;
+          label?: string;
+          screenLines?: readonly string[];
+          steerAngleRad?: number;
+        }
+        const scriptedMetaMap = new Map<string, ScriptedObjectRuntimeMeta>();
+        let totalPathImpactShake = 0;
+
         const scriptedPlacedList: PlacedSceneAsset[] = (shot.scene_objects ?? []).map((obj, idx) => {
           const validAnim = (
             [
@@ -1864,33 +1890,83 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           ).includes(obj.anim as AssetAnimationState)
             ? (obj.anim as AssetAnimationState)
             : 'idle';
-          const hasMovePath = obj.to_x !== undefined || obj.to_z !== undefined;
           const speedMul = Math.max(0.1, obj.speed ?? 1);
-          const rawMoveT = hasMovePath
-            ? THREE.MathUtils.clamp(
-                (stageShotLocalFrame / Math.max(1, stageShotTotalFrames - 1)) * speedMul,
-                0,
-                1
-              )
-            : 0;
-          const smoothMoveT = rawMoveT * rawMoveT * (3 - 2 * rawMoveT);
-          const targetX = obj.to_x ?? obj.x;
-          const targetZ = obj.to_z ?? obj.z;
-          const curWorldX = hasMovePath ? THREE.MathUtils.lerp(obj.x, targetX, smoothMoveT) : obj.x;
-          const curWorldZ = hasMovePath ? THREE.MathUtils.lerp(obj.z, targetZ, smoothMoveT) : obj.z;
-          const moveYawDeg =
-            hasMovePath && Math.hypot(targetX - obj.x, targetZ - obj.z) > 0.02
-              ? THREE.MathUtils.radToDeg(Math.atan2(targetX - obj.x, targetZ - obj.z))
-              : obj.rot_y;
+          const hasExplicitPath = Boolean(obj.path && obj.path.length >= 2);
+          const hasLinearMove = obj.to_x !== undefined || obj.to_z !== undefined;
+          const hasMovePath = hasExplicitPath || hasLinearMove;
+
+          let curWorldX = obj.x;
+          let curWorldY = obj.y;
+          let curWorldZ = obj.z;
+          let moveYawDeg = obj.rot_y;
+          let moveDistM = 0;
+          let pitchRad = 0;
+          let rollRad = 0;
+          let wheelSpinRad: number | undefined;
+          let isMovingNow = false;
+
+          if (hasExplicitPath || (hasLinearMove && (obj.brake_at !== undefined || obj.crash_at !== undefined))) {
+            const waypoints: readonly (readonly [number, number])[] = hasExplicitPath
+              ? obj.path!
+              : [
+                  [obj.x, obj.z],
+                  [obj.to_x ?? obj.x, obj.to_z ?? obj.z],
+                ];
+            const pathSample = evaluatePathMotion({
+              waypoints,
+              progress01: THREE.MathUtils.clamp(shotProgress01 * speedMul, 0, 1),
+              brakeAt: obj.brake_at,
+              crashAt: obj.crash_at,
+              groundY: obj.y,
+            });
+            curWorldX = pathSample.x;
+            curWorldY = pathSample.y;
+            curWorldZ = pathSample.z;
+            moveYawDeg = THREE.MathUtils.radToDeg(pathSample.yawRad);
+            moveDistM = pathSample.distanceM;
+            pitchRad = pathSample.pitchRad;
+            rollRad = pathSample.rollRad;
+            wheelSpinRad = pathSample.wheelSpinRad;
+            isMovingNow = pathSample.speedFactor01 > 0.05 || pathSample.isCrashing;
+            totalPathImpactShake = Math.max(totalPathImpactShake, pathSample.impactShakeImpulse);
+          } else if (hasLinearMove) {
+            const rawMoveT = THREE.MathUtils.clamp(shotProgress01 * speedMul, 0, 1);
+            const smoothMoveT = rawMoveT * rawMoveT * (3 - 2 * rawMoveT);
+            const targetX = obj.to_x ?? obj.x;
+            const targetZ = obj.to_z ?? obj.z;
+            curWorldX = THREE.MathUtils.lerp(obj.x, targetX, smoothMoveT);
+            curWorldZ = THREE.MathUtils.lerp(obj.z, targetZ, smoothMoveT);
+            const totalMoveDistM = Math.hypot(targetX - obj.x, targetZ - obj.z);
+            moveDistM = totalMoveDistM * smoothMoveT;
+            if (totalMoveDistM > 0.02) {
+              moveYawDeg = THREE.MathUtils.radToDeg(Math.atan2(targetX - obj.x, targetZ - obj.z));
+              isMovingNow = rawMoveT > 0.01 && rawMoveT < 0.99;
+            }
+          }
+
+          const instanceId = `script__${idx}__${obj.asset_id}`;
+          scriptedMetaMap.set(instanceId, {
+            hasMovePath,
+            moveDistM,
+            pitchRad,
+            rollRad,
+            wheelSpinRad,
+            isMoving: isMovingNow,
+            state: obj.state,
+            stateFrom: obj.state_from,
+            stateTo: obj.state_to,
+            label: obj.label,
+            screenLines: obj.screen_lines,
+          });
           return {
-            instanceId: `script__${idx}__${obj.asset_id}`,
+            instanceId,
             assetId: obj.asset_id,
             episodeSlug: '*',
             name: assetCatalogMap?.get(obj.asset_id)?.name ?? obj.asset_id,
             x: 50,
             y: 62,
             worldX: curWorldX,
-            worldY: obj.y,
+            worldY: curWorldY,
             worldZ: curWorldZ,
             rotationY: moveYawDeg,
             scale: obj.scale,
@@ -1922,6 +1998,9 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           worldPos: THREE.Vector3;
           yawRad: number;
           effectiveAnimState: AssetAnimationState;
+          hasMovePath: boolean;
+          moveDistM: number;
+          scriptedMeta?: ScriptedObjectRuntimeMeta;
         }> = [];
 
         if (assetCatalogMap && placedList.length > 0) {
@@ -1956,6 +2035,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               defaultCenter[2] + tf.worldZ * meterToStage
             );
             const yawRad = (tf.rotationY * Math.PI) / 180;
+            const moveInfo = scriptedMetaMap.get(placed.instanceId);
             visiblePlacedEntries.push({
               placed,
               asset,
@@ -1964,6 +2044,9 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               worldPos,
               yawRad,
               effectiveAnimState: placed.animationState,
+              hasMovePath: moveInfo?.hasMovePath ?? false,
+              moveDistM: moveInfo?.moveDistM ?? 0,
+              scriptedMeta: moveInfo,
             });
           }
         }
@@ -1975,6 +2058,119 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             placed3DCache.delete(instId);
           }
         });
+
+        // Multi-object proximity collision evaluation (e.g., moving vehicle striking cones/crates/cars)
+        const hasAnyMovingObject = visiblePlacedEntries.some((it) => it.scriptedMeta?.isMoving);
+        const collisionEval = hasAnyMovingObject
+          ? evaluateObjectCollisions(
+              visiblePlacedEntries
+                .filter((it) => it.placed.characterInteraction !== 'hold_in_hand')
+                .map(
+                  (it): DynamicColliderBody => ({
+                    id: it.placed.instanceId,
+                    x: it.tf.worldX,
+                    z: it.tf.worldZ,
+                    radiusM:
+                      it.asset.category === 'vehicles'
+                        ? 0.72 * it.tf.scale
+                        : Math.max(0.22, Math.min(0.55, it.built.interactHeight * 0.42 * it.tf.scale)),
+                    isMoving: Boolean(it.scriptedMeta?.isMoving),
+                    yawRad: it.yawRad,
+                  })
+                ),
+              shotProgress01
+            )
+          : null;
+        const collisionImpactShake = collisionEval?.maxImpactShake ?? 0;
+
+        // Inject ALL visible placed 3D objects into stagePropWorldPositions, stageMarksWorld, and stageSeatTargets
+        for (const item of visiblePlacedEntries) {
+          const interactY =
+            item.worldPos.y + Math.max(0.14, item.built.interactHeight * item.tf.scale * meterToStage);
+          const propAnchor: readonly [number, number, number] = [
+            item.worldPos.x,
+            interactY,
+            item.worldPos.z,
+          ];
+          const floorMark: readonly [number, number, number] = [
+            item.worldPos.x,
+            item.worldPos.y,
+            item.worldPos.z,
+          ];
+          stagePropWorldPositions[item.placed.assetId] = propAnchor;
+          stagePropWorldPositions[item.placed.instanceId] = propAnchor;
+          stageMarksWorld[item.placed.assetId] = floorMark;
+          stageMarksWorld[item.placed.instanceId] = floorMark;
+          if (item.built.seatHeight > 0.05) {
+            const seatHWorld = (item.built.seatHeight * item.tf.scale + item.tf.worldY) * meterToStage;
+            const seatSpec: SeatTargetSpec = {
+              pos: floorMark,
+              yaw: item.yawRad,
+              seatHeightWorldY: seatHWorld,
+              approachPos: [
+                item.worldPos.x + Math.sin(item.yawRad) * 0.48 * meterToStage,
+                0,
+                item.worldPos.z + Math.cos(item.yawRad) * 0.48 * meterToStage,
+              ],
+            };
+            stageSeatTargets[item.placed.assetId] = seatSpec;
+            stageSeatTargets[item.placed.instanceId] = seatSpec;
+          }
+        }
+
+        // Stepped "on twos" quantization applied BEFORE IK & prop attachment (Section 2A.4)
+        const fastWindows =
+          shot.action === 'shock_jump'
+            ? [{ startFrame: shot.time.start_frame, endFrame: shot.time.start_frame + 7 }]
+            : undefined;
+        const actorFrame = resolveActorSampleFrame(frame, {
+          enabled: p.lookDev.steppedTwos,
+          fastWindows,
+        });
+
+        // Resolve effective rig style (live UI override > episode frontmatter > classic chibi default)
+        const planForRig = renderOverrides?.plan ?? p.plan;
+        const rigStyleForced = Boolean(p.lookDev.rigStyle && p.lookDev.rigStyle !== 'auto');
+        const effectiveRigStyle: RigStyleId = rigStyleForced
+          ? (p.lookDev.rigStyle as RigStyleId)
+          : (planForRig.rig_style ?? 'chibi_classic');
+
+        // Primary speaker rig
+        const primaryActor = getOrBuildActor(shot.speaker, tier, effectiveRigStyle, rigStyleForced);
+        primaryActor.root.visible = true;
+        primaryActor.root.scale.setScalar(stageScale);
+        primaryActor.setDirectionalShadow(stageKeyDir);
+        primaryActor.setFaceFillForLighting(activeFaceLightingKey);
+
+        // Resolve partner mark early so `look_at(partnerId)`, `point_at(partnerId)`, and `hand_over` target the real partner!
+        const hasPartner = Boolean(shot.partner && shot.partner !== shot.speaker);
+        const stagePartnerMark =
+          stageMarksWorld.partner ?? ([1.35 * stageScale, 0, 0.1 * stageScale] as const);
+        const enrichedStageMarks: Record<string, readonly [number, number, number]> =
+          hasPartner && shot.partner
+            ? {
+                ...stageMarksWorld,
+                partner: [stagePartnerMark[0], 1.35 * stageScale, stagePartnerMark[2]],
+                [shot.partner]: [stagePartnerMark[0], 1.35 * stageScale, stagePartnerMark[2]],
+              }
+            : stageMarksWorld;
+
+        // Evaluate v2 pure interaction sequence (`act=`) with unified world anchors
+        const hasActSteps = (shot.act?.length ?? 0) > 0;
+        const interactionState = hasActSteps
+          ? evaluateInteractionSequence({
+              frame: actorFrame,
+              shotStartFrame: shot.time.start_frame,
+              shotEndFrame: shot.time.end_frame,
+              steps: shot.act!,
+              stageMarks: enrichedStageMarks,
+              propScenePositions: stagePropWorldPositions,
+              seatTargets: stageSeatTargets,
+              obstacles: stageNavObstacles,
+              partnerPos: hasPartner ? stagePartnerMark : undefined,
+              actorWorldScale: stageScale,
+            })
+          : null;
 
         // Accumulate 3D character ↔ object interaction overrides per target actor
         interface AssetActor3DOverride {
@@ -2012,6 +2208,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             handPose: 'open' | 'relaxed' | 'grip_small' | 'grip_handle' | 'point';
           };
           heldEntry?: (typeof visiblePlacedEntries)[number];
+          drivingHollowCabin?: boolean;
+          anchorTargetBuilt?: BuiltAsset3D;
         }
 
         const speaker3D: AssetActor3DOverride = {};
@@ -2059,13 +2257,39 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               handPose: 'grip_handle',
             };
           } else if (mode3D === 'drive') {
-            const cabinLift = Math.max(0, (item.built.seatHeight * item.tf.scale - 0.45) * meterToStage);
-            ov.position = new THREE.Vector3(item.worldPos.x, cabinLift, item.worldPos.z);
+            const hasHollowCabin = Boolean(item.built.parts.bodyGroup.userData.hasHollowCabin);
+            const driverSeatLocal = item.built.parts.bodyGroup.userData.driverSeatLocal as
+              | readonly [number, number, number]
+              | undefined;
+            if (hasHollowCabin && driverSeatLocal) {
+              // Mount actor directly onto the hollow cabin driver bucket seat in the moving vehicle's world frame!
+              const sx = driverSeatLocal[0] * item.tf.scale * meterToStage;
+              const sy = driverSeatLocal[1] * item.tf.scale * meterToStage;
+              const sz = driverSeatLocal[2] * item.tf.scale * meterToStage;
+              const cosY = Math.cos(item.yawRad);
+              const sinY = Math.sin(item.yawRad);
+              const seatWorldX = item.worldPos.x + sx * cosY + sz * sinY;
+              const seatWorldZ = item.worldPos.z - sx * sinY + sz * cosY;
+              ov.position = new THREE.Vector3(
+                seatWorldX,
+                Math.max(0, item.worldPos.y + sy - 0.36 * stageScale),
+                seatWorldZ
+              );
+              ov.seatHeightNative = (sy + item.worldPos.y) / Math.max(0.1, meterScale);
+              ov.drivingHollowCabin = true;
+              ov.anchorTargetBuilt = item.built;
+            } else {
+              const cabinLift = Math.max(0, (item.built.seatHeight * item.tf.scale - 0.45) * meterToStage);
+              ov.position = new THREE.Vector3(item.worldPos.x, item.worldPos.y + cabinLift, item.worldPos.z);
+              ov.seatHeightNative =
+                (item.built.seatHeight * item.tf.scale + item.tf.worldY) / Math.max(0.1, meterScale);
+            }
             ov.yaw = item.yawRad;
             ov.sitBlend = 1;
-            ov.seatHeightNative =
-              (item.built.seatHeight * item.tf.scale + item.tf.worldY) / Math.max(0.1, meterScale);
-            const steer = Math.sin(actorFrame * 0.14) * 0.12;
+            const steer = Math.sin(actorFrame * 0.14) * 0.16;
+            if (item.scriptedMeta) {
+              item.scriptedMeta.steerAngleRad = steer * 2.2;
+            }
             ov.rightArm = {
               shoulderX: -1.04 + steer,
               shoulderZ: -0.16,
@@ -2113,14 +2337,47 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               ov.walkPhaseRad = actorFrame * 0.32;
             } else {
               ov.walkWeight = 0;
+              const interactHWorld = Math.max(0.16, item.built.interactHeight * item.tf.scale * meterToStage);
               const isLowAnimal = item.built.interactHeight * item.tf.scale < 0.78;
-              ov.crouchBlend = isLowAnimal ? 0.72 : 0.18;
-              ov.torsoLeanX = isLowAnimal ? 0.24 : 0.12;
-              const stroke = Math.sin(actorFrame * (mode3D === 'pet' ? 0.32 : 0.18)) * 0.16;
+              const crouchB = isLowAnimal ? 0.72 : 0.18;
+              const leanX = isLowAnimal ? 0.24 : 0.12;
+              ov.crouchBlend = crouchB;
+              ov.torsoLeanX = leanX;
+              const stroke = Math.sin(actorFrame * (mode3D === 'pet' ? 0.32 : 0.18));
+              const targetWorld = new THREE.Vector3(
+                item.worldPos.x,
+                item.worldPos.y + interactHWorld,
+                item.worldPos.z
+              );
+              const upperL = TOKENS.limb.armLength * 0.5;
+              const lowerL = TOKENS.limb.armLength * 0.5;
+              const localRaw = worldToShoulderLocal(
+                targetWorld,
+                curPos,
+                ov.yaw,
+                stageScale,
+                leanX,
+                0,
+                0,
+                1,
+                null,
+                crouchB
+              );
+              const maxR = (upperL + lowerL) * 0.92;
+              const localAim =
+                localRaw.length() > maxR ? localRaw.clone().normalize().multiplyScalar(maxR) : localRaw;
+              if (mode3D === 'pet') {
+                localAim.x += stroke * 0.065;
+                localAim.y += Math.abs(stroke) * 0.025;
+              } else {
+                localAim.z += stroke * 0.045;
+              }
+              const ik = solveTwoBoneArmIK(localAim, upperL, lowerL, 1);
               ov.rightArm = {
-                shoulderX: (isLowAnimal ? -0.78 : -1.02) + stroke,
-                shoulderZ: -0.14,
-                elbowBend: mode3D === 'pet' ? 0.48 : 0.68,
+                shoulderX: ik.shoulderPitchX,
+                shoulderY: ik.shoulderYawY,
+                shoulderZ: ik.shoulderRollZ,
+                elbowBend: ik.elbowBend,
                 handPose: mode3D === 'pet' ? 'open' : 'grip_small',
               };
               item.effectiveAnimState = 'interact';
@@ -2161,14 +2418,42 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               ov.walkPhaseRad = actorFrame * 0.32;
             } else {
               ov.walkWeight = 0;
-              ov.torsoLeanX = 0.14;
-              const reachWave = Math.sin(actorFrame * 0.24) * 0.16;
-              const reachPitch =
-                item.built.interactHeight * item.tf.scale < 0.65 ? -0.78 : -1.08;
+              const interactHWorld = Math.max(0.18, item.built.interactHeight * item.tf.scale * meterToStage);
+              const isLowObj = item.built.interactHeight * item.tf.scale < 0.58;
+              const crouchB = isLowObj ? 0.65 : 0;
+              const leanX = isLowObj ? 0.26 : 0.14;
+              ov.crouchBlend = crouchB;
+              ov.torsoLeanX = leanX;
+              const reachWave = Math.sin(actorFrame * 0.24) * 0.05;
+              const targetWorld = new THREE.Vector3(
+                item.worldPos.x,
+                item.worldPos.y + interactHWorld,
+                item.worldPos.z
+              );
+              const upperL = TOKENS.limb.armLength * 0.5;
+              const lowerL = TOKENS.limb.armLength * 0.5;
+              const localRaw = worldToShoulderLocal(
+                targetWorld,
+                curPos,
+                faceTargetYaw,
+                stageScale,
+                leanX,
+                0,
+                0,
+                1,
+                null,
+                crouchB
+              );
+              const maxR = (upperL + lowerL) * 0.92;
+              const localAim =
+                localRaw.length() > maxR ? localRaw.clone().normalize().multiplyScalar(maxR) : localRaw;
+              localAim.y += reachWave;
+              const ik = solveTwoBoneArmIK(localAim, upperL, lowerL, 1);
               ov.rightArm = {
-                shoulderX: reachPitch + reachWave,
-                shoulderZ: -0.14,
-                elbowBend: 0.58,
+                shoulderX: ik.shoulderPitchX,
+                shoulderY: ik.shoulderYawY,
+                shoulderZ: ik.shoulderRollZ,
+                elbowBend: ik.elbowBend,
                 handPose: 'open',
               };
               item.effectiveAnimState = 'interact';
@@ -2224,7 +2509,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           doorOpenAngleRad: interactionState?.doorOpenAngleRad ?? 0,
         });
 
-        // Render airborne / bouncing thrown prop in world space (Phase 2 ThrowPhysics3D)
+        // Render airborne / bouncing / rolling prop in world space (supports BOTH storytelling props AND Shared 3D Assets!)
         if (interactionState?.thrownPropWorldPos && interactionState.thrownPropId) {
           if (loadedThrownPropId !== interactionState.thrownPropId) {
             disposeGroupChildren(stageThrownPropSlot);
@@ -2232,13 +2517,25 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             const thrownMesh = createStorytellingProp(interactionState.thrownPropId, tier);
             if (thrownMesh) {
               stageThrownPropSlot.add(thrownMesh);
+              stageThrownPropSlot.userData.isSharedAsset = false;
+            } else {
+              const fallbackAsset = assetCatalogMap?.get(interactionState.thrownPropId);
+              if (fallbackAsset) {
+                const builtFallback = buildAssetMesh3D(fallbackAsset, {
+                  instanceId: `thrown__${interactionState.thrownPropId}`,
+                });
+                builtFallback.selectionRing.visible = false;
+                stageThrownPropSlot.add(builtFallback.root);
+                stageThrownPropSlot.userData.isSharedAsset = true;
+              }
             }
           }
           stageThrownPropSlot.visible = true;
           stageThrownPropSlot.position.copy(interactionState.thrownPropWorldPos);
           const rot = interactionState.thrownPropRotEuler ?? [0, 0, 0];
           stageThrownPropSlot.rotation.set(rot[0], rot[1], rot[2]);
-          stageThrownPropSlot.scale.setScalar(stageScale);
+          const propScale = stageThrownPropSlot.userData.isSharedAsset ? meterToStage * 0.85 : stageScale;
+          stageThrownPropSlot.scale.setScalar(propScale);
         } else {
           stageThrownPropSlot.visible = false;
         }
@@ -2281,8 +2578,74 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           hasProp: effectiveProp !== null || Boolean(speaker3D.heldEntry),
         });
 
+        // Resolve shot-level `look_at` target (supports partner, placed 3D object, rolling/thrown prop, or stage mark)
+        let shotLookAtWorld: readonly [number, number, number] | null = null;
+        if (shot.look_at) {
+          const lk = shot.look_at;
+          if (interactionState?.thrownPropWorldPos && (lk === interactionState.thrownPropId || lk === 'prop')) {
+            shotLookAtWorld = [
+              interactionState.thrownPropWorldPos.x,
+              interactionState.thrownPropWorldPos.y,
+              interactionState.thrownPropWorldPos.z,
+            ];
+          } else if (hasPartner && (lk === shot.partner || lk === 'partner')) {
+            shotLookAtWorld = partner3D.position
+              ? [partner3D.position.x, partner3D.position.y + 1.3 * stageScale, partner3D.position.z]
+              : [stagePartnerMark[0], 1.3 * stageScale, stagePartnerMark[2]];
+          } else if (stagePropWorldPositions[lk]) {
+            shotLookAtWorld = stagePropWorldPositions[lk]!;
+          } else if (stageMarksWorld[lk]) {
+            const mk = stageMarksWorld[lk]!;
+            shotLookAtWorld = [mk[0], mk[1] + 0.65 * stageScale, mk[2]];
+          }
+        }
+        let primaryLookHeadTurnY = 0;
+        let primaryLookHeadNodX = 0;
+        let primaryLookGazeYawDeg: number | undefined;
+        let primaryLookGazePitchDeg: number | undefined;
+        if (
+          shotLookAtWorld &&
+          speaker3D.headTurnY === undefined &&
+          (!interactionState || (interactionState.headTurnY === 0 && interactionState.gazeYawDeg === 0))
+        ) {
+          const ldx = shotLookAtWorld[0] - primaryActor.root.position.x;
+          const ldz = shotLookAtWorld[2] - primaryActor.root.position.z;
+          const ldy = shotLookAtWorld[1] - (primaryActor.root.position.y + 1.42 * stageScale);
+          let relYaw = Math.atan2(ldx, ldz) - primaryActor.root.rotation.y;
+          while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+          while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+          const pitchRad = Math.atan2(ldy, Math.max(0.35, Math.hypot(ldx, ldz)));
+          primaryLookHeadTurnY = THREE.MathUtils.clamp(relYaw * 0.55, -0.52, 0.52);
+          primaryLookHeadNodX = THREE.MathUtils.clamp(-pitchRad * 0.42, -0.24, 0.28);
+          primaryLookGazeYawDeg = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(relYaw) * 0.6, -26, 26);
+          primaryLookGazePitchDeg = THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(pitchRad) * 0.45, -18, 16);
+        }
+
+        // Resolve universal 3D prop anchors (steering wheel grips, ladder rungs, lawn chair armrests, axe handle)
+        let resolvedAnchors: ReturnType<typeof resolveAssetWorldAnchors> | null = null;
+        let anchorTargetRoot: THREE.Object3D | null = speaker3D.anchorTargetBuilt?.root ?? null;
+        if (!anchorTargetRoot && interactionState?.activeAnchorTargetId) {
+          const targetKey = interactionState.activeAnchorTargetId.toLowerCase();
+          const matchedEntry = visiblePlacedEntries.find(
+            (e) =>
+              e.placed.instanceId.toLowerCase() === targetKey ||
+              e.placed.assetId.toLowerCase() === targetKey ||
+              e.placed.name.toLowerCase() === targetKey
+          );
+          if (matchedEntry) {
+            anchorTargetRoot = matchedEntry.built.root;
+          }
+        }
+        if (anchorTargetRoot) {
+          anchorTargetRoot.updateMatrixWorld(true);
+          resolvedAnchors = resolveAssetWorldAnchors(anchorTargetRoot, {
+            climbProgress01: interactionState?.climbProgress01 ?? 0,
+          });
+        }
+
         const mergedPrimaryLayer =
           interactionState ||
+          resolvedAnchors ||
           speaker3D.sitBlend !== undefined ||
           speaker3D.kneelBlend !== undefined ||
           speaker3D.lieBlend !== undefined ||
@@ -2290,12 +2653,19 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           speaker3D.rideBlend !== undefined ||
           speaker3D.walkWeight !== undefined ||
           speaker3D.torsoLeanX !== undefined ||
-          speaker3D.headTurnY !== undefined
+          speaker3D.headTurnY !== undefined ||
+          primaryLookHeadTurnY !== 0 ||
+          primaryLookHeadNodX !== 0
             ? {
-                torsoLeanX: (interactionState?.torsoLeanX ?? 0) + (speaker3D.torsoLeanX ?? 0),
+                torsoLeanX:
+                  (interactionState?.torsoLeanX ?? 0) +
+                  (speaker3D.torsoLeanX ?? 0) +
+                  (resolvedAnchors?.seatLeanRad && (interactionState?.activeVerb === 'lounge' || (speaker3D.sitBlend ?? 0) > 0.5)
+                    ? resolvedAnchors.seatLeanRad * 0.35
+                    : 0),
                 torsoYawY: interactionState?.torsoYawY ?? 0,
-                headNodX: interactionState?.headNodX ?? 0,
-                headTurnY: (interactionState?.headTurnY ?? 0) + (speaker3D.headTurnY ?? 0),
+                headNodX: (interactionState?.headNodX ?? 0) + primaryLookHeadNodX,
+                headTurnY: (interactionState?.headTurnY ?? 0) + (speaker3D.headTurnY ?? 0) + primaryLookHeadTurnY,
                 headTiltZ: interactionState?.headTiltZ ?? 0,
                 sitBlend: speaker3D.sitBlend ?? interactionState?.sitBlend ?? 0,
                 kneelBlend: speaker3D.kneelBlend ?? interactionState?.kneelBlend ?? 0,
@@ -2310,6 +2680,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
                 walkWeight: speaker3D.walkWeight ?? interactionState?.walkWeight ?? 0,
                 walkPhaseRad: speaker3D.walkPhaseRad ?? interactionState?.walkPhaseRad ?? 0,
                 cupLiquidLevel01: interactionState?.cupLiquidLevel01,
+                leftHandAnchorWorld: resolvedAnchors?.gripL ?? null,
+                rightHandAnchorWorld: resolvedAnchors?.gripR ?? null,
+                leftFootAnchorWorld: resolvedAnchors?.footL ?? null,
+                rightFootAnchorWorld: resolvedAnchors?.footR ?? null,
               }
             : undefined;
 
@@ -2323,11 +2697,19 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           interactionLayer: mergedPrimaryLayer,
         });
 
-        // Resolve optional Phase 1 camera target override (`cam_target=` / `track=`) & partner subject
+        // Resolve multi-beat rapid camera cuts (`beats=0.0:...|0.45:...`) within this single shot
+        const resolvedBeat = resolveActiveCameraBeat(cameraToRun, shot.camera_params, shotProgress01);
+        const activeCamParams = resolvedBeat.cameraParams ?? shot.camera_params;
+
+        // Resolve optional camera target override (`cam_target=` / `track=`), prop-height framing, and live spring tracking
         const camTargetId =
-          shot.camera_params?.cam_target ??
-          (typeof shot.camera_params?.track === 'string' ? shot.camera_params.track : undefined);
+          activeCamParams?.cam_target ??
+          (typeof activeCamParams?.track === 'string' ? activeCamParams.track : undefined);
         let targetWorldOverride: readonly [number, number, number] | undefined;
+        let targetIsProp = false;
+        let targetHeightM: number | undefined;
+        let liveTrackWorld: readonly [number, number, number] | null = null;
+
         if (camTargetId) {
           if (camTargetId === shot.speaker || camTargetId === 'speaker') {
             targetWorldOverride = [
@@ -2335,21 +2717,81 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               primaryActor.root.position.y,
               primaryActor.root.position.z,
             ];
+            if (activeCamParams?.track) {
+              liveTrackWorld = targetWorldOverride;
+            }
           } else if (hasPartner && (camTargetId === shot.partner || camTargetId === 'partner')) {
             const pPos = partner3D.position;
             targetWorldOverride = pPos
               ? [pPos.x, pPos.y, pPos.z]
               : [stagePartnerMark[0], 0, stagePartnerMark[2]];
+            if (activeCamParams?.track) {
+              liveTrackWorld = targetWorldOverride;
+            }
+          } else if (
+            interactionState?.thrownPropWorldPos &&
+            (camTargetId === interactionState.thrownPropId || camTargetId === 'prop')
+          ) {
+            targetWorldOverride = [
+              interactionState.thrownPropWorldPos.x,
+              Math.max(0, interactionState.thrownPropWorldPos.y - 0.14 * stageScale),
+              interactionState.thrownPropWorldPos.z,
+            ];
+            targetIsProp = true;
+            targetHeightM = Math.max(0.28, 0.34 * stageScale);
+            liveTrackWorld = targetWorldOverride;
           } else {
             const objMatch = visiblePlacedEntries.find(
               (it) => it.placed.assetId === camTargetId || it.placed.instanceId === camTargetId
             );
             if (objMatch) {
               targetWorldOverride = [objMatch.worldPos.x, objMatch.worldPos.y, objMatch.worldPos.z];
+              targetIsProp = true;
+              targetHeightM = Math.max(0.28, objMatch.built.interactHeight * objMatch.tf.scale * meterToStage);
+              if (activeCamParams?.track || objMatch.hasMovePath) {
+                liveTrackWorld = targetWorldOverride;
+              }
+            } else if (stagePropWorldPositions[camTargetId]) {
+              const pr = stagePropWorldPositions[camTargetId]!;
+              targetWorldOverride = [pr[0], Math.max(0, pr[1] - 0.18), pr[2]];
+              targetIsProp = true;
+              targetHeightM = 0.38;
+              if (activeCamParams?.track) {
+                liveTrackWorld = targetWorldOverride;
+              }
             } else if (stageMarksWorld[camTargetId]) {
               const mk = stageMarksWorld[camTargetId]!;
               targetWorldOverride = [mk[0], mk[1], mk[2]];
             }
+          }
+        } else if (activeCamParams?.track === true) {
+          // `track=true` without explicit ID follows active rolled/thrown prop if present, else primary speaker
+          if (interactionState?.thrownPropWorldPos) {
+            liveTrackWorld = [
+              interactionState.thrownPropWorldPos.x,
+              interactionState.thrownPropWorldPos.y,
+              interactionState.thrownPropWorldPos.z,
+            ];
+          } else {
+            liveTrackWorld = [
+              primaryActor.root.position.x,
+              primaryActor.root.position.y,
+              primaryActor.root.position.z,
+            ];
+          }
+        }
+
+        // Resolve optional rigid object/vehicle camera mount (`mount=<assetId>`)
+        let mountAnchorWorld: readonly [number, number, number] | null = null;
+        let mountYawRad: number | undefined;
+        if (activeCamParams?.mount) {
+          const mountId = activeCamParams.mount;
+          const mountObj = visiblePlacedEntries.find(
+            (it) => it.placed.assetId === mountId || it.placed.instanceId === mountId
+          );
+          if (mountObj) {
+            mountAnchorWorld = [mountObj.worldPos.x, mountObj.worldPos.y, mountObj.worldPos.z];
+            mountYawRad = mountObj.yawRad;
           }
         }
         // Compute exact runtime partner position (pulled to 1.0m on 9:16 portrait)
@@ -2429,7 +2871,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           primaryActor.getStandingHeadTopHeightMeters() + 0.18
         );
         // Clean 9:16 & 16:9 native framing: `ots` is now natively framed at 15–22% edge with 180-degree axis lock
-        const effectiveCameraIntent = cameraToRun;
+        const effectiveCameraIntent = resolvedBeat.intent;
         if (useV2Stage) {
           applyCameraRigFrame(camera, {
             intent: effectiveCameraIntent,
@@ -2443,7 +2885,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             subjectAnchorWorld: [stableCenterX, stableFeetY, stableCenterZ],
             secondarySubjectWorld,
             targetWorldOverride,
-            cameraParams: shot.camera_params,
+            cameraParams: activeCamParams,
             roomBounds: { minX: -6.8, maxX: 6.8, minY: 0.45, maxY: 5.8, minZ: -6.8, maxZ: 7.8 },
           });
         } else {
@@ -2470,7 +2912,10 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             : 1 + (hasPartner ? 1 : 0) + (shot.extras?.length ?? 0) + (shot.crowd ? 1 : 0);
 
           const hasExplicitCamOrient = Boolean(
-            shot.camera_params?.pan || shot.camera_params?.tilt || shot.camera_params?.dutch_angle
+            activeCamParams?.pan ||
+              activeCamParams?.tilt ||
+              activeCamParams?.dutch_angle ||
+              (activeCamParams?.cam_mode && activeCamParams.cam_mode !== 'standard')
           );
 
           const subjectFeetWorld: [number, number, number] = [
@@ -2479,6 +2924,14 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             stableCenterZ,
           ];
           const headRadiusM = primaryActor.getHeadRadiusMeters();
+          const combinedImpactShake = Math.min(
+            1,
+            Math.max(
+              interactionState?.impactShakeImpulse ?? 0,
+              totalPathImpactShake,
+              collisionImpactShake
+            )
+          );
 
           // Evaluate shot-locked, pre-validated, critically-damped cinematic camera frame
           const camEval = cinematicCamController.evaluateAndApply(camera, {
@@ -2498,13 +2951,21 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             subjectYawRad: primaryActor.root.rotation.y,
             secondarySubjectWorld: hasPartner ? secondarySubjectWorld : null,
             targetWorldOverride: targetWorldOverride ?? null,
+            targetIsProp,
+            targetHeightM,
+            liveTrackWorld,
+            impactShakeImpulse: combinedImpactShake,
+            beatIndex: resolvedBeat.beatIndex >= 0 ? resolvedBeat.beatIndex : undefined,
+            mountAnchorWorld,
+            mountYawRad,
+            mountedVehicleCabin: Boolean(speaker3D.drivingHollowCabin),
             actorCount,
             roomBounds: v3RoomBounds,
             clampCamVolume:
               activeBuiltV3 && activeBuiltV3.spec.camVolume.length > 0
                 ? (pos) => clampToCamVolume(activeBuiltV3!.spec, pos)
                 : null,
-            cameraParams: shot.camera_params,
+            cameraParams: activeCamParams,
             furnitureMeshes: obstacles?.furnitureMeshes ?? [],
             wallMeshes: obstacles?.wallMeshes ?? [],
             userOrbitAzimuth: customShot ? 0 : orbitRef.current.azimuth,
@@ -2519,8 +2980,17 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             );
           }
 
-          // Post-clamp frontal safeguard for solo monologues (not walking/opening door)
-          if (!hasExplicitCamOrient && !hasPartner && cameraToRun !== 'insert') {
+          // Relaxed frontal safeguard for solo monologues: ONLY intervene when actor faces >70° away (back to camera),
+          // preserving natural 3/4 oblique angles, action staging, look_at targets, and orbit sweeps!
+          if (
+            !hasExplicitCamOrient &&
+            !hasPartner &&
+            !hasActSteps &&
+            !shot.look_at &&
+            cameraToRun !== 'insert' &&
+            cameraToRun !== 'orbit' &&
+            speaker3D.yaw === undefined
+          ) {
             const spkX = primaryActor.root.position.x;
             const spkZ = primaryActor.root.position.z;
             const spkYaw = primaryActor.root.rotation.y;
@@ -2528,12 +2998,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             const toCamZ = camera.position.z - spkZ;
             const toCamLen = Math.hypot(toCamX, toCamZ) || 1;
             const postDot = (Math.sin(spkYaw) * toCamX + Math.cos(spkYaw) * toCamZ) / toCamLen;
-            const isLocomoting =
-              (interactionState?.walkWeight ?? 0) > 0.15 ||
-              interactionState?.activeVerb === 'walk_to' ||
-              interactionState?.activeVerb === 'run_to' ||
-              interactionState?.activeVerb === 'open_door';
-            if (postDot < 0.97 && !isLocomoting) {
+            if (postDot < 0.35) {
               const faceCamYaw = Math.atan2(toCamX, toCamZ);
               primaryActor.root.rotation.y = faceCamYaw;
               primaryActor.root.updateMatrixWorld(true);
@@ -2581,8 +3046,8 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           {
             frame: actorFrame,
             expressionOverride: autoActionExpr,
-            gazeYawDeg: speaker3D.gazeYawDeg ?? interactionState?.gazeYawDeg,
-            gazePitchDeg: interactionState?.gazePitchDeg,
+            gazeYawDeg: speaker3D.gazeYawDeg ?? primaryLookGazeYawDeg ?? interactionState?.gazeYawDeg,
+            gazePitchDeg: primaryLookGazePitchDeg ?? interactionState?.gazePitchDeg,
             mouthOverride: interactionState?.mouthOverride ?? null,
             headYawRelativeToCameraDeg: primaryYawRelCam,
           }
@@ -2598,7 +3063,12 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         // Optional Dialogue Partner Actor (2-character blocking + reciprocal hand_over & 3D asset interaction)
         let activePartnerActor: Actor3DRig | null = null;
         if (hasPartner && shot.partner) {
-          const partnerActor = getOrBuildActor(shot.partner, tier);
+          const partnerActor = getOrBuildActor(
+            shot.partner,
+            tier,
+            effectiveRigStyle,
+            rigStyleForced
+          );
           if (partnerActor !== primaryActor) {
             activePartnerActor = partnerActor;
             const partnerMark = stagePartnerMark;
@@ -2659,12 +3129,26 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               hasProp: Boolean(pState?.holdingPropId || partner3D.heldEntry),
             });
             const listeningNod = !pState && isTalking ? Math.sin(actorFrame * 0.14) * 0.045 : 0;
-            // Natural speaker-tracking gaze & subtle head orientation for listening partner
-            const partnerToSpeakerYaw = Math.atan2(
-              primaryActor.root.position.x - partnerActor.root.position.x,
-              primaryActor.root.position.z - partnerActor.root.position.z
+            // Partner naturally tracks an active rolling/flying prop, shot.look_at, or the speaker!
+            const partnerFocalTarget: readonly [number, number, number] =
+              interactionState?.thrownPropWorldPos
+                ? [
+                    interactionState.thrownPropWorldPos.x,
+                    interactionState.thrownPropWorldPos.y,
+                    interactionState.thrownPropWorldPos.z,
+                  ]
+                : shotLookAtWorld
+                  ? shotLookAtWorld
+                  : [
+                      primaryActor.root.position.x,
+                      primaryActor.root.position.y + 1.35 * stageScale,
+                      primaryActor.root.position.z,
+                    ];
+            const partnerToFocalYaw = Math.atan2(
+              partnerFocalTarget[0] - partnerActor.root.position.x,
+              partnerFocalTarget[2] - partnerActor.root.position.z
             );
-            let partnerYawDiff = partnerToSpeakerYaw - partnerActor.root.rotation.y;
+            let partnerYawDiff = partnerToFocalYaw - partnerActor.root.rotation.y;
             while (partnerYawDiff > Math.PI) partnerYawDiff -= Math.PI * 2;
             while (partnerYawDiff < -Math.PI) partnerYawDiff += Math.PI * 2;
             const partnerAutoGazeDeg = THREE.MathUtils.clamp(
@@ -2672,9 +3156,22 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               -26,
               26
             );
+            const partnerFocalDy = partnerFocalTarget[1] - (partnerActor.root.position.y + 1.38 * stageScale);
+            const partnerFocalDist = Math.max(
+              0.35,
+              Math.hypot(
+                partnerFocalTarget[0] - partnerActor.root.position.x,
+                partnerFocalTarget[2] - partnerActor.root.position.z
+              )
+            );
+            const partnerAutoGazePitchDeg = interactionState?.thrownPropWorldPos
+              ? THREE.MathUtils.clamp(THREE.MathUtils.radToDeg(Math.atan2(partnerFocalDy, partnerFocalDist)) * 0.55, -20, 14)
+              : isTalking
+                ? 2
+                : 0;
             const partnerAutoHeadTurnY =
               !pState && partner3D.headTurnY === undefined
-                ? THREE.MathUtils.clamp(partnerYawDiff * 0.25, -0.22, 0.22)
+                ? THREE.MathUtils.clamp(partnerYawDiff * 0.42, -0.45, 0.45)
                 : 0;
 
             const mergedPartnerLayer =
@@ -2709,7 +3206,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               fps: p.plan.fps,
               mood: shot.mood,
               rightArmOverride: partner3D.rightArm ?? pState?.rightArmIK ?? undefined,
-              leftArmOverride: partner3D.leftArm ?? undefined,
+              leftArmOverride: partner3D.leftArm ?? pState?.leftArmIK ?? undefined,
               interactionLayer: mergedPartnerLayer,
             });
             partnerActor.updateFaceExpression(
@@ -2719,7 +3216,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               {
                 frame: actorFrame,
                 gazeYawDeg: partner3D.gazeYawDeg ?? pState?.gazeYawDeg ?? partnerAutoGazeDeg,
-                gazePitchDeg: pState?.gazePitchDeg ?? (isTalking ? 2 : 0),
+                gazePitchDeg: pState?.gazePitchDeg ?? partnerAutoGazePitchDeg,
                 headYawRelativeToCameraDeg: computeYawRelativeToCameraDeg(
                   partnerActor.root.position,
                   partnerActor.root.rotation.y,
@@ -2742,6 +3239,36 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           .filter((id) => id && id !== shot.speaker && id !== shot.partner)
           .slice(0, MAX_CROWD_ACTORS);
         if (extraIds.length > 0) {
+          // Resolve live crowd focal target: explicit `shot.crowd.target`, active rolling/flying prop, shot.look_at, or speaker!
+          let crowdFocalWorld: readonly [number, number, number] = [
+            primaryActor.root.position.x,
+            primaryActor.root.position.y + 1.35 * stageScale,
+            primaryActor.root.position.z,
+          ];
+          const crowdTargetKey = shot.crowd?.target;
+          if (crowdTargetKey) {
+            if (interactionState?.thrownPropWorldPos && (crowdTargetKey === interactionState.thrownPropId || crowdTargetKey === 'prop')) {
+              crowdFocalWorld = [
+                interactionState.thrownPropWorldPos.x,
+                interactionState.thrownPropWorldPos.y,
+                interactionState.thrownPropWorldPos.z,
+              ];
+            } else if (stagePropWorldPositions[crowdTargetKey]) {
+              crowdFocalWorld = stagePropWorldPositions[crowdTargetKey]!;
+            } else if (stageMarksWorld[crowdTargetKey]) {
+              const mk = stageMarksWorld[crowdTargetKey]!;
+              crowdFocalWorld = [mk[0], mk[1] + 0.55 * stageScale, mk[2]];
+            }
+          } else if (interactionState?.thrownPropWorldPos) {
+            crowdFocalWorld = [
+              interactionState.thrownPropWorldPos.x,
+              interactionState.thrownPropWorldPos.y,
+              interactionState.thrownPropWorldPos.z,
+            ];
+          } else if (shotLookAtWorld) {
+            crowdFocalWorld = shotLookAtWorld;
+          }
+
           const crowdFrames = evaluateCrowdFrame({
             extraIds,
             directive: shot.crowd,
@@ -2749,15 +3276,16 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             fps: p.plan.fps,
             mood: shot.mood,
             centerWorld: defaultCenter,
-            lookTargetWorld: [
-              primaryActor.root.position.x,
-              primaryActor.root.position.y,
-              primaryActor.root.position.z,
-            ],
+            lookTargetWorld: [crowdFocalWorld[0], crowdFocalWorld[1], crowdFocalWorld[2]],
             actorScale: stageScale,
           });
           crowdFrames.forEach((cf) => {
-            const extraActor = getOrBuildActor(cf.characterId, tier);
+            const extraActor = getOrBuildActor(
+              cf.characterId,
+              tier,
+              effectiveRigStyle,
+              rigStyleForced
+            );
             if (extraActor === primaryActor || extraActor === activePartnerActor) return;
             extraActor.root.visible = true;
             extraActor.root.scale.setScalar(stageScale);
@@ -2789,19 +3317,32 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             const phaseOffset = Math.round(cf.phaseOffsetFrames);
             const extraNod =
               !shot.crowd && isTalking ? Math.sin((actorFrame + phaseOffset) * 0.12) * 0.038 : 0;
-            const extraToSpeakerYaw = Math.atan2(
-              primaryActor.root.position.x - extraActor.root.position.x,
-              primaryActor.root.position.z - extraActor.root.position.z
+            const extraToFocalYaw = Math.atan2(
+              crowdFocalWorld[0] - extraActor.root.position.x,
+              crowdFocalWorld[2] - extraActor.root.position.z
             );
-            let extraYawDiff = extraToSpeakerYaw - extraActor.root.rotation.y;
+            let extraYawDiff = extraToFocalYaw - extraActor.root.rotation.y;
             while (extraYawDiff > Math.PI) extraYawDiff -= Math.PI * 2;
             while (extraYawDiff < -Math.PI) extraYawDiff += Math.PI * 2;
             const extraAutoGazeDeg = THREE.MathUtils.clamp(
-              THREE.MathUtils.radToDeg(extraYawDiff) * 0.6,
-              -24,
-              24
+              THREE.MathUtils.radToDeg(extraYawDiff) * 0.65,
+              -26,
+              26
             );
-            const extraAutoHeadTurnY = THREE.MathUtils.clamp(extraYawDiff * 0.22, -0.2, 0.2);
+            const extraFocalDy = crowdFocalWorld[1] - (extraActor.root.position.y + 1.32 * stageScale);
+            const extraFocalDist = Math.max(
+              0.35,
+              Math.hypot(
+                crowdFocalWorld[0] - extraActor.root.position.x,
+                crowdFocalWorld[2] - extraActor.root.position.z
+              )
+            );
+            const extraAutoGazePitchDeg = THREE.MathUtils.clamp(
+              THREE.MathUtils.radToDeg(Math.atan2(extraFocalDy, extraFocalDist)) * 0.5,
+              -20,
+              14
+            );
+            const extraAutoHeadTurnY = THREE.MathUtils.clamp(extraYawDiff * 0.42, -0.45, 0.45);
 
             const extraSquash = extraActor.applyPose(cf.pose, {
               frame: actorFrame + phaseOffset,
@@ -2830,7 +3371,7 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
                 frame: actorFrame,
                 expressionOverride: shot.crowd ? cf.expression : undefined,
                 gazeYawDeg: extraAutoGazeDeg,
-                gazePitchDeg: isTalking ? 1.5 : 0,
+                gazePitchDeg: extraAutoGazePitchDeg,
                 headYawRelativeToCameraDeg: computeYawRelativeToCameraDeg(
                   extraActor.root.position,
                   extraActor.root.rotation.y,
@@ -2908,9 +3449,32 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               built.root.parent?.remove(built.root);
               placedAssets3DGroup.add(built.root);
             }
+            // Atomic zero-duplicate transfer: hide placed 3D object while picked up, rolled, or thrown by `act=`!
+            const hiddenByAct =
+              interactionState?.scenePropHiddenId === placed.assetId ||
+              interactionState?.scenePropHiddenId === placed.instanceId;
+            if (hiddenByAct) {
+              built.root.visible = false;
+              continue;
+            }
             let objLocalX = tf.worldX * meterToStage;
-            const objWorldY = tf.worldY * meterToStage;
+            let objWorldY = tf.worldY * meterToStage;
             let objLocalZ = tf.worldZ * meterToStage;
+            let collisionSpinZ = 0;
+            // Apply live push/pull displacement delta from `act=push(...)` / `act=pull(...)`
+            const ppDelta = interactionState?.pushPullObjectDelta;
+            if (ppDelta && (ppDelta.objectId === placed.assetId || ppDelta.objectId === placed.instanceId)) {
+              objLocalX += ppDelta.dx;
+              objLocalZ += ppDelta.dz;
+            }
+            // Apply deterministic multi-object collision knockback & tumble scatter
+            const colImp = collisionEval?.impulses[placed.instanceId];
+            if (colImp?.collided) {
+              objLocalX += colImp.offsetX * meterToStage;
+              objWorldY += colImp.offsetY * meterToStage;
+              objLocalZ += colImp.offsetZ * meterToStage;
+              collisionSpinZ = colImp.spinRad;
+            }
             // Subtitle Safe Zone Guard (9:16): keep grounded @objects flush on floor (y unchanged)
             // while pushing depth away from camera/speaker legs so they clear the bottom 18% subtitle band
             if (
@@ -2946,7 +3510,14 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
               objLocalZ = safeResult.position[2] - defaultCenter[2];
             }
             built.root.position.set(objLocalX, objWorldY, objLocalZ);
-            built.root.rotation.set(0, yawRad, 0);
+            // Physical no-slip rolling spin (`theta = distance / radius`) for rolling moving props
+            const rollSpinX =
+              item.hasMovePath && item.placed.animationState === 'roll_over'
+                ? item.moveDistM / Math.max(0.12, built.interactHeight * 0.5 * tf.scale)
+                : 0;
+            const pathPitchX = item.scriptedMeta?.pitchRad ?? 0;
+            const pathRollZ = (item.scriptedMeta?.rollRad ?? 0) + collisionSpinZ;
+            built.root.rotation.set(rollSpinX + pathPitchX, yawRad, pathRollZ);
             const ws = tf.scale * meterToStage;
             built.root.scale.set(placed.flipX ? -ws : ws, ws, ws);
             built.selectionRing.visible =
@@ -2961,6 +3532,41 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
             p.plan.fps,
             placed.animationSpeed
           );
+
+          // Apply exact no-slip wheel spin from PathTrafficPhysics3D when moving along a path
+          if (item.scriptedMeta?.wheelSpinRad !== undefined && built.parts.wheels.length > 0) {
+            for (const wh of built.parts.wheels) {
+              wh.rotation.x = item.scriptedMeta.wheelSpinRad;
+            }
+          }
+
+          // Apply deterministic stateful sub-part animations & live diegetic Canvas2D surfaces
+          const meta = item.scriptedMeta;
+          const isDiegeticOrHollow =
+            Boolean(meta?.state || meta?.label || meta?.screenLines?.length) ||
+            Boolean(built.parts.bodyGroup.userData.hasHollowCabin) ||
+            placed.assetId === 'prop_flip_counter' ||
+            placed.assetId === 'prop_phone_display' ||
+            placed.assetId === 'prop_traffic_light' ||
+            placed.assetId === 'prop_window_blinds' ||
+            placed.assetId === 'prop_diegetic_sign' ||
+            placed.assetId === 'prop_marquee_arrow' ||
+            placed.assetId === 'prop_speed_radar' ||
+            placed.assetId === 'plant_ancient_tree' ||
+            Boolean(built.root.getObjectByName('part_upper_trunk')) ||
+            placed.assetId === 'vehicle_police_suv' ||
+            placed.assetId === 'vehicle_tow_truck';
+          if (isDiegeticOrHollow) {
+            applyStatefulSubPartAnimation(built.root, {
+              state: meta?.state,
+              stateFrom: meta?.stateFrom,
+              stateTo: meta?.stateTo,
+              label: meta?.label,
+              screenLines: meta?.screenLines,
+              progress01: shotProgress01,
+              steerAngleRad: meta?.steerAngleRad,
+            });
+          }
         }
 
         // Procedural 2D/3D FX Billboards (explicit shot.fx + verb triggeredFx + auto dizzy_stars/tear_stream)
@@ -3026,6 +3632,173 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
           `${shot.shot_id}_${primaryActor.characterId}`,
           camera
         );
+
+        // Universal Deterministic 3D Particle FX Engine (`@fx3d`, verb impacts, prop lifecycle & weather)
+        const fx3dRequests: ParticleFx3dRequest[] = [];
+        const resolveFx3dAnchor = (
+          at?: string,
+          x?: number,
+          y?: number,
+          z?: number
+        ): readonly [number, number, number] => {
+          if (at) {
+            const key = at.toLowerCase();
+            if (key === 'speaker' || key === shot.speaker.toLowerCase()) {
+              return [
+                primaryActor.root.position.x,
+                primaryActor.root.position.y + 0.5 * stageScale,
+                primaryActor.root.position.z,
+              ];
+            }
+            if (activePartnerActor && (key === 'partner' || key === (shot.partner ?? '').toLowerCase())) {
+              return [
+                activePartnerActor.root.position.x,
+                activePartnerActor.root.position.y + 0.5 * stageScale,
+                activePartnerActor.root.position.z,
+              ];
+            }
+            const matchedProp = visiblePlacedEntries.find(
+              (e) =>
+                e.placed.instanceId.toLowerCase() === key ||
+                e.placed.assetId.toLowerCase() === key ||
+                e.placed.name.toLowerCase() === key
+            );
+            if (matchedProp) {
+              return [
+                matchedProp.worldPos.x,
+                matchedProp.worldPos.y + 0.35 * meterToStage,
+                matchedProp.worldPos.z,
+              ];
+            }
+            const mark = stageMarksWorld[at];
+            if (mark) {
+              return [mark[0], 0.25, mark[2]];
+            }
+          }
+          if (x !== undefined || y !== undefined || z !== undefined) {
+            return [
+              (x ?? 0) * meterToStage,
+              Math.max(0.05, (y ?? 0.25) * meterToStage),
+              (z ?? 0) * meterToStage,
+            ];
+          }
+          return [
+            primaryActor.root.position.x + Math.sin(primaryActor.root.rotation.y) * 0.45 * stageScale,
+            primaryActor.root.position.y + 0.32 * stageScale,
+            primaryActor.root.position.z + Math.cos(primaryActor.root.rotation.y) * 0.45 * stageScale,
+          ];
+        };
+
+        // 1. Explicit `@fx3d` script directives
+        if (shot.fx3d && shot.fx3d.length > 0) {
+          shot.fx3d.forEach((fxSpec, idx) => {
+            const startAt = fxSpec.at ?? 0;
+            if (shotProgress01 < startAt) return;
+            const localP = THREE.MathUtils.clamp(
+              (shotProgress01 - startAt) / Math.max(0.05, 1 - startAt),
+              0,
+              1
+            );
+            fx3dRequests.push({
+              type: fxSpec.type,
+              origin: resolveFx3dAnchor(fxSpec.target, fxSpec.x, fxSpec.y, fxSpec.z),
+              scale: (fxSpec.scale ?? 1.0) * meterToStage,
+              color: fxSpec.color,
+              progress01: localP,
+              timeSec: activeTimeSec,
+              seed: 101 + idx * 37,
+            });
+          });
+        }
+
+        // 2. Automatic verb-triggered 3D bursts (`plant`, `chop`, `hammer`, `toss_items`, etc.)
+        if (interactionState?.triggeredFx3d && interactionState.triggeredFx3d.length > 0) {
+          const verbOrigin = resolveFx3dAnchor(interactionState.activeAnchorTargetId ?? undefined);
+          interactionState.triggeredFx3d.forEach((fxType, idx) => {
+            fx3dRequests.push({
+              type: fxType,
+              origin:
+                fxType === 'cash_rain'
+                  ? [
+                      primaryActor.root.position.x,
+                      primaryActor.root.position.y + 1.45 * stageScale,
+                      primaryActor.root.position.z,
+                    ]
+                  : verbOrigin,
+              scale: 0.9 * meterToStage,
+              progress01: shotProgress01,
+              timeSec: activeTimeSec,
+              seed: 211 + idx * 19,
+            });
+          });
+        }
+
+        // 3. Automatic prop lifecycle & crash-state 3D particles (`grow`, `chop_fall`, `crash_damage`, `flip_crash`)
+        visiblePlacedEntries.forEach((entry, idx) => {
+          const st = entry.scriptedMeta?.state;
+          if (!st) return;
+          const pos: readonly [number, number, number] = [
+            entry.worldPos.x,
+            entry.worldPos.y + 0.35 * meterToStage,
+            entry.worldPos.z,
+          ];
+          if (st === 'chop_fall' && shotProgress01 > 0.15) {
+            fx3dRequests.push(
+              {
+                type: 'debris_shockwave',
+                origin: [pos[0], entry.worldPos.y + 0.25 * meterToStage, pos[2]],
+                scale: 0.85 * meterToStage,
+                progress01: THREE.MathUtils.clamp((shotProgress01 - 0.15) / 0.85, 0, 1),
+                timeSec: activeTimeSec,
+                seed: 313 + idx * 17,
+              },
+              {
+                type: 'leaf_burst',
+                origin: [pos[0], entry.worldPos.y + 1.15 * meterToStage, pos[2]],
+                scale: 1.0 * meterToStage,
+                progress01: THREE.MathUtils.clamp((shotProgress01 - 0.15) / 0.85, 0, 1),
+                timeSec: activeTimeSec,
+                seed: 419 + idx * 17,
+              }
+            );
+          } else if (st === 'grow' && shotProgress01 < 0.85) {
+            fx3dRequests.push({
+              type: 'dust_cloud',
+              origin: [pos[0], entry.worldPos.y + 0.1 * meterToStage, pos[2]],
+              scale: 0.78 * meterToStage,
+              progress01: shotProgress01,
+              timeSec: activeTimeSec,
+              seed: 521 + idx * 13,
+            });
+          } else if (st === 'crash_damage' || st === 'flip_crash') {
+            fx3dRequests.push({
+              type: 'smoke_plume',
+              origin: [pos[0], entry.worldPos.y + 0.75 * meterToStage, pos[2]],
+              scale: 1.05 * meterToStage,
+              progress01: shotProgress01,
+              timeSec: activeTimeSec,
+              seed: 613 + idx * 23,
+            });
+          }
+        });
+
+        // 4. Weather rain streaks overlay in 3D space when scene weather is rain/storm
+        if (shot.weather?.type === 'rain' || shot.weather?.type === 'storm') {
+          fx3dRequests.push({
+            type: 'rain_streaks',
+            origin: [
+              primaryActor.root.position.x,
+              primaryActor.root.position.y + 1.8 * stageScale,
+              primaryActor.root.position.z,
+            ],
+            scale: (shot.weather.intensity ?? 0.8) * 1.15 * meterToStage,
+            progress01: shotProgress01,
+            timeSec: activeTimeSec,
+            seed: 709,
+          });
+        }
+
+        particleFx3d.update(fx3dRequests);
 
         renderer.render(scene, camera);
 
@@ -3377,6 +4150,13 @@ export const StudioViewport3D = forwardRef<StudioViewportHandle, StudioViewportP
         scene.remove(placedAssets3DGroup);
         scene.remove(weatherController.group);
         weatherController.dispose();
+        scene.remove(particleFx3d.group);
+        particleFx3d.dispose();
+        actorCache.forEach((rig) => {
+          rig.root.parent?.remove(rig.root);
+          rig.dispose();
+        });
+        actorCache.clear();
         disposeGroupChildren(stageThrownPropSlot);
         scene.remove(stageThrownPropSlot);
         sceneV3DemoRoot.traverse((obj) => {

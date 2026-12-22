@@ -22,6 +22,9 @@ export const BODY_TYPE_IDS = [
 ] as const;
 export type BodyTypeId = (typeof BODY_TYPE_IDS)[number];
 
+export const RIG_STYLE_WORKSHOP_IDS = ['capsule_noodle'] as const;
+export type CharacterRigStyleId = (typeof RIG_STYLE_WORKSHOP_IDS)[number];
+
 export const HEAD_SHAPE_IDS = [
   'round_cat',
   'oval',
@@ -73,6 +76,9 @@ export const EXPRESSION_IDS = [
   'sleepy',
   'smug',
   'thinking',
+  'angry_fire',
+  'target_lock',
+  'cool_shades',
 ] as const;
 export type CharacterExpressionId = (typeof EXPRESSION_IDS)[number];
 
@@ -220,6 +226,12 @@ export const CharacterWorkshopSpecSchema = z.object({
   archetype: z.string().min(1),
   roleNote: z.string().optional(),
   pack: z.string().optional(),
+  rigStyle: z
+    .preprocess(
+      (v) => (v === 'chibi_classic' || v === undefined ? 'capsule_noodle' : v),
+      z.enum(RIG_STYLE_WORKSHOP_IDS)
+    )
+    .optional(),
   bodyType: z.enum(BODY_TYPE_IDS),
   heightScale: z.number().min(0.6).max(1.25),
   headShape: z.enum(HEAD_SHAPE_IDS),
@@ -247,6 +259,7 @@ export const CharacterWorkshopSpecSchema = z.object({
 export type CharacterWorkshopSpec = z.infer<typeof CharacterWorkshopSpecSchema>;
 
 export type CharacterSlotName =
+  | 'rigStyle'
   | 'bodyType'
   | 'heightScale'
   | 'headShape'
@@ -419,6 +432,7 @@ export function fromLegacyCharacterSpec(legacy: LegacyCharacterSpec): CharacterW
     name: legacy.name,
     seed: legacy.seed,
     archetype: legacy.id,
+    rigStyle: 'capsule_noodle',
     bodyType: resolvedBodyType,
     heightScale: Math.max(0.6, Math.min(1.25, legacy.height_ch)),
     headShape: headMap[legacy.head.shape],

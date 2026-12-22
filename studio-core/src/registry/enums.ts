@@ -120,7 +120,24 @@ export const EXPRESSION_IDS = [
   'sleepy',
   'dizzy',
   'love',
+  // Universal exaggerated explainer expressions (3 expressions -> 24 total)
+  'angry_fire',
+  'target_lock',
+  'cool_shades',
 ] as const;
+
+export const RIG_STYLE_IDS = ['capsule_noodle'] as const;
+export type RigStyleId = (typeof RIG_STYLE_IDS)[number];
+
+export const PARTICLE_FX_3D_IDS = [
+  'dust_cloud',
+  'leaf_burst',
+  'debris_shockwave',
+  'smoke_plume',
+  'cash_rain',
+  'rain_streaks',
+] as const;
+export type ParticleFx3dId = (typeof PARTICLE_FX_3D_IDS)[number];
 
 export const CAMERA_INTENT_IDS = [
   'establishing_wide',
@@ -145,6 +162,9 @@ export const SHOT_FRAMING_IDS = [
   'wide_shot',
 ] as const;
 
+export const CAMERA_MODE_IDS = ['standard', 'interior', 'pov', 'macro'] as const;
+export type CameraModeId = (typeof CAMERA_MODE_IDS)[number];
+
 export const CROWD_ACTION_IDS = [
   'idle',
   'walk',
@@ -167,7 +187,7 @@ export const CROWD_ACTION_IDS = [
   'clean_up',
 ] as const;
 
-export const SCENE_TRANSITION_IDS = ['cut', 'fade', 'wipe'] as const;
+export const SCENE_TRANSITION_IDS = ['cut', 'fade', 'wipe', 'dissolve'] as const;
 
 export const ACTION_IDS = [
   'idle',
@@ -272,6 +292,25 @@ export const ACT_VERBS = [
   'dig',
   'cut',
   'photograph',
+  // Universal cinematic physical interaction verbs (6 verbs)
+  'roll',
+  'inspect',
+  'strike',
+  'hide_behind',
+  'peek',
+  'fall_over',
+  // Universal mechanical, vehicle & sub-part interaction verbs (4 verbs)
+  'steer',
+  'buckle',
+  'operate',
+  'pull_cord',
+  // Universal anchor-driven prop & physical storytelling verbs (6 verbs -> 60 total)
+  'plant',
+  'climb',
+  'hammer',
+  'chop',
+  'lounge',
+  'toss_items',
 ] as const;
 
 export const FX_IDS = [

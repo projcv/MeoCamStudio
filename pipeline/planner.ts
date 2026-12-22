@@ -117,6 +117,8 @@ function buildShotRangePlan(
       JSON.stringify(line.lighting ?? null) !== JSON.stringify(first.lighting ?? null);
     const objectsChanged =
       JSON.stringify(line.scene_objects ?? []) !== JSON.stringify(first.scene_objects ?? []);
+    const fx3dChanged =
+      JSON.stringify(line.fx3d ?? []) !== JSON.stringify(first.fx3d ?? []);
     const diagramChanged =
       JSON.stringify(line.diagram ?? null) !== JSON.stringify(first.diagram ?? null);
     const hasDistinctAct = (line.act?.length ?? 0) > 0 && (first.act?.length ?? 0) > 0;
@@ -134,6 +136,7 @@ function buildShotRangePlan(
       weatherChanged ||
       lightingChanged ||
       objectsChanged ||
+      fx3dChanged ||
       diagramChanged ||
       hasDistinctAct ||
       exceedsMax
@@ -227,6 +230,7 @@ function buildShotRangePlan(
       }
     }
     const sceneObjects = Array.from(sceneObjectsMap.values());
+    const fx3dList = groupLines.flatMap((l) => l.fx3d ?? []);
     const diagram = groupLines.find((l) => l.diagram)?.diagram;
     const lookAt = groupLines.find((l) => l.look_at)?.look_at ?? null;
     const timeOfDay = groupLines.find((l) => l.time_of_day)?.time_of_day;
@@ -263,6 +267,7 @@ function buildShotRangePlan(
       extras,
       crowd,
       scene_objects: sceneObjects,
+      fx3d: fx3dList,
       diagram,
       holding_prop: holdingProp,
       act: actSteps,
@@ -411,6 +416,7 @@ function buildShotRangePlan(
     slug: script.frontmatter.slug,
     pack: script.frontmatter.pack,
     format,
+    rig_style: script.frontmatter.rig_style,
     highlight_id: highlightId,
     fps,
     total_frames: totalFrames,

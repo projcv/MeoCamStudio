@@ -40,6 +40,7 @@ import { TRA_DA_VIA_HE_SPEC } from './tra_da_via_he';
 import { QUAN_PHO_DEM_SPEC } from './quan_pho_dem';
 import { TIEM_TAP_HOA_VN_SPEC } from './tiem_tap_hoa_vn';
 import { BEN_DO_QUE_SPEC } from './ben_do_que';
+import { ENDLESS_HIGHWAY_SPEC } from './endless_highway';
 
 export const SCENE_SPECS_V3: Readonly<Record<CanonicalSceneId, SceneSpecV3>> = {
   cafe_corner: CAFE_CORNER_SPEC,
@@ -78,6 +79,7 @@ export const SCENE_SPECS_V3: Readonly<Record<CanonicalSceneId, SceneSpecV3>> = {
   quan_pho_dem: QUAN_PHO_DEM_SPEC,
   tiem_tap_hoa_vn: TIEM_TAP_HOA_VN_SPEC,
   ben_do_que: BEN_DO_QUE_SPEC,
+  endless_highway: ENDLESS_HIGHWAY_SPEC,
 };
 
 export const ALL_SCENE_SPECS_V3: readonly SceneSpecV3[] = CANONICAL_SCENE_IDS.map(
@@ -127,4 +129,5 @@ export {
   QUAN_PHO_DEM_SPEC,
   TIEM_TAP_HOA_VN_SPEC,
   BEN_DO_QUE_SPEC,
+  ENDLESS_HIGHWAY_SPEC,
 };

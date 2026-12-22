@@ -154,3 +154,64 @@ export function evaluateThrownPropTrajectory(input: ThrowTrajectoryInput): Throw
     caughtByPartner: false,
   };
 }
+
+export interface RollTrajectoryInput {
+  readonly startPos: readonly [number, number, number];
+  readonly targetPos: readonly [number, number, number];
+  /** Normalized progress [0..1] after release from pushing/rolling hand */
+  readonly rollU: number;
+  /** Physical radius of the rolled prop in meters (default 0.16) */
+  readonly propRadiusM?: number;
+  /** Floor or surface elevation Y (default 0) */
+  readonly surfaceY?: number;
+}
+
+export interface RollTrajectoryState {
+  readonly position: THREE.Vector3;
+  readonly rotationEuler: readonly [number, number, number];
+  readonly phase: 'rolling' | 'settled';
+  readonly speedNorm: number;
+  readonly travelDistM: number;
+}
+
+/**
+ * Deterministic ground-rolling trajectory evaluator with realistic friction deceleration
+ * and exact rolling contact spin (`theta = distance / radius`), 100% scrub-safe.
+ */
+export function evaluateRolledPropTrajectory(input: RollTrajectoryInput): RollTrajectoryState {
+  const u = clamp01(input.rollU);
+  const radius = Math.max(0.06, input.propRadiusM ?? 0.16);
+  const surfaceY = input.surfaceY ?? Math.max(0, Math.min(input.startPos[1], input.targetPos[1]));
+  const sx = input.startPos[0];
+  const sz = input.startPos[2];
+  const tx = input.targetPos[0];
+  const tz = input.targetPos[2];
+  const dx = tx - sx;
+  const dz = tz - sz;
+  const totalDist = Math.hypot(dx, dz);
+  const yaw = totalDist > 0.001 ? Math.atan2(dx, dz) : 0;
+
+  // Smooth friction deceleration curve: 1 - (1 - u)^2.4 (starts brisk, glides to natural stop)
+  const travelFrac = 1 - Math.pow(1 - u, 2.4);
+  const speedNorm = Math.pow(1 - u, 1.4);
+  const travelDistM = totalDist * travelFrac;
+
+  const px = sx + dx * travelFrac;
+  const pz = sz + dz * travelFrac;
+  // Subtle micro-hop on early ground contact that damps out quickly as prop rolls
+  const microHop = u < 0.22 ? Math.sin((u / 0.22) * Math.PI) * 0.035 * (1 - u) : 0;
+  const py = surfaceY + radius + microHop;
+
+  // True no-slip rolling angle theta = arcLength / radius around local X axis
+  const rollSpinX = travelDistM / radius;
+  const wobbleZ = Math.sin(rollSpinX * 0.7) * 0.06 * speedNorm;
+
+  return {
+    position: new THREE.Vector3(px, py, pz),
+    rotationEuler: [rollSpinX, yaw, wobbleZ],
+    phase: u >= 0.96 ? 'settled' : 'rolling',
+    speedNorm,
+    travelDistM,
+  };
+}
+

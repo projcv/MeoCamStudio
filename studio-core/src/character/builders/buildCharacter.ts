@@ -79,6 +79,7 @@ export function diffCharacterSpecs(baseSpec, currentSpec) {
 	const diffs = [];
 	for (const k of [
 		"archetype",
+		"rigStyle",
 		"bodyType",
 		"headShape",
 		"eyeStyle",
@@ -214,23 +215,34 @@ function buildOutfitLayers(resolved, _ownedTextures) {
 	const accMat = createCharacterToonMat(pal.accent);
 	const darkMat = createCharacterToonMat("#241e1b");
 	createCharacterToonMat("#f3efe6");
-	const pts = [];
-	const segs = 12;
-	const shellBottomY = -.02;
-	const botBaseR = sampleBodyProfileRadius(profile, 0);
-	pts.push(new Vector2(Math.max(.05, botBaseR * .72), shellBottomY));
-	for (let i = 0; i <= segs; i++) {
-		const t = i / segs;
-		const y = shellBottomY + t * (torsoH - shellBottomY);
-		const baseR = sampleBodyProfileRadius(profile, Math.max(0, Math.min(1, y / Math.max(.1, torsoH))));
-		const flare = (1 - t) * o.hemFlare * .32;
-		pts.push(new Vector2(Math.max(.08, baseR + o.shellOffsetH + flare), y));
+	const isCapsule = resolved.spec.rigStyle === "capsule_noodle";
+	let shellGeo;
+	if (isCapsule) {
+		const midR = sampleBodyProfileRadius(profile, .52);
+		const capR = Math.max(.22, Math.min(.36, midR * .92)) + Math.max(.016, o.shellOffsetH * .8);
+		const capStraight = Math.max(.18, torsoH - capR * 1.45);
+		shellGeo = new CapsuleGeometry(capR, capStraight, 10, 20);
+		shellGeo.scale(1, 1, Math.min(.96, Math.max(.82, depthRatio + .08)));
+		shellGeo.translate(0, torsoH * .49, 0);
+	} else {
+		const pts = [];
+		const segs = 12;
+		const shellBottomY = -.02;
+		const botBaseR = sampleBodyProfileRadius(profile, 0);
+		pts.push(new Vector2(Math.max(.05, botBaseR * .72), shellBottomY));
+		for (let i = 0; i <= segs; i++) {
+			const t = i / segs;
+			const y = shellBottomY + t * (torsoH - shellBottomY);
+			const baseR = sampleBodyProfileRadius(profile, Math.max(0, Math.min(1, y / Math.max(.1, torsoH))));
+			const flare = (1 - t) * o.hemFlare * .32;
+			pts.push(new Vector2(Math.max(.08, baseR + o.shellOffsetH + flare), y));
+		}
+		const topNeckOpenR = Math.max(.085, sampleBodyProfileRadius(profile, .98) * .62);
+		pts.push(new Vector2(topNeckOpenR, torsoH + .01));
+		shellGeo = new LatheGeometry(pts, 18, Math.PI, Math.PI * 2);
+		shellGeo.scale(1, 1, depthRatio);
 	}
-	const topNeckOpenR = Math.max(.085, sampleBodyProfileRadius(profile, .98) * .62);
-	pts.push(new Vector2(topNeckOpenR, torsoH + .01));
-	let shellGeo = new LatheGeometry(pts, 18, Math.PI, Math.PI * 2);
-	shellGeo.scale(1, 1, depthRatio);
-	if (o.collar === "hood") {
+	if (!isCapsule && o.collar === "hood") {
 		const neckR0 = sampleBodyProfileRadius(profile, .96) + o.shellOffsetH;
 		const hoodGeo = new SphereGeometry(neckR0 * 1.18, 14, 10, 0, Math.PI * 2, 0, Math.PI * .62);
 		hoodGeo.rotateX(-.78);
@@ -242,7 +254,32 @@ function buildOutfitLayers(resolved, _ownedTextures) {
 	const shellMesh = new Mesh(shellGeo, shellMat);
 	shellMesh.name = `outfit_shell_${resolved.outfit.id}`;
 	shellMesh.castShadow = true;
-	group.add(shellMesh, createDeformedOutlineMesh(shellGeo, .016, "outfit_shell_outline"));
+	group.add(shellMesh, createDeformedOutlineMesh(shellGeo, isCapsule ? .02 : .016, "outfit_shell_outline"));
+	if (isCapsule) {
+		// Clean minimalist Capsule-Noodle collar ring + optional waistband accent
+		const midR = sampleBodyProfileRadius(profile, .52);
+		const capR = Math.max(.22, Math.min(.36, midR * .92)) + Math.max(.016, o.shellOffsetH * .8);
+		const capDepth = Math.min(.96, Math.max(.82, depthRatio + .08));
+		const collarGeo = new TorusGeometry(capR * .54, .028, 8, 18);
+		collarGeo.rotateX(Math.PI * .5);
+		collarGeo.scale(1, 1, capDepth);
+		collarGeo.translate(0, torsoH * .92, 0);
+		const collarMesh = new Mesh(collarGeo, accMat);
+		collarMesh.name = "capsule_collar_accent";
+		group.add(collarMesh);
+		if (o.hasSash) {
+			const beltGeo = new CylinderGeometry(capR * 1.03, capR * 1.03, .085, 20);
+			beltGeo.scale(1, 1, capDepth);
+			beltGeo.translate(0, torsoH * .34, 0);
+			const beltMesh = new Mesh(beltGeo, secMat);
+			beltMesh.name = "capsule_belt_accent";
+			group.add(beltMesh);
+		}
+		return {
+			group,
+			hemChain
+		};
+	}
 	const neckR = sampleBodyProfileRadius(profile, .96) + o.shellOffsetH;
 	const accDetailParts = [];
 	const secDetailParts = [];
@@ -995,6 +1032,19 @@ function buildHeadwearGroup(resolved) {
 }
 function attachAccessories(resolved, builtHead, targets) {
 	const scarfTailChain = [];
+	const heldAccessories = [];
+	const registerHeld = (id, side, g, handParent, groundPos, groundRot) => {
+		heldAccessories.push({
+			id,
+			side,
+			group: g,
+			handParent,
+			restPos: [g.position.x, g.position.y, g.position.z],
+			restRot: [g.rotation.x, g.rotation.y, g.rotation.z],
+			groundPos,
+			groundRot
+		});
+	};
 	const pal = resolved.spec.palette;
 	const { torsoH, headRadiusX: rx, headRadiusY: ry, headRadiusZ: rz } = resolved.derived;
 	const { profile, depthRatio } = resolved.body.params;
@@ -1238,6 +1288,7 @@ function attachAccessories(resolved, builtHead, targets) {
 				caneParts.push(shaft, crook);
 				g.add(new Mesh(mergeParts(caneParts), woodMat));
 				targets.handR.add(g);
+				registerHeld("cane", "R", g, targets.handR, [.56, 0, .24], [Math.PI * .5, .28, 0]);
 				break;
 			}
 			case "fan": {
@@ -1247,6 +1298,7 @@ function attachAccessories(resolved, builtHead, targets) {
 				const fanMesh = new Mesh(fanBlade, createCharacterToonMat(pal.accent, { side: 2 }));
 				g.add(fanMesh);
 				targets.handL.add(g);
+				registerHeld("fan", "L", g, targets.handL, [-.56, 0, .26], [Math.PI * .5, -.32, 0]);
 				break;
 			}
 			case "umbrella": {
@@ -1274,6 +1326,7 @@ function attachAccessories(resolved, builtHead, targets) {
 				canopy.position.set(0, shaftLen, 0);
 				g.add(canopy);
 				targets.handR.add(g);
+				registerHeld("umbrella", "R", g, targets.handR, [.72, 0, .06], [0, -.25, -.38]);
 				break;
 			}
 			case "book": {
@@ -1285,6 +1338,7 @@ function attachAccessories(resolved, builtHead, targets) {
 				pages.rotation.x = .25;
 				g.add(cover, pages);
 				targets.handL.add(g);
+				registerHeld("book", "L", g, targets.handL, [-.56, 0, .24], [Math.PI * .5 - .25, .22, 0]);
 				break;
 			}
 			case "lantern": {
@@ -1305,6 +1359,7 @@ function attachAccessories(resolved, builtHead, targets) {
 				body.position.set(.03, -.14, .41);
 				g.add(body);
 				targets.handR.add(g);
+				registerHeld("lantern", "R", g, targets.handR, [.56, 0, .06], [0, .3, 0]);
 				break;
 			}
 			case "bone_necklace": {
@@ -1398,6 +1453,7 @@ function attachAccessories(resolved, builtHead, targets) {
 				}
 				g.add(clubMesh, new Mesh(mergeParts(spikeParts), silverMat));
 				targets.handR.add(g);
+				registerHeld("prehistoric_club", "R", g, targets.handR, [.58, 0, .24], [Math.PI * .5, .36, .18]);
 				break;
 			}
 			case "stone_spear": {
@@ -1415,6 +1471,7 @@ function attachAccessories(resolved, builtHead, targets) {
 				const bladeMesh = new Mesh(blade, createCharacterToonMat("#94a3b8"));
 				g.add(spearShaft, bladeMesh);
 				targets.handR.add(g);
+				registerHeld("stone_spear", "R", g, targets.handR, [.62, 0, .08], [Math.PI * .5, .18, 0]);
 				break;
 			}
 			case "war_shield": {
@@ -1431,6 +1488,7 @@ function attachAccessories(resolved, builtHead, targets) {
 				const metalMesh = new Mesh(mergeParts([rim, boss]), createCharacterToonMat("#64748b"));
 				g.add(diskMesh, metalMesh);
 				targets.handL.add(g);
+				registerHeld("war_shield", "L", g, targets.handL, [-.62, 0, .18], [-Math.PI * .42, .24, 0]);
 				break;
 			}
 			case "wrench_tool": {
@@ -1453,11 +1511,12 @@ function attachAccessories(resolved, builtHead, targets) {
 				wrenchMesh.castShadow = true;
 				g.add(wrenchMesh);
 				targets.handR.add(g);
+				registerHeld("wrench_tool", "R", g, targets.handR, [.54, 0, .24], [Math.PI * .5, .42, 0]);
 				break;
 			}
 		}
 	}
-	return { scarfTailChain };
+	return { scarfTailChain, heldAccessories };
 }
 export function buildCharacter(
   input: CharacterWorkshopSpec | ResolvedCharacterSpec,
@@ -1490,7 +1549,10 @@ export function buildCharacter(
 	headPivot.add(builtFace.group);
 	const builtHeadwear = buildHeadwearGroup(resolved);
 	headPivot.add(builtHeadwear.group);
-	const { scarfTailChain } = attachAccessories(resolved, builtHead, {
+	const groundPropsGroup = new Group();
+	groundPropsGroup.name = "ground_placed_props_group";
+	root.add(groundPropsGroup);
+	const { scarfTailChain, heldAccessories } = attachAccessories(resolved, builtHead, {
 		headPivot,
 		hipPivot,
 		handL: builtLimbs.leftHandGroup,
@@ -1560,6 +1622,8 @@ export function buildCharacter(
 		sleeveCuffR: builtLimbs.rightSleeveGroup,
 		ponytailChain: builtHeadwear.ponytailChain,
 		actionCupGroup,
+		groundPropsGroup,
+		heldAccessories,
 		applyFaceViseme: (viseme) => {
 			if (viseme === lastAnimViseme) return;
 			lastAnimViseme = viseme;

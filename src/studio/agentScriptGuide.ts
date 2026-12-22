@@ -565,6 +565,12 @@ const SCENE_META_EXTRAS: Readonly<Record<string, SceneMetaExtra>> = {
     safeBounds: 'x ∈ [-4.2, 4.2], z ∈ [-6.2, 7.2]',
     builtInObjects: ['cây đa cổ thụ rủ rễ (banyan_shade)', 'chòi lá nghỉ chân uống chè xanh (hut_front)', 'chiếc đò gỗ mui tre neo bến (ferry_edge)', 'biển gỗ BẾN ĐÒ QUÊ'],
   },
+  endless_highway: {
+    allowedTimes: ['day', 'dusk', 'night'],
+    eraTag: 'modern / outdoor_highway',
+    safeBounds: 'x ∈ [-5.4, 5.4], z ∈ [-8.5, 8.5]',
+    builtInObjects: ['đại lộ 2 làn kẻ vạch vàng bất tận (center, horizon_north)', 'hộ lan thép hai bên (roadside_left, roadside_right)', 'cột mốc cây số & biển chỉ đường', 'đồng cỏ xanh rộng mở tối ưu góc máy drone_pullback'],
+  },
 };
 
 function inferCharacterEraAndVoice(id: string, name: string): { eraTag: string; voiceHint: string } {
@@ -843,6 +849,71 @@ const VERB_GUIDE_DETAILS: Readonly<
   photograph: {
     syntax: 'photograph(partner)',
     descriptionVi: 'Đưa máy ảnh lên ngang mắt căn góc chụp mục tiêu',
+  },
+  // Universal cinematic physical interaction verbs (6)
+  roll: {
+    syntax: 'roll(prop_soccer_ball,partner)',
+    descriptionVi: 'Cúi thấp đẩy vật thể lăn trên sàn theo vật lý ma sát với góc xoay lăn thực tế, kết hợp tốt với `track=` và `cam=low_angle`',
+  },
+  inspect: {
+    syntax: 'inspect(tea_cup)',
+    descriptionVi: 'Nâng vật thể ngang tầm mắt bằng cả hai tay, nghiêng xoay quan sát tò mò (IK hai tay đồng bộ ánh nhìn)',
+  },
+  strike: {
+    syntax: 'strike(wooden_club,prop_ammo_crate)',
+    descriptionVi: 'Vung lấy đà từ trên cao rồi giáng xuống mục tiêu kèm hiệu ứng va chạm `impact_star` và rung chấn động camera tự động',
+  },
+  hide_behind: {
+    syntax: 'hide_behind(prop_ammo_crate)',
+    descriptionVi: 'Lách nhanh ra sau vật cản/đạo cụ và cúi rạp người phòng thủ',
+  },
+  peek: {
+    syntax: 'peek(partner)',
+    descriptionVi: 'Nhô nhẹ và nghiêng đầu ló mặt quan sát thận trọng quanh vật cản',
+  },
+  fall_over: {
+    syntax: 'fall_over()',
+    descriptionVi: 'Mất đà ngã bật ra sàn kèm khói bụi, sao choáng và rung nhẹ khi tiếp đất',
+  },
+  steer: {
+    syntax: 'steer(vehicle_sedan_car)',
+    descriptionVi: 'Đặt hai tay ở tư thế 10-2 đánh lái vô-lăng nhịp nhàng trong khoang lái rỗng, đồng bộ hướng chuyển động xe',
+  },
+  buckle: {
+    syntax: 'buckle(vehicle_sedan_car)',
+    descriptionVi: 'Vươn tay trái kéo dây đai an toàn chéo ngực và bấm khóa vào chốt ghế',
+  },
+  operate: {
+    syntax: 'operate(vehicle_sedan_car)',
+    descriptionVi: 'Thao tác cơ khí chính xác hai tay (vặn bu-lông, lắp phụ kiện, bấm nút bảng điều khiển)',
+  },
+  pull_cord: {
+    syntax: 'pull_cord(prop_window_blinds)',
+    descriptionVi: 'Vươn tay nắm dây kéo rèm sáo cửa sổ hoặc dây giật công tắc kéo xuống mượt mà',
+  },
+  plant: {
+    syntax: 'plant(plant_ancient_tree)',
+    descriptionVi: 'Cúi thấp gieo hạt, vỗ đất trồng cây kèm bụi đất 3D tự động',
+  },
+  climb: {
+    syntax: 'climb(prop_ladder)',
+    descriptionVi: 'Leo thang 3D bám chuẩn bậc thang bằng hai tay hai chân và nâng cao độ Y mượt mà',
+  },
+  hammer: {
+    syntax: 'hammer(prop_marquee_arrow)',
+    descriptionVi: 'Vung búa nhịp nhàng đóng đinh/lắp biển hiệu kèm hiệu ứng tia va chạm 3D',
+  },
+  chop: {
+    syntax: 'chop(tool_axe,plant_ancient_tree)',
+    descriptionVi: 'Cầm rìu hai tay vung mạnh chặt đổ thân cây kèm tia mảnh vụn và lá cây 3D bung tỏa',
+  },
+  lounge: {
+    syntax: 'lounge(prop_lawn_chair)',
+    descriptionVi: 'Ngả lưng thoải mái trên ghế xếp nghỉ dưỡng, tay bám đúng tay vịn ghế',
+  },
+  toss_items: {
+    syntax: 'toss_items(prop_lawn_chair)',
+    descriptionVi: 'Vung hai tay tung mưa tờ tiền/vật phẩm 3D bay xoay quanh nhân vật',
   },
 };
 
@@ -1293,10 +1364,10 @@ export function buildAgentScriptPromptMarkdown(params: {
     `- **Chuyển cảnh**: \`@transition cut|fade|wipe\` — đặt ngay dưới \`## @scene\` trước dòng thoại đầu tiên của cảnh (thực thi blend khung hình mượt 0.4s khi xuất MP4).`
   );
   lines.push(
-    `- **Đặt vật thể 3D**: \`@object <asset_id> x=<m> y=<m> z=<m> scale=<tỷ_lệ> rot=<độ> anim=<hoạt_ảnh> interact=<chế_độ> actor=speaker|partner [to=(x,z) speed=<m/s>]\``
+    `- **Đặt vật thể 3D & Trạng thái Động**: \`@object <asset_id> x=<m> y=<m> z=<m> scale=<tỷ_lệ> rot=<độ> anim=<hoạt_ảnh> interact=<chế_độ> actor=speaker|partner [to=(x,z) | path=(x1,z1)>(x2,z2)>(x3,z3)] [speed=<0.1..5>] [brake_at=<0..1>] [crash_at=<0..1>] [state=<spike_install|airbag_inflate|seatbelt_latch|wheel_swap|traffic_cycle|flip_counter|blinds_open|phone_notify>] [count=<from..to>] [label="..."] [screen="Dong1|Dong2"]\``
   );
   lines.push(
-    `- **Di chuyển / Xóa vật thể giữa cảnh**: \`@move_object <asset_id> to=(x,z) speed=1.0\` · \`@remove_object <asset_id>\` · \`@clear_objects\` (xóa toàn bộ \`@object\` đang đặt trong cảnh).`
+    `- **Di chuyển / Xóa vật thể giữa cảnh**: \`@move_object <asset_id> to=(x,z) speed=1.0\` · \`@remove_object <asset_id>\` · \`@clear_objects\` (xóa toàn bộ \`@object\` đang đặt trong cảnh) · \`@transition cut|fade|wipe|dissolve\` (hỗ trợ \`dissolve\` mờ chồng cảnh kiểu montage).`
   );
   lines.push(
     `- **Biểu đồ & Mô phỏng Nguyên lý Động (\`@diagram\`) [SUPPORTED]**: \`@diagram <${DIAGRAM_TYPES.join('|')}> title="..." [subtitle="..."] [data="..."] [value="..."] [unit="..."] [format=${DIAGRAM_NUMBER_FORMATS.join('|')}] [preset=${ORBIT_DIAGRAM_PRESETS.join('|')}] [pos=${DIAGRAM_POSITIONS.join('|')}] [accent=#rrggbb]\` — hiển thị trực tiếp trên sân khấu 3D & xuất thẳng vào video MP4 (tự tắt khi gọi \`@clear_diagram\` hoặc đổi \`## @scene\`).`
@@ -1305,9 +1376,9 @@ export function buildAgentScriptPromptMarkdown(params: {
     `- **Cú pháp gọn inline trong dòng thoại (\`obj=\`)**: \`obj=<asset_id>@(x,z[,scale[,rot]]):<anim>:<interact>:<actor>\` — nhiều vật thể cách nhau bằng **dấu chấm phẩy \`;\`** (KHÔNG dùng dấu phẩy \`,\` vì đã dùng trong tọa độ \`(x,z)\`).`
   );
   lines.push('');
-  lines.push(`### 1.3. Cú pháp dòng thoại, \`expression=\`, Camera nâng cao, Quần chúng (\`extras_action=\`), \`visual=\`, \`fx=\`, \`sfx=\` & \`pause=\``);
+  lines.push(`### 1.3. Cú pháp dòng thoại, \`expression=\`, Camera nâng cao (\`cam_mode=\`, \`mount=\`, \`beats=\`), Quần chúng (\`extras_action=\`), \`visual=\`, \`fx=\`, \`sfx=\` & \`pause=\``);
   lines.push(
-    `- Mẫu chuẩn: \`{#L001 mood=<mood> expression=<expr> speaker=<char_id|narrator> partner=<char_id> extras=<c3,c4> extras_action=<crowd_act> extras_formation=<arc|line|cluster|scatter> cam=<camera_intent> dolly=<in|out|-3..3> pan=<left|right|-3..3> tilt=<up|down|-2..2> cam_target=<id> cam_duration=<0.1..15> cam_shake=<0..1> dutch_angle=<-35..35> framing=<${framingList.join('|')}> visual=<id1+id2|host> action=<action> act=<bước1;bước2> fx=<fx1> sfx=<sfx1,sfx2> pause=<0..10>} Nội dung thoại...\``
+    `- Mẫu chuẩn: \`{#L001 mood=<mood> expression=<expr> speaker=<char_id|narrator> partner=<char_id> extras=<c3,c4> extras_action=<crowd_act> extras_formation=<arc|line|cluster|scatter> cam=<camera_intent> cam_mode=<standard|interior|pov|macro> mount=<asset_id> beats=<0.0:intent[:mode[:target]]|0.5:...> dolly=<in|out|crane_up|crane_down|-3..3> pan=<left|right|-3..3> tilt=<up|down|-2..2> cam_target=<id> track=<id|true> cam_duration=<0.1..15> cam_shake=<0..1> dutch_angle=<-35..35> framing=<${framingList.join('|')}> transition=<cut|fade|wipe|dissolve> visual=<id1+id2|host> action=<action> act=<bước1;bước2> fx=<fx1> sfx=<sfx1,sfx2> pause=<0..10>} Nội dung thoại...\``
   );
   lines.push(
     `- **Biểu cảm tách riêng (\`expression=\`) [SUPPORTED] (${expressionList.length} biểu cảm)**: ${expressionList.map((e) => `\`${e}\``).join(', ')} — cho phép ghi đè nét mặt độc lập với \`mood=\` (hỗ trợ nước mắt 3D động khi \`crying\`, mắt xoáy ốc khi \`dizzy\`, mắt trái tim khi \`love\`).`
@@ -1626,18 +1697,18 @@ export function buildAgentScriptPromptMarkdown(params: {
   // =========================================================================
   lines.push(`## 12. TRẠNG THÁI TÍNH NĂNG ENGINE (v3.1 — HOÀN THIỆN PHASE 1 & PHASE 2)`);
   lines.push(`### 12.1. Tất cả tính năng đã hỗ trợ đầy đủ (\`SUPPORTED\`)`);
-  lines.push(`- \`SUPPORTED\` **${guide.scenes.length} bối cảnh 3D chuẩn mét thực** (17 bối cảnh cốt lõi + 10 bối cảnh Phase 2 + 5 bối cảnh mở rộng \`rooftop_skyline\`, \`martial_arts_dojo\`, \`gym_boxing_ring\`, \`ancient_palace\`, \`cyber_lab_sci_fi\` + 4 bối cảnh Việt Nam quen thuộc \`tra_da_via_he\` "Trà Đá Méo Cam", \`quan_pho_dem\`, \`tiem_tap_hoa_vn\`, \`ben_do_que\`).`);
-  lines.push(`- \`SUPPORTED\` **${guide.characters.length} nhân vật 3D** (bao gồm 10 kiểu thân hình chuẩn, dáng lực sĩ \`muscular_titan\` kèm hình xăm rồng/bạch hổ \`vo_si_luc_si\`, \`dai_ca_ho_xam\` và tay tách thân tự nhiên không chạm lồng ngực).`);
-  lines.push(`- \`SUPPORTED\` **${ACTION_IDS.length} hành động 3D (\`action=\`)** (bao gồm 12 hành động tương tác, võ thuật & lực sĩ mới: \`shake_hand\`, \`high_five\`, \`salute\`, \`arms_crossed\`, \`thinking_chin\`, \`pray_namaste\`, \`flex_muscles\`, \`boxing_punch\`, \`martial_stance\`, \`kick_strike\`, \`check_phone\`, \`stretch_yawn\` cùng \`dizzy\` xây xẩm), **${guide.verbs.length} động từ IK (\`act=\`)** (gồm \`throw\`/\`catch\` \`ThrowPhysics3D\`), **${guide.objects3d.length} vật thể 3D** với **10 chế độ \`interact=\`** và 20 trạng thái hoạt ảnh tự nhiên (\`open\`, \`close\`, \`bark\`, \`pant\`, \`roll_over\`, \`sit\`, \`eat\`, \`sleep\`, \`smoke_rise\`, \`fire_burn\`, \`water_flow\`, \`rotate\`...).`);
-  lines.push(`- \`SUPPORTED\` **${MOOD_IDS.length} Mood**, **${expressionList.length} biểu cảm khuôn mặt (\`expression=\`, gồm \`crying\` nước mắt 3D, \`dizzy\` mắt xoáy ốc, \`love\`, \`shocked\`)** & **${guide.fxTypes.length} hiệu ứng FX2D/3D** (gồm vòng sao 3D quay quanh đầu \`dizzy_stars\`, \`tear_stream\`, \`lightbulb\`, \`music_note\`, \`broken_heart\`, \`gloom_cloud\`).`);
+  lines.push(`- \`SUPPORTED\` **${guide.scenes.length} bối cảnh 3D chuẩn mét thực** (17 bối cảnh cốt lõi + 10 bối cảnh Phase 2 + 5 bối cảnh mở rộng \`rooftop_skyline\`, \`martial_arts_dojo\`, \`gym_boxing_ring\`, \`ancient_palace\`, \`cyber_lab_sci_fi\` + 4 bối cảnh Việt Nam quen thuộc \`tra_da_via_he\` "Trà Đá Méo Cam", \`quan_pho_dem\`, \`tiem_tap_hoa_vn\`, \`ben_do_que\` + đại lộ ngoại ô \`endless_highway\`).`);
+  lines.push(`- \`SUPPORTED\` **${guide.characters.length} nhân vật 3D & 2 chế độ hình thể (\`rig_style: chibi_classic | capsule_noodle\`)** (hỗ trợ cả Chibi cổ điển lẫn nhân vật Capsule-Noodle tay chân ống mềm Bezier tự bám mỏ neo đạo cụ).`);
+  lines.push(`- \`SUPPORTED\` **${ACTION_IDS.length} hành động 3D (\`action=\`)**, **${guide.verbs.length} động từ IK (\`act=\`)** (gồm bộ 6 động từ tương tác đạo cụ đa chủ đề \`plant\`, \`climb\`, \`hammer\`, \`chop\`, \`lounge\`, \`toss_items\` cùng \`throw\`/\`catch\` \`ThrowPhysics3D\`), **${guide.objects3d.length} vật thể 3D** (gồm xe cứu hộ \`vehicle_tow_truck\`, xe cảnh sát \`vehicle_police_suv\`, biển mũi tên đèn nháy \`prop_marquee_arrow\`, súng/biển radar tốc độ \`prop_speed_radar\`, thang leo \`prop_ladder\`, ghế xếp \`prop_lawn_chair\`, rìu \`tool_axe\`) với vòng đời & hư hại (\`grow\`, \`chop_fall\`, \`crash_damage\`, \`flip_crash\`, \`marquee_flash\`, \`speed_radar\`, \`wipers_on\`, \`door_open\`).`);
+  lines.push(`- \`SUPPORTED\` **${MOOD_IDS.length} Mood**, **${expressionList.length} biểu cảm khuôn mặt (\`expression=\`, gồm \`angry_fire\` mắt rực lửa, \`target_lock\` mắt khóa mục tiêu, \`cool_shades\` kính râm ngầu, \`crying\`, \`dizzy\`, \`love\`, \`shocked\`)**, **${guide.fxTypes.length} hiệu ứng FX2D/3D** & **6 hạt vật lý 3D (\`@fx3d dust_cloud|leaf_burst|debris_shockwave|smoke_plume|cash_rain|rain_streaks\`)**.`);
   lines.push(`- \`SUPPORTED\` **\`@weather\`** (${weatherList.length} loại thời tiết InstancedMesh 3D) & **\`@lighting\`** (${lightingList.length} preset + Kelvin \`temp=\` + hướng chiếu \`direction=\` + chuyển mượt \`duration=\`).`);
-  lines.push(`- \`SUPPORTED\` **Camera nâng cao**: \`cam_target=\`, \`cam_duration=\`, \`cam_shake=\`, \`dolly=\`, \`pan=\`, \`tilt=\`, \`track=\`, \`dutch_angle=\`, \`close_up\`, \`two_shot\`, \`framing=\` (${framingList.length} khung hình chuẩn điện ảnh) với chống xuyên tường và bố cục riêng 16:9 / 9:16.`);
+  lines.push(`- \`SUPPORTED\` **Camera nâng cao**: \`cam_target=\`, \`cam_duration=\`, \`cam_shake=\`, \`dolly=\` (gồm \`crane_up\`, \`crane_down\`, \`drone_pullback\` bay cao kéo lùi), \`cam_mode=\` (\`standard|interior|pov|macro\`), \`mount=\`, \`beats=\`, \`pan=\`, \`tilt=\`, \`track=\`, \`dutch_angle=\`, \`close_up\`, \`two_shot\`, \`framing=\` (${framingList.length} khung hình chuẩn điện ảnh).`);
   lines.push(`- \`SUPPORTED\` **Quần chúng thông minh**: \`extras_action=\` (${crowdActionList.length} hành vi, hỗ trợ alias \`extras_act=\`), \`extras_formation=\` (\`arc|line|cluster|scatter\`), \`extras_delay=\`, \`extras_stagger=\`, tối đa 12 diễn viên phụ lệch pha tự nhiên.`);
   lines.push(`- \`SUPPORTED\` **Lip-Sync 9 visemes tiếng Việt & 5 kiểu phụ đề tùy chọn** (mặc định \`outline_yellow\` không nền viền đen tô vàng từ đang đọc, xem trước trực tiếp & xuất đồng bộ vào MP4).`);
   lines.push(`- \`SUPPORTED\` **Explainer Mode (\`@diagram\` + 36 mô hình 3D chuyên sâu)**: ${DIAGRAM_TYPES.length} loại biểu đồ/sơ đồ động (\`${DIAGRAM_TYPES.join('`, `')}\`), định dạng số thực tế (\`${DIAGRAM_NUMBER_FORMATS.join('`, `')}\`), ${ORBIT_DIAGRAM_PRESETS.length} mô phỏng vật lý–tài chính–khoa học thời gian thực (\`${ORBIT_DIAGRAM_PRESETS.join('`, `')}\`) và 4 bộ mô hình 3D Vũ trụ, Khoa học–Sinh học, Biểu đồ–Tài chính, Công nghệ–Lịch sử.`);
   lines.push(`### 12.2. 7 Gói Chủ Đề 3D (Theme Packs) gợi ý phối cảnh`);
   lines.push(`- **Đời sống & Gia đình**: \`kitchen_home\`, \`living_room_modern\`, \`bedroom_old\`, \`cafe_corner\`, \`tra_da_via_he\`, \`quan_pho_dem\`, \`tiem_tap_hoa_vn\`.`);
-  lines.push(`- **Phố thị & Giao thông**: \`city_street_day\`, \`night_street_neon\`, \`rooftop_skyline\`, \`train_station\`, \`alley_fog\`, \`market_edge\`.`);
+  lines.push(`- **Phố thị & Giao thông**: \`city_street_day\`, \`endless_highway\`, \`night_street_neon\`, \`rooftop_skyline\`, \`train_station\`, \`alley_fog\`, \`market_edge\`.`);
   lines.push(`- **Công sở, Thể thao & Khoa học**: \`modern_office\`, \`podcast_studio\`, \`classroom_vn\`, \`workshop_garage\`, \`hospital_clinic\`, \`gym_boxing_ring\`, \`cyber_lab_sci_fi\`.`);
   lines.push(`- **Thiên nhiên & Phiêu lưu**: \`park_garden\`, \`forest_clearing\`, \`mountain_pass\`, \`riverside_dock\`.`);
   lines.push(`- **Làng quê, Võ đường & Cổ điển**: \`village_yard\`, \`rice_field_farm\`, \`ben_do_que\`, \`old_study\`, \`temple_courtyard\`, \`martial_arts_dojo\`, \`ancient_palace\`, \`corridor_night\`.`);
