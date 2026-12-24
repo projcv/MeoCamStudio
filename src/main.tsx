@@ -1,12 +1,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import App from './App.tsx';
 import { AppShell } from './app/AppShell.tsx';
 import './index.css';
-
-const useLegacyUi =
-  typeof window !== 'undefined' &&
-  new URLSearchParams(window.location.search).get('ui') === 'old';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -85,6 +80,6 @@ class RootErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundary
 
 createRoot(document.getElementById('root')!).render(
   <RootErrorBoundary>
-    {useLegacyUi ? <App /> : <AppShell />}
+    <AppShell />
   </RootErrorBoundary>
 );

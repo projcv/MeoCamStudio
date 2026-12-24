@@ -134,12 +134,6 @@ const ShellInner: React.FC = () => {
               </button>
             );
           })}
-          <a
-            href="?ui=old"
-            className="mt-auto hidden rounded-lg px-3 py-2 text-xs text-[var(--text-muted)] hover:text-[var(--text)] md:block"
-          >
-            Giao diện cũ (?ui=old)
-          </a>
         </nav>
 
         <main className="order-1 min-h-0 flex-1 overflow-auto md:order-2">{content}</main>

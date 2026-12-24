@@ -6,11 +6,8 @@
  */
 
 import * as THREE from 'three';
-import { Actor3DRig } from '../../studio-core/src/engine/Actor3D';
-import { getCharacterSpecById } from '../../studio-core/src/content/characters/presets';
 import {
   CH_METERS,
-  actorNativeUnitsToMetersScale,
   forwardFromYawDeg,
   headUnitToMeters,
   type Vec3,
@@ -215,38 +212,40 @@ export function resolveFocusPoint(
 }
 
 /**
- * Builds a real `Actor3DRig` mannequin accurately scaled to 1 CH = 1.70 m at the specified StageMark!
+ * Builds a lightweight proxy mannequin accurately scaled to 1 CH = 1.70 m at the specified StageMark.
+ * Replaces legacy Actor3DRig dependency (P8-2).
  */
 export function createScaledActorMannequin(
   spec: SceneSpecV3,
   placement: SubjectPlacement
-): { group: THREE.Group; rig: Actor3DRig; anchors: SubjectAnchors } {
+): { group: THREE.Group; rig: { root: THREE.Group }; anchors: SubjectAnchors } {
   const anchors = resolveSubjectAnchors(spec, placement);
-  const charId = placement.characterId ?? 'host_meocam';
-  const charSpec = getCharacterSpecById(charId);
-
-  const rig = new Actor3DRig({
-    characterId: charId,
-    outfitId: charSpec.id,
-    variant: charSpec.body.type,
-    isHost: charSpec.archetype === 'cat_host',
-    spec: charSpec,
-  });
-
-  const s = actorNativeUnitsToMetersScale(anchors.heightScale);
   const group = new THREE.Group();
   group.name = `mannequin_${placement.id}`;
   group.position.set(anchors.pos[0], 0, anchors.pos[2]);
   group.rotation.y = (anchors.yawDeg * Math.PI) / 180;
 
-  rig.root.scale.setScalar(s);
-  rig.root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      obj.userData.isSubject = true;
-      obj.userData.subjectId = placement.id;
-    }
-  });
-  group.add(rig.root);
+  const root = new THREE.Group();
+  const h = anchors.heightM;
+  const r = Math.max(0.14, anchors.headRadiusM * 0.95);
+  const body = new THREE.Mesh(
+    new THREE.CapsuleGeometry(r * 0.85, Math.max(0.2, h * 0.5), 4, 8),
+    new THREE.MeshBasicMaterial({ color: 0xe07b39 })
+  );
+  body.position.y = h * 0.42;
+  body.userData.isSubject = true;
+  body.userData.subjectId = placement.id;
+  root.add(body);
 
-  return { group, rig, anchors };
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(r, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xfff7ed })
+  );
+  head.position.y = h * 0.86;
+  head.userData.isSubject = true;
+  head.userData.subjectId = placement.id;
+  root.add(head);
+
+  group.add(root);
+  return { group, rig: { root }, anchors };
 }

@@ -77,3 +77,16 @@ Commands run and results:
 Files changed:
 - `scripts/e2e-smoke.ts`, `tests/stage/p7-rigstyle.test.ts`, `.agents/skills/meocam-studio/SKILL.md`, `package.json` (`test:e2e`), `docs/stage/perf.md`, `docs/stage/PROGRESS.md`
 Next task: User approval for P8-2 (delete legacy `Actor3D`, `StudioViewport3D`, `?ui=old`).
+
+## P8-2 (Cut-over & legacy removal) — done
+Commands run and results:
+- `npm run lint` -> exit 0 (0 errors)
+- `Select-String src/**` for `from.*Actor3D|new Actor3DRig` -> 0 matches
+- `npm run build` -> exit 0 (`268 modules`, `dist/assets/main-DWWvQL5G.js` 99.21 kB, built in 762ms; down from 2,014 modules / 1,060.91 kB)
+- `npm run validate` -> exit 0 (15/15 episodes pass)
+- `npm run test:e2e` -> exit 0 (`7 routes x 3 widths, 0 errors`)
+Files deleted / changed:
+- Deleted: `src/App.tsx`, `src/components/StudioViewport3D.tsx`, `src/components/{ExportPackageDrawer,QaContactSheetDrawer,ScriptPlannerDrawer}.tsx`, `studio-core/src/engine/CinematicCameraController.ts`, `scripts/char-render-diff.ts`, and 10 obsolete `CinematicCameraController` tests under `studio-core/test/`
+- Changed: `src/main.tsx` (removed `?ui=old`), `src/app/AppShell.tsx` (removed legacy link), `src/camera/subjects.ts` (lightweight proxy mannequin, zero `Actor3D` import), `package.json` (removed `char:*` scripts)
+Note: `studio-core/src/engine/face/FaceRig3D.ts` retained because `pipeline/qaEngine.ts` and `pipeline/cli.ts` (`pipeline/` kept per §4) import `checkFaceReadabilitySpec`.
+Next task: Merge `stage-2d5` into `main` (optional when requested).
