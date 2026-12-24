@@ -90,3 +90,19 @@ Files deleted / changed:
 - Changed: `src/main.tsx` (removed `?ui=old`), `src/app/AppShell.tsx` (removed legacy link), `src/camera/subjects.ts` (lightweight proxy mannequin, zero `Actor3D` import), `package.json` (removed `char:*` scripts)
 Note: `studio-core/src/engine/face/FaceRig3D.ts` retained because `pipeline/qaEngine.ts` and `pipeline/cli.ts` (`pipeline/` kept per §4) import `checkFaceReadabilitySpec`.
 Next task: Merge `stage-2d5` into `main` (optional when requested).
+
+## Full End-to-End Verification Run — done
+Commands run and results:
+- `npm run render:video -- --ep demo-30s --format 9x16 --fps 30 --allow-mute` -> exit 0 (1250 frames, 107.44s, 11.63 output fps, `ffprobe`: `1080x1920`, `30/1`, `aac 48000 Hz`, duration `41.666667s`, 0-frame error vs 1250/30)
+- `npm run render:video -- --ep demo-30s --format 16x9 --fps 30 --allow-mute` -> exit 0 (1250 frames, 92.67s, 13.49 output fps, `ffprobe`: `1920x1080`, `30/1`, `aac 48000 Hz`, duration `41.666667s`, 0-frame error vs 1250/30)
+- `npx tsx scripts/qa-stage.ts lao-hac-pilot 16x9` -> exit 0 (`11/11 shots pass, 0 violations`)
+- `npx tsx scripts/qa-stage.ts lao-hac-pilot 9x16` -> exit 0 (`11/11 shots pass, 0 violations`)
+- `npm run scene:check` -> exit 0 (37/37 V3 scenes PASS)
+- `npm run test:e2e` -> exit 0 (`7 routes x 3 widths x 2 themes + interactive flows, 0 errors`)
+- `npm run lint` -> exit 0
+- `npm run validate` -> exit 0 (15/15 episodes PASS)
+Files added / changed:
+- `scripts/qa-stage.ts`, `product/lao-hac-pilot/stage-qa-{16x9,9x16}.json`
+- `product/demo-30s/{9x16,16x9}.mp4`
+- `scripts/e2e-smoke.ts` (2 themes + interactive flows), `src/app/store/studioState.tsx` (autosave `stage.json`)
+- `product/ui/{script,stage}-1440-light.png`

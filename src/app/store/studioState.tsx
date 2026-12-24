@@ -272,6 +272,24 @@ export const StudioProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
   }, [state.scriptMarkdown, state.scriptHash, saveScriptNow]);
 
+  // Autosave stage.json whenever outputFps, captionStyle, or lockedShots change
+  useEffect(() => {
+    if (!state.activeSlug || !state.scriptHash) return;
+    const timer = window.setTimeout(() => {
+      void fetch(`/api/episodes/${encodeURIComponent(state.activeSlug)}/stage`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          version: 1,
+          lockedShots: state.lockedShots,
+          outputFps: state.outputFps,
+          captionStyle: state.captionStyle,
+        }),
+      }).catch(() => {});
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [state.activeSlug, state.scriptHash, state.lockedShots, state.outputFps, state.captionStyle]);
+
   const value = useMemo<StudioContextValue>(
     () => ({ state, dispatch, loadEpisode, saveScriptNow, notify }),
     [state, loadEpisode, saveScriptNow, notify]

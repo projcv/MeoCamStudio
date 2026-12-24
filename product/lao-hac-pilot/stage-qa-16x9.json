@@ -1,0 +1,87 @@
+{
+  "pass": true,
+  "aspect": "16:9",
+  "totalShots": 11,
+  "passedShots": 11,
+  "failedShots": 0,
+  "violations": [],
+  "shots": [
+    {
+      "shotId": "S001",
+      "sceneId": "corridor_night",
+      "pass": true,
+      "skippedSpeakerGates": false,
+      "violations": []
+    },
+    {
+      "shotId": "S002",
+      "sceneId": "corridor_night",
+      "pass": true,
+      "skippedSpeakerGates": false,
+      "violations": []
+    },
+    {
+      "shotId": "S003",
+      "sceneId": "corridor_night",
+      "pass": true,
+      "skippedSpeakerGates": false,
+      "violations": []
+    },
+    {
+      "shotId": "S004",
+      "sceneId": "corridor_night",
+      "pass": true,
+      "skippedSpeakerGates": false,
+      "violations": []
+    },
+    {
+      "shotId": "S005",
+      "sceneId": "corridor_night",
+      "pass": true,
+      "skippedSpeakerGates": true,
+      "violations": []
+    },
+    {
+      "shotId": "S006",
+      "sceneId": "corridor_night",
+      "pass": true,
+      "skippedSpeakerGates": true,
+      "violations": []
+    },
+    {
+      "shotId": "S007",
+      "sceneId": "village_yard",
+      "pass": true,
+      "skippedSpeakerGates": false,
+      "violations": []
+    },
+    {
+      "shotId": "S008",
+      "sceneId": "village_yard",
+      "pass": true,
+      "skippedSpeakerGates": false,
+      "violations": []
+    },
+    {
+      "shotId": "S009",
+      "sceneId": "old_study",
+      "pass": true,
+      "skippedSpeakerGates": false,
+      "violations": []
+    },
+    {
+      "shotId": "S010",
+      "sceneId": "old_study",
+      "pass": true,
+      "skippedSpeakerGates": false,
+      "violations": []
+    },
+    {
+      "shotId": "S011",
+      "sceneId": "old_study",
+      "pass": true,
+      "skippedSpeakerGates": false,
+      "violations": []
+    }
+  ]
+}

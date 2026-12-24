@@ -95,24 +95,50 @@ async function main() {
 
   try {
     for (const vp of WIDTHS) {
-      const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
-      const page = await context.newPage();
-      page.on('pageerror', (err) => errors.push(`[${vp.label}] pageerror: ${err.message}`));
+      for (const theme of ['dark', 'light'] as const) {
+        const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height } });
+        const page = await context.newPage();
+        page.on('pageerror', (err) => errors.push(`[${vp.label}/${theme}] pageerror: ${err.message}`));
 
-      for (const route of ROUTES) {
-        await page.goto(`${srv.url}/${route.hash}`, { waitUntil: 'networkidle' });
-        await page.waitForTimeout(200);
-        const overflow = await page.evaluate(() => {
-          return document.documentElement.scrollWidth > window.innerWidth + 2;
-        });
-        if (overflow) {
-          errors.push(`[${vp.label}] horizontal overflow on ${route.hash}`);
+        for (const route of ROUTES) {
+          await page.goto(`${srv.url}/${route.hash}`, { waitUntil: 'networkidle' });
+          await page.evaluate((t) => {
+            document.documentElement.classList.toggle('dark', t === 'dark');
+          }, theme);
+          await page.waitForTimeout(150);
+          const overflow = await page.evaluate(() => {
+            return document.documentElement.scrollWidth > window.innerWidth + 2;
+          });
+          if (overflow) {
+            errors.push(`[${vp.label}/${theme}] horizontal overflow on ${route.hash}`);
+          }
+          if (vp.label === '1440' && theme === 'dark') {
+            await page.screenshot({ path: path.join(OUT_DIR, `${route.name}-${vp.label}.png`) });
+          } else if (vp.label === '1440' && theme === 'light' && (route.name === 'script' || route.name === 'stage')) {
+            await page.screenshot({ path: path.join(OUT_DIR, `${route.name}-${vp.label}-light.png`) });
+          } else if (vp.label === '390' && theme === 'dark' && (route.name === 'script' || route.name === 'stage')) {
+            await page.screenshot({ path: path.join(OUT_DIR, `${route.name}-${vp.label}.png`) });
+          }
         }
-        if (vp.label === '1440' || (vp.label === '390' && (route.name === 'script' || route.name === 'stage'))) {
-          await page.screenshot({ path: path.join(OUT_DIR, `${route.name}-${vp.label}.png`) });
+
+        // Interactive flow verification on 1440 dark
+        if (vp.label === '1440' && theme === 'dark') {
+          await page.goto(`${srv.url}/#/script`, { waitUntil: 'networkidle' });
+          const editor = page.locator('textarea[aria-label="Trình soạn thảo script.md"]');
+          await editor.waitFor({ timeout: 5000 });
+          const original = await editor.inputValue();
+          await editor.fill(original + '\n# e2e check');
+          await page.goto(`${srv.url}/#/stage`, { waitUntil: 'networkidle' });
+          const slider = page.locator('input[aria-label="Timeline frame"]');
+          await slider.waitFor({ timeout: 5000 });
+          await slider.fill('10');
+          await page.locator('button:has-text("⋯")').click();
+          await page.locator('[role="dialog"]').waitFor({ timeout: 3000 });
+          await page.locator('button:has-text("Huỷ")').click();
         }
+
+        await context.close();
       }
-      await context.close();
     }
   } finally {
     await browser.close();
@@ -123,7 +149,7 @@ async function main() {
     console.error('[e2e-smoke] FAIL:\n' + errors.join('\n'));
     process.exit(1);
   }
-  console.log(`[e2e-smoke] PASS (${ROUTES.length} routes x ${WIDTHS.length} widths, 0 errors, screenshots -> product/ui/)`);
+  console.log(`[e2e-smoke] PASS (${ROUTES.length} routes x ${WIDTHS.length} widths x 2 themes + interactive flows, 0 errors, screenshots -> product/ui/)`);
 }
 
 main().catch((err) => {
