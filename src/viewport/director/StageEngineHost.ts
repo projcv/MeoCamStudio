@@ -18,6 +18,10 @@ import {
   type SceneCameraObstacles,
 } from "../../../studio-core/src/engine/CinematicCameraController";
 import {
+  computeActorBodyAnchors,
+  type CameraActorCapsule,
+} from "../../../studio-core/src/camera/cameraDirector";
+import {
   evaluateObjectCollisions,
   evaluatePathMotion,
   type DynamicColliderBody,
@@ -2850,19 +2854,13 @@ export function createStageEngineHost(params: CreateStageEngineHostParams): View
             ? 1
             : 1 + (hasPartner ? 1 : 0) + (shot.extras?.length ?? 0) + (shot.crowd ? 1 : 0);
 
-          const hasExplicitCamOrient = Boolean(
-            activeCamParams?.pan ||
-              activeCamParams?.tilt ||
-              activeCamParams?.dutch_angle ||
-              (activeCamParams?.cam_mode && activeCamParams.cam_mode !== 'standard')
-          );
-
           const subjectFeetWorld: [number, number, number] = [
             stableCenterX,
             stableFeetY,
             stableCenterZ,
           ];
           const headRadiusM = primaryActor.getHeadRadiusMeters();
+          const standingHeightM = Math.max(1.35, primaryActor.getStandingHeadTopHeightMeters());
           const combinedImpactShake = Math.min(
             1,
             Math.max(
@@ -2872,7 +2870,141 @@ export function createStageEngineHost(params: CreateStageEngineHostParams): View
             )
           );
 
-          // Evaluate shot-locked, pre-validated, critically-damped cinematic camera frame
+          // GĐ3 §3.4 Posture-aware anatomical anchors for primary actor (standing, seated, lying)
+          primaryActor.root.updateMatrixWorld(true);
+          const measuredPrimaryHead = new THREE.Vector3();
+          primaryActor.headGroup.getWorldPosition(measuredPrimaryHead);
+          const primaryAnchors = computeActorBodyAnchors({
+            feetWorld: subjectFeetWorld,
+            yawRad: primaryActor.root.rotation.y,
+            standingHeightM,
+            headRadiusM,
+            sitBlend: primaryWorldState?.sitBlend ?? mergedPrimaryLayer?.sitBlend ?? 0,
+            lieBlend: primaryWorldState?.lieBlend ?? mergedPrimaryLayer?.lieBlend ?? 0,
+            lieMode: primaryWorldState?.lieMode ?? mergedPrimaryLayer?.lieMode ?? 'supine',
+            seatSurfaceY: primaryWorldState?.seatSurfaceY ?? null,
+            bedSurfaceY: primaryWorldState?.bedSurfaceY ?? null,
+            measuredHeadCenterWorld: [measuredPrimaryHead.x, measuredPrimaryHead.y, measuredPrimaryHead.z],
+            measuredHeadTopWorldY: measuredPrimaryHead.y + headRadiusM,
+          });
+
+          // GĐ3 §3.2 Collect ALL non-primary actor capsules (partner + extras) from deterministic world snapshots
+          const buildWorldOtherActors = (
+            snapActors: Record<string, (typeof evaluatedFrame.worldFrame.actors)[string]>
+          ): CameraActorCapsule[] => {
+            const list: CameraActorCapsule[] = [];
+            for (const [aid, aState] of Object.entries(snapActors)) {
+              if (aid === shot.speaker) continue;
+              const isPartnerActor = Boolean(hasPartner && aid === shot.partner);
+              const isExtraActor = Boolean(shot.extras?.includes(aid));
+              if (!isPartnerActor && !isExtraActor) continue;
+              const aSpec = getCharacterSpecById(aid);
+              const aAnch = computeActorBodyAnchors({
+                feetWorld: aState.pos,
+                yawRad: aState.yawRad,
+                standingHeightM,
+                headRadiusM,
+                sitBlend: aState.sitBlend,
+                lieBlend: aState.lieBlend,
+                lieMode: aState.lieMode,
+                seatSurfaceY: aState.seatSurfaceY,
+                bedSurfaceY: aState.bedSurfaceY,
+              });
+              list.push({
+                id: aid,
+                feetWorld: aAnch.feetWorld,
+                headWorld: aAnch.headCenterWorld,
+                chestWorld: aAnch.chestWorld,
+                headRadiusM: aAnch.headRadiusM,
+                bodyRadiusM: aAnch.bodyRadiusM,
+                yawRad: aState.yawRad,
+                posture: aAnch.posture,
+                bodyType: aSpec?.body?.type ?? null,
+                isMoving: aState.walkSpeedMps > 0.05,
+                isPartner: isPartnerActor,
+              });
+            }
+            return list;
+          };
+
+          const otherActors = buildWorldOtherActors(evaluatedFrame.worldFrame.actors);
+          const shotMidWorld = evaluatedFrame.shotMidWorldFrame;
+          const shotEndWorld = evaluatedFrame.shotEndWorldFrame;
+          const shotMidPrimaryWorld = shotMidWorld.actors[shot.speaker];
+          const shotEndPrimaryWorld = shotEndWorld.actors[shot.speaker];
+          const shotPrimaryMoveDist =
+            shotStartPrimaryWorld && shotEndPrimaryWorld
+              ? Math.hypot(
+                  shotEndPrimaryWorld.pos[0] - shotStartPrimaryWorld.pos[0],
+                  shotEndPrimaryWorld.pos[2] - shotStartPrimaryWorld.pos[2]
+                )
+              : 0;
+          const shotTransitionsPosture = Boolean(
+            shotStartPrimaryWorld &&
+              shotEndPrimaryWorld &&
+              ((shotStartPrimaryWorld.lieBlend < 0.45 && shotEndPrimaryWorld.lieBlend >= 0.45) ||
+                (shotStartPrimaryWorld.sitBlend < 0.45 && shotEndPrimaryWorld.sitBlend >= 0.45) ||
+                (shotStartPrimaryWorld.lieBlend >= 0.45 && shotEndPrimaryWorld.lieBlend < 0.45))
+          );
+          const shotHasLocomotion = isLocomotingShot || shotPrimaryMoveDist > 0.35;
+          const shotAnchorPrimaryState = shotTransitionsPosture
+            ? (shotEndPrimaryWorld ?? shotMidPrimaryWorld ?? shotStartPrimaryWorld)
+            : shotHasLocomotion
+              ? (shotMidPrimaryWorld ?? shotStartPrimaryWorld)
+              : shotStartPrimaryWorld;
+          const shotAnchorSnap = shotTransitionsPosture
+            ? shotEndWorld
+            : shotHasLocomotion
+              ? shotMidWorld
+              : evaluatedFrame.shotStartWorldFrame;
+          const shotAnchorPartnerState =
+            hasPartner && shot.partner ? shotAnchorSnap.actors[shot.partner] : undefined;
+          const shotAnchorPrimaryAnchors = shotAnchorPrimaryState
+            ? computeActorBodyAnchors({
+                feetWorld: shotAnchorPrimaryState.pos,
+                yawRad: shotAnchorPrimaryState.yawRad,
+                standingHeightM,
+                headRadiusM,
+                sitBlend: shotAnchorPrimaryState.sitBlend,
+                lieBlend: shotAnchorPrimaryState.lieBlend,
+                lieMode: shotAnchorPrimaryState.lieMode,
+                seatSurfaceY: shotAnchorPrimaryState.seatSurfaceY,
+                bedSurfaceY: shotAnchorPrimaryState.bedSurfaceY,
+              })
+            : primaryAnchors;
+          const shotAnchorOtherActors = buildWorldOtherActors(shotAnchorSnap.actors);
+          const shotMidOtherActors = buildWorldOtherActors(shotMidWorld.actors);
+
+          // GĐ3 §3.1 Beat-start deterministic anchors for continuous multi-shot beats
+          const beatStartWorld = evaluatedFrame.beatStartWorldFrame;
+          const beatStartPrimary = beatStartWorld.actors[shot.speaker];
+          const beatStartPartner = hasPartner && shot.partner ? beatStartWorld.actors[shot.partner] : undefined;
+          const beatAnchorPrimaryAnchors = beatStartPrimary
+            ? computeActorBodyAnchors({
+                feetWorld: beatStartPrimary.pos,
+                yawRad: beatStartPrimary.yawRad,
+                standingHeightM,
+                headRadiusM,
+                sitBlend: beatStartPrimary.sitBlend,
+                lieBlend: beatStartPrimary.lieBlend,
+                lieMode: beatStartPrimary.lieMode,
+                seatSurfaceY: beatStartPrimary.seatSurfaceY,
+                bedSurfaceY: beatStartPrimary.bedSurfaceY,
+              })
+            : shotAnchorPrimaryAnchors;
+          const beatAnchorOtherActors = buildWorldOtherActors(beatStartWorld.actors);
+
+          const effectiveLiveTrackWorld =
+            liveTrackWorld ??
+            (shotHasLocomotion && !(shotEndPrimaryWorld && shotEndPrimaryWorld.lieBlend >= 0.45) && primaryWorldState
+              ? primaryWorldState.pos
+              : null);
+          const effectiveShotAnchorLiveTrackWorld =
+            !liveTrackWorld && effectiveLiveTrackWorld && shotAnchorPrimaryState
+              ? shotAnchorPrimaryState.pos
+              : undefined;
+
+          // Evaluate shot/beat-locked, pre-validated cinematic camera frame
           const camEval = cinematicCamController.evaluateAndApply(camera, {
             shotId: shot.shot_id,
             env: shot.env,
@@ -2886,11 +3018,11 @@ export function createStageEngineHost(params: CreateStageEngineHostParams): View
             fps: activePlanForEval.fps,
             subjectFeetWorld,
             shotAnchorFeetWorld:
-              shotStartPrimaryWorld && !isLocomotingShot
+              shotAnchorPrimaryState
                 ? [
-                    shotStartPrimaryWorld.pos[0],
-                    shotStartPrimaryWorld.pos[1] > 0.08 ? shotStartPrimaryWorld.pos[1] : 0,
-                    shotStartPrimaryWorld.pos[2],
+                    shotAnchorPrimaryState.pos[0],
+                    shotAnchorPrimaryState.pos[1] > 0.08 ? shotAnchorPrimaryState.pos[1] : 0,
+                    shotAnchorPrimaryState.pos[2],
                   ]
                 : interactionShotAnchor && !isLocomotingShot
                   ? [
@@ -2899,20 +3031,37 @@ export function createStageEngineHost(params: CreateStageEngineHostParams): View
                       interactionShotAnchor.actorPosition.z,
                     ]
                   : subjectFeetWorld,
-            headTopWorldY: stableHeadTopY,
+            headTopWorldY: shotAnchorPrimaryAnchors.headTopWorld[1],
             headRadiusM,
             subjectYawRad: primaryActor.root.rotation.y,
-            shotAnchorYawRad: shotStartPrimaryWorld
-              ? shotStartPrimaryWorld.yawRad
+            shotAnchorYawRad: shotAnchorPrimaryState
+              ? shotAnchorPrimaryState.yawRad
               : interactionShotAnchor
                 ? interactionShotAnchor.actorYaw
                 : primaryActor.root.rotation.y,
             previousShotDescriptor: customShot ? null : evaluatedFrame.previousShotDescriptor,
             secondarySubjectWorld: hasPartner ? secondarySubjectWorld : null,
+            shotAnchorSecondaryWorld: shotAnchorPartnerState
+              ? shotAnchorPartnerState.pos
+              : (hasPartner ? secondarySubjectWorld : null),
+            primaryAnchors,
+            shotAnchorPrimaryAnchors,
+            otherActors,
+            shotAnchorOtherActors,
+            shotMidOtherActors,
+            primaryBodyType: primaryActor.variant,
+            primaryIsMoving: shotHasLocomotion,
+            cameraBeat: customShot ? null : evaluatedFrame.cameraBeat,
+            beatAnchorFeetWorld: beatStartPrimary ? beatStartPrimary.pos : shotAnchorPrimaryAnchors.feetWorld,
+            beatAnchorYawRad: beatStartPrimary ? beatStartPrimary.yawRad : (shotAnchorPrimaryState?.yawRad ?? primaryActor.root.rotation.y),
+            beatAnchorSecondaryWorld: beatStartPartner ? beatStartPartner.pos : (hasPartner ? secondarySubjectWorld : null),
+            beatAnchorPrimaryAnchors,
+            beatAnchorOtherActors,
             targetWorldOverride: targetWorldOverride ?? null,
             targetIsProp,
             targetHeightM,
-            liveTrackWorld,
+            liveTrackWorld: effectiveLiveTrackWorld,
+            shotAnchorLiveTrackWorld: effectiveShotAnchorLiveTrackWorld,
             impactShakeImpulse: combinedImpactShake,
             beatIndex: resolvedBeat.beatIndex >= 0 ? resolvedBeat.beatIndex : undefined,
             mountAnchorWorld,
@@ -2931,6 +3080,9 @@ export function createStageEngineHost(params: CreateStageEngineHostParams): View
             userOrbitElevation: customShot ? 0 : orbitRef.current.elevation,
             userOrbitZoom: customShot ? 1 : orbitRef.current.zoom,
           });
+
+          // GĐ3 §3.7 POV head visibility control (hide viewer head cleanly only in POV mode)
+          primaryActor.headGroup.visible = !camEval.hideViewerHead;
 
           // Apply pre-validated cutaway walls cleanly (zero per-frame furniture teleporting or Y-flipping!)
           if (activeBuiltV3) {
@@ -2956,30 +3108,8 @@ export function createStageEngineHost(params: CreateStageEngineHostParams): View
             playDiagramTingChime(0.24);
           }
 
-          // Relaxed frontal safeguard for solo monologues: ONLY intervene when actor faces >70° away (back to camera),
-          // preserving natural 3/4 oblique angles, action staging, look_at targets, and orbit sweeps!
-          if (
-            !hasExplicitCamOrient &&
-            !hasPartner &&
-            !hasActSteps &&
-            !shot.look_at &&
-            cameraToRun !== 'insert' &&
-            cameraToRun !== 'orbit' &&
-            speaker3D.yaw === undefined
-          ) {
-            const spkX = primaryActor.root.position.x;
-            const spkZ = primaryActor.root.position.z;
-            const spkYaw = primaryActor.root.rotation.y;
-            const toCamX = camera.position.x - spkX;
-            const toCamZ = camera.position.z - spkZ;
-            const toCamLen = Math.hypot(toCamX, toCamZ) || 1;
-            const postDot = (Math.sin(spkYaw) * toCamX + Math.cos(spkYaw) * toCamZ) / toCamLen;
-            if (postDot < 0.35) {
-              const faceCamYaw = Math.atan2(toCamX, toCamZ);
-              primaryActor.root.rotation.y = faceCamYaw;
-              primaryActor.root.updateMatrixWorld(true);
-            }
-          }
+          // GĐ3 §3.5 (R11 removed): Actor yaw is NEVER forced to rotate toward camera after camera evaluation;
+          // instead, the Camera Director places the camera inside the actor's frontal hemisphere (§3.2).
 
           // Keep subtle Stage Rim Light gently behind the subject opposite the active camera (0 shadow cost)
           if (stageRimLight.visible) {

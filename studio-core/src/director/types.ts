@@ -2,6 +2,7 @@ import type { Shot, ShotPlan } from '../schemas';
 import type { AspectMode } from '../tokens/tokens';
 import type { SceneSpecV3 } from '../scene/SceneSpec';
 import type { ShotTransitionDescriptor } from '../engine/CinematicCameraController';
+import type { CompiledCameraBeat } from '../camera/cameraDirector';
 import type {
   CompiledWorldTimeline as EpisodeWorldState,
   WorldFrameSnapshot,
@@ -47,6 +48,8 @@ export interface CompiledShotEntry {
   readonly diagramSpanStartFrame: number | null;
   readonly previousShotDescriptor: ShotTransitionDescriptor | null;
   readonly descriptor: ShotTransitionDescriptor;
+  /** GĐ3 Compiled camera beat containing this shot (beat-level continuous camera plan) */
+  readonly cameraBeat: CompiledCameraBeat;
 }
 
 export interface CompiledWorldTimeline {
@@ -59,6 +62,8 @@ export interface CompiledWorldTimeline {
   readonly diagnostics: readonly CompileDiagnostic[];
   /** GĐ2 Stateful world timeline (actor continuity, seat/bed occupancy, grounded props, @cast/@rule) */
   readonly worldState: EpisodeWorldState;
+  /** GĐ3 Beat-level camera plan grouping consecutive same-idea/same-speaker shots */
+  readonly cameraBeats: readonly CompiledCameraBeat[];
 }
 
 export interface EvaluatedFrameContext {
@@ -71,10 +76,19 @@ export interface EvaluatedFrameContext {
   readonly shotLocalFrame: number;
   readonly shotTotalFrames: number;
   readonly shotProgress01: number;
+  /** GĐ3 Active camera beat & normalized progress across the beat */
+  readonly cameraBeat: CompiledCameraBeat;
+  readonly beatProgress01: number;
   readonly diagramElapsedSec: number;
   readonly previousShotDescriptor: ShotTransitionDescriptor | null;
   /** Pure deterministic world snapshot at `frame` (actors, postures, slots, grounded props) */
   readonly worldFrame: WorldFrameSnapshot;
   /** Pure deterministic world snapshot at `entry.startFrame` (for stable camera anchor) */
   readonly shotStartWorldFrame: WorldFrameSnapshot;
+  /** Pure deterministic world snapshot at shot midpoint (for deterministic mid-shot visibility & transition framing) */
+  readonly shotMidWorldFrame: WorldFrameSnapshot;
+  /** Pure deterministic world snapshot at `entry.endFrame - 1` (for locomotion/posture-transition detection) */
+  readonly shotEndWorldFrame: WorldFrameSnapshot;
+  /** Pure deterministic world snapshot at `cameraBeat.startFrame` (for continuous beat camera anchor) */
+  readonly beatStartWorldFrame: WorldFrameSnapshot;
 }

@@ -36,6 +36,10 @@ import {
 } from '../studio-core/src/qa/baselineMetrics';
 import type { AspectMode, CameraIntent } from '../studio-core/src/tokens/tokens';
 import type { Shot } from '../studio-core/src/schemas';
+import {
+  computeActorBodyAnchors,
+  type CameraActorCapsule,
+} from '../studio-core/src/camera/cameraDirector';
 
 type CameraParams = NonNullable<Shot['camera_params']>;
 
@@ -104,6 +108,7 @@ export interface IntentMatrixRow {
 export interface OtsSceneRow {
   readonly sceneId: string;
   readonly aspect: AspectMode;
+  readonly downgradedToSingle: boolean;
   readonly fgCloserThanSpeaker: boolean;
   readonly fgBboxAreaPct: number;
   readonly fgBboxExceeds25Pct: boolean;
@@ -129,8 +134,10 @@ export interface CameraMatrixReport {
   readonly intentSummary: readonly IntentMatrixRow[];
   readonly otsSummary: {
     readonly scenesTotal: number;
+    readonly portrait9x16DowngradedCount: number;
     readonly portrait9x16FgCloserAndOver25Count: number;
     readonly portrait9x16MeanFgBboxPct: number;
+    readonly landscape16x9DowngradedCount: number;
     readonly landscape16x9FgCloserAndOver25Count: number;
     readonly landscape16x9MeanFgBboxPct: number;
     readonly rows: readonly OtsSceneRow[];
@@ -226,7 +233,7 @@ export function runCameraMatrix(options?: {
     return { spec, center, partner, roomBounds };
   });
 
-  const controller = new CinematicCameraController();
+  const controller = new CinematicCameraController({ pureDeterministic: true });
   const cam = new THREE.PerspectiveCamera(42, 9 / 16, 0.08, 120);
 
   // Measure real Actor3DRig dimensions matching StudioViewport3D.tsx (no hardcoded human 1.72m!)
@@ -237,7 +244,7 @@ export function runCameraMatrix(options?: {
     qualityTier: 'low',
   });
   const realStandingHeightM = refActor.getStandingHeadTopHeightMeters();
-  const realHeadTopY = Math.max(1.72, realStandingHeightM + 0.18);
+  const realHeadTopY = Math.max(1.55, realStandingHeightM);
   const realHeadRadiusM = refActor.getHeadRadiusMeters();
 
   // 1) Framing × Aspect × Posture × ActorCount matrix across ALL 37 scenes
@@ -255,6 +262,37 @@ export function runCameraMatrix(options?: {
         let clampCount = 0;
         for (const se of sceneEntries) {
           controller.reset();
+          const yaw = actorCount >= 2 ? 0.32 : 0;
+          const primaryAnchors = computeActorBodyAnchors({
+            feetWorld: [se.center[0], se.center[1], se.center[2]],
+            yawRad: yaw,
+            standingHeightM: realStandingHeightM,
+            headRadiusM: realHeadRadiusM,
+            sitBlend: posture.sitBlend,
+            lieBlend: posture.lieBlend,
+          });
+          const otherActors: CameraActorCapsule[] = [];
+          if (actorCount >= 2) {
+            const pAnch = computeActorBodyAnchors({
+              feetWorld: [se.partner[0], se.partner[1], se.partner[2]],
+              yawRad: Math.atan2(se.center[0] - se.partner[0], se.center[2] - se.partner[2]),
+              standingHeightM: realStandingHeightM,
+              headRadiusM: realHeadRadiusM,
+              sitBlend: posture.sitBlend,
+              lieBlend: posture.lieBlend,
+            });
+            otherActors.push({
+              id: 'ong_giao',
+              feetWorld: pAnch.feetWorld,
+              headWorld: pAnch.headCenterWorld,
+              chestWorld: pAnch.chestWorld,
+              headRadiusM: pAnch.headRadiusM,
+              bodyRadiusM: pAnch.bodyRadiusM,
+              yawRad: Math.atan2(se.center[0] - se.partner[0], se.center[2] - se.partner[2]),
+              posture: pAnch.posture,
+              isPartner: true,
+            });
+          }
           const evalRes = controller.evaluateAndApply(cam, {
             shotId: `m_${se.spec.id}_${framing}`,
             env: se.spec.id,
@@ -267,10 +305,12 @@ export function runCameraMatrix(options?: {
             globalFrame: 60,
             fps,
             subjectFeetWorld: [se.center[0], se.center[1], se.center[2]],
-            headTopWorldY: se.center[1] + realHeadTopY, // reproduces StudioViewport3D fixed standing height (R22/3.4)
+            headTopWorldY: primaryAnchors.headTopWorld[1],
             headRadiusM: realHeadRadiusM,
-            subjectYawRad: actorCount >= 2 ? 0.32 : 0,
+            subjectYawRad: yaw,
             secondarySubjectWorld: actorCount >= 2 ? [se.partner[0], se.partner[1], se.partner[2]] : null,
+            primaryAnchors,
+            otherActors,
             actorCount,
             roomBounds: se.roomBounds,
             clampCamVolume: se.spec.camVolume.length > 0 ? (pos) => clampToCamVolume(se.spec, pos) : null,
@@ -278,7 +318,10 @@ export function runCameraMatrix(options?: {
             furnitureMeshes: [],
             wallMeshes: [],
           });
-          const hFrac = projectVerticalSpanFrac(cam, se.center, postureHeightM);
+          const hFrac =
+            posture.id === 'lying'
+              ? projectVerticalSpanFrac(cam, primaryAnchors.feetWorld, primaryAnchors.verticalHeightM)
+              : projectVerticalSpanFrac(cam, se.center, postureHeightM);
           sumH += hFrac;
           if (hFrac < minH) minH = hFrac;
           if (hFrac > maxH) maxH = hFrac;
@@ -321,6 +364,37 @@ export function runCameraMatrix(options?: {
 
       for (const se of sceneEntries) {
         const usePartner = intent === 'ots' || intent === 'establishing_wide';
+        const spkYaw = usePartner
+          ? Math.atan2(se.partner[0] - se.center[0], se.partner[2] - se.center[2])
+          : 0;
+        const primaryAnchors = computeActorBodyAnchors({
+          feetWorld: [se.center[0], se.center[1], se.center[2]],
+          yawRad: spkYaw,
+          standingHeightM: realStandingHeightM,
+          headRadiusM: realHeadRadiusM,
+        });
+        const otherActors: CameraActorCapsule[] = [];
+        if (usePartner) {
+          const pYaw = Math.atan2(se.center[0] - se.partner[0], se.center[2] - se.partner[2]);
+          const pAnch = computeActorBodyAnchors({
+            feetWorld: [se.partner[0], se.partner[1], se.partner[2]],
+            yawRad: pYaw,
+            standingHeightM: realStandingHeightM,
+            headRadiusM: realHeadRadiusM,
+          });
+          otherActors.push({
+            id: 'ong_giao',
+            feetWorld: pAnch.feetWorld,
+            headWorld: pAnch.headCenterWorld,
+            chestWorld: pAnch.chestWorld,
+            headRadiusM: pAnch.headRadiusM,
+            bodyRadiusM: pAnch.bodyRadiusM,
+            yawRad: pYaw,
+            posture: pAnch.posture,
+            bodyType: 'standard',
+            isPartner: true,
+          });
+        }
         const baseInput = {
           shotId: `i_${se.spec.id}_${intent}`,
           env: se.spec.id,
@@ -331,14 +405,14 @@ export function runCameraMatrix(options?: {
           shotTotalFrames: totalFrames4s,
           fps,
           subjectFeetWorld: [se.center[0], se.center[1], se.center[2]] as [number, number, number],
-          headTopWorldY: se.center[1] + realHeadTopY,
+          headTopWorldY: primaryAnchors.headTopWorld[1],
           headRadiusM: realHeadRadiusM,
-          subjectYawRad: usePartner
-            ? Math.atan2(se.partner[0] - se.center[0], se.partner[2] - se.center[2])
-            : 0,
+          subjectYawRad: spkYaw,
           secondarySubjectWorld: usePartner
             ? ([se.partner[0], se.partner[1], se.partner[2]] as [number, number, number])
             : null,
+          primaryAnchors,
+          otherActors,
           actorCount: usePartner ? 2 : 1,
           roomBounds: se.roomBounds,
           clampCamVolume: se.spec.camVolume.length > 0 ? (pos: readonly [number, number, number]) => clampToCamVolume(se.spec, pos) : null,
@@ -424,6 +498,7 @@ export function runCameraMatrix(options?: {
           otsRows.push({
             sceneId: se.spec.id,
             aspect,
+            downgradedToSingle: midEval.downgradedFromIntent === 'ots',
             fgCloserThanSpeaker: fgCloser,
             fgBboxAreaPct: cov.areaPct,
             fgBboxExceeds25Pct: fgCloser && cov.areaPct > 25,
@@ -773,6 +848,8 @@ export function runCameraMatrix(options?: {
   const ots16x9 = otsRows.filter((r) => r.aspect === '16x9');
   const p9Count = ots9x16.filter((r) => r.fgBboxExceeds25Pct).length;
   const p16Count = ots16x9.filter((r) => r.fgBboxExceeds25Pct).length;
+  const p9Down = ots9x16.filter((r) => r.downgradedToSingle).length;
+  const p16Down = ots16x9.filter((r) => r.downgradedToSingle).length;
 
   const report: CameraMatrixReport = {
     totalScenes: sceneEntries.length,
@@ -781,10 +858,12 @@ export function runCameraMatrix(options?: {
     intentSummary,
     otsSummary: {
       scenesTotal: sceneEntries.length,
+      portrait9x16DowngradedCount: p9Down,
       portrait9x16FgCloserAndOver25Count: p9Count,
       portrait9x16MeanFgBboxPct: Number(
         (ots9x16.reduce((s, r) => s + r.fgBboxAreaPct, 0) / Math.max(1, ots9x16.length)).toFixed(2)
       ),
+      landscape16x9DowngradedCount: p16Down,
       landscape16x9FgCloserAndOver25Count: p16Count,
       landscape16x9MeanFgBboxPct: Number(
         (ots16x9.reduce((s, r) => s + r.fgBboxAreaPct, 0) / Math.max(1, ots16x9.length)).toFixed(2)
@@ -863,7 +942,9 @@ const isMain =
   path.basename(process.argv[1]).startsWith('camera-matrix');
 
 if (isMain) {
-  const rep = runCameraMatrix({ writeArtifacts: true });
+  const outIdx = process.argv.indexOf('--out-dir');
+  const customOutDir = outIdx >= 0 && process.argv[outIdx + 1] ? path.resolve(process.argv[outIdx + 1]!) : undefined;
+  const rep = runCameraMatrix({ writeArtifacts: true, outputDir: customOutDir });
   const standing9x16 = rep.framingSummary.filter((r) => r.aspect === '9x16' && r.posture === 'standing');
   console.log('[camera:matrix] 9:16 Standing Framing Ratios (R22):');
   for (const r of standing9x16) {
@@ -874,7 +955,10 @@ if (isMain) {
     console.log(`  ${r.intent.padEnd(18)} meanH=${r.meanSubjectHeightFrac}, disp4s=${r.meanDisp4sM}m`);
   }
   console.log(
-    `[camera:matrix] OTS 9:16 (R24): ${rep.otsSummary.portrait9x16FgCloserAndOver25Count}/${rep.totalScenes} scenes >25% fg bbox (mean=${rep.otsSummary.portrait9x16MeanFgBboxPct}%)`
+    `[camera:matrix] OTS 9:16 (R24): downgraded=${rep.otsSummary.portrait9x16DowngradedCount}/${rep.totalScenes}, >25% fg=${rep.otsSummary.portrait9x16FgCloserAndOver25Count}/${rep.totalScenes} (mean=${rep.otsSummary.portrait9x16MeanFgBboxPct}%)`
+  );
+  console.log(
+    `[camera:matrix] OTS 16:9 (R24): downgraded=${rep.otsSummary.landscape16x9DowngradedCount}/${rep.totalScenes}, >25% fg=${rep.otsSummary.landscape16x9FgCloserAndOver25Count}/${rep.totalScenes} (mean=${rep.otsSummary.landscape16x9MeanFgBboxPct}%)`
   );
   console.log(`[camera:matrix] Contact sheets: ${rep.contactSheets.join(', ')}`);
 }

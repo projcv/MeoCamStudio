@@ -628,14 +628,39 @@ function resolveWalkTarget(params: {
 
   if (query.slot) {
     const slot = query.slot;
-    const dest =
+    let dest: [number, number, number] =
       slot.type === 'stand'
-        ? slot.pos
-        : pickClosestApproach(slot, actorPosXZ);
-    const faceYaw =
+        ? [slot.pos[0], slot.pos[1], slot.pos[2]]
+        : [...pickClosestApproach(slot, actorPosXZ)];
+    let faceYaw =
       slot.type === 'stand'
         ? slot.yawRad
         : Math.atan2(slot.pos[0] - dest[0], slot.pos[2] - dest[2]);
+
+    // Personal-space separation: if another actor already occupies this stand mark, stop cleanly
+    // in front of them at >= 0.90m separation so two actors never fuse onto identical coordinates.
+    if (slot.type === 'stand' && otherActors.size > 0) {
+      for (const occ of otherActors.values()) {
+        const odx = dest[0] - occ.pos[0];
+        const odz = dest[2] - occ.pos[2];
+        const odist = Math.hypot(odx, odz);
+        if (odist < 0.88) {
+          const adx = actorPosXZ[0] - occ.pos[0];
+          const adz = actorPosXZ[1] - occ.pos[2];
+          const adist = Math.hypot(adx, adz);
+          const dirX = adist > 0.05 ? adx / adist : 0.72;
+          const dirZ = adist > 0.05 ? adz / adist : 0.69;
+          dest = [
+            round3(occ.pos[0] + dirX * 0.95),
+            dest[1],
+            round3(occ.pos[2] + dirZ * 0.95),
+          ];
+          faceYaw = Math.atan2(occ.pos[0] - dest[0], occ.pos[2] - dest[2]);
+          break;
+        }
+      }
+    }
+
     return {
       pos: [dest[0], dest[1], dest[2]],
       yawRad: faceYaw,

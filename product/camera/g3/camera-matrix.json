@@ -1,0 +1,1623 @@
+{
+  "totalScenes": 37,
+  "generatedAt": "2026-12-24T11:44:55.233Z",
+  "framingSummary": [
+    {
+      "framing": "extreme_close_up",
+      "aspect": "9x16",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.718,
+      "minSubjectHeightFrac": 1.7,
+      "maxSubjectHeightFrac": 1.998,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "close_up",
+      "aspect": "9x16",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.29,
+      "minSubjectHeightFrac": 1.284,
+      "maxSubjectHeightFrac": 1.349,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_close_up",
+      "aspect": "9x16",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.184,
+      "minSubjectHeightFrac": 1.172,
+      "maxSubjectHeightFrac": 1.391,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_shot",
+      "aspect": "9x16",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.102,
+      "minSubjectHeightFrac": 1.093,
+      "maxSubjectHeightFrac": 1.184,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "full_body",
+      "aspect": "9x16",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.788,
+      "minSubjectHeightFrac": 0.761,
+      "maxSubjectHeightFrac": 0.935,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "two_shot",
+      "aspect": "9x16",
+      "posture": "standing",
+      "actorCount": 2,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.741,
+      "minSubjectHeightFrac": 0.525,
+      "maxSubjectHeightFrac": 1.635,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "group_shot",
+      "aspect": "9x16",
+      "posture": "standing",
+      "actorCount": 4,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.662,
+      "minSubjectHeightFrac": 0.484,
+      "maxSubjectHeightFrac": 1.436,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "wide_shot",
+      "aspect": "9x16",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.435,
+      "minSubjectHeightFrac": 0.304,
+      "maxSubjectHeightFrac": 0.688,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "extreme_close_up",
+      "aspect": "9x16",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.334,
+      "minSubjectHeightFrac": 1.224,
+      "maxSubjectHeightFrac": 1.565,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "close_up",
+      "aspect": "9x16",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.998,
+      "minSubjectHeightFrac": 0.918,
+      "maxSubjectHeightFrac": 1.039,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_close_up",
+      "aspect": "9x16",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.913,
+      "minSubjectHeightFrac": 0.856,
+      "maxSubjectHeightFrac": 1.039,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_shot",
+      "aspect": "9x16",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.838,
+      "minSubjectHeightFrac": 0.771,
+      "maxSubjectHeightFrac": 0.903,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "full_body",
+      "aspect": "9x16",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.777,
+      "minSubjectHeightFrac": 0.74,
+      "maxSubjectHeightFrac": 0.838,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "two_shot",
+      "aspect": "9x16",
+      "posture": "seated",
+      "actorCount": 2,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.611,
+      "minSubjectHeightFrac": 0.408,
+      "maxSubjectHeightFrac": 1.219,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "group_shot",
+      "aspect": "9x16",
+      "posture": "seated",
+      "actorCount": 4,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.547,
+      "minSubjectHeightFrac": 0.392,
+      "maxSubjectHeightFrac": 1.078,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "wide_shot",
+      "aspect": "9x16",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.35,
+      "minSubjectHeightFrac": 0.304,
+      "maxSubjectHeightFrac": 0.535,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "extreme_close_up",
+      "aspect": "9x16",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.403,
+      "minSubjectHeightFrac": 0.39,
+      "maxSubjectHeightFrac": 0.563,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "close_up",
+      "aspect": "9x16",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.288,
+      "minSubjectHeightFrac": 0.272,
+      "maxSubjectHeightFrac": 0.532,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_close_up",
+      "aspect": "9x16",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.298,
+      "minSubjectHeightFrac": 0.289,
+      "maxSubjectHeightFrac": 0.403,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_shot",
+      "aspect": "9x16",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.279,
+      "minSubjectHeightFrac": 0.266,
+      "maxSubjectHeightFrac": 0.356,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "full_body",
+      "aspect": "9x16",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.25,
+      "minSubjectHeightFrac": 0.24,
+      "maxSubjectHeightFrac": 0.321,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "two_shot",
+      "aspect": "9x16",
+      "posture": "lying",
+      "actorCount": 2,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.196,
+      "minSubjectHeightFrac": 0.163,
+      "maxSubjectHeightFrac": 0.306,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "group_shot",
+      "aspect": "9x16",
+      "posture": "lying",
+      "actorCount": 4,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.194,
+      "minSubjectHeightFrac": 0.178,
+      "maxSubjectHeightFrac": 0.271,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "wide_shot",
+      "aspect": "9x16",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.117,
+      "minSubjectHeightFrac": 0.105,
+      "maxSubjectHeightFrac": 0.192,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "extreme_close_up",
+      "aspect": "16x9",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 2.295,
+      "minSubjectHeightFrac": 2.258,
+      "maxSubjectHeightFrac": 2.371,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "close_up",
+      "aspect": "16x9",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.384,
+      "minSubjectHeightFrac": 1.35,
+      "maxSubjectHeightFrac": 1.431,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_close_up",
+      "aspect": "16x9",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.432,
+      "minSubjectHeightFrac": 1.423,
+      "maxSubjectHeightFrac": 1.501,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_shot",
+      "aspect": "16x9",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.178,
+      "minSubjectHeightFrac": 1.139,
+      "maxSubjectHeightFrac": 1.206,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "full_body",
+      "aspect": "16x9",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.793,
+      "minSubjectHeightFrac": 0.765,
+      "maxSubjectHeightFrac": 0.979,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "two_shot",
+      "aspect": "16x9",
+      "posture": "standing",
+      "actorCount": 2,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.816,
+      "minSubjectHeightFrac": 0.627,
+      "maxSubjectHeightFrac": 1.439,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "group_shot",
+      "aspect": "16x9",
+      "posture": "standing",
+      "actorCount": 4,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.697,
+      "minSubjectHeightFrac": 0.515,
+      "maxSubjectHeightFrac": 1.488,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "wide_shot",
+      "aspect": "16x9",
+      "posture": "standing",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.477,
+      "minSubjectHeightFrac": 0.347,
+      "maxSubjectHeightFrac": 0.729,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "extreme_close_up",
+      "aspect": "16x9",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.791,
+      "minSubjectHeightFrac": 1.666,
+      "maxSubjectHeightFrac": 1.855,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "close_up",
+      "aspect": "16x9",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.074,
+      "minSubjectHeightFrac": 1.015,
+      "maxSubjectHeightFrac": 1.112,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_close_up",
+      "aspect": "16x9",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.102,
+      "minSubjectHeightFrac": 1.06,
+      "maxSubjectHeightFrac": 1.156,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_shot",
+      "aspect": "16x9",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.901,
+      "minSubjectHeightFrac": 0.85,
+      "maxSubjectHeightFrac": 0.924,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "full_body",
+      "aspect": "16x9",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.783,
+      "minSubjectHeightFrac": 0.776,
+      "maxSubjectHeightFrac": 0.807,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "two_shot",
+      "aspect": "16x9",
+      "posture": "seated",
+      "actorCount": 2,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.758,
+      "minSubjectHeightFrac": 0.572,
+      "maxSubjectHeightFrac": 1.14,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "group_shot",
+      "aspect": "16x9",
+      "posture": "seated",
+      "actorCount": 4,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.641,
+      "minSubjectHeightFrac": 0.476,
+      "maxSubjectHeightFrac": 1.129,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "wide_shot",
+      "aspect": "16x9",
+      "posture": "seated",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.376,
+      "minSubjectHeightFrac": 0.343,
+      "maxSubjectHeightFrac": 0.56,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "extreme_close_up",
+      "aspect": "16x9",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.526,
+      "minSubjectHeightFrac": 0.515,
+      "maxSubjectHeightFrac": 0.539,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "close_up",
+      "aspect": "16x9",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.295,
+      "minSubjectHeightFrac": 0.287,
+      "maxSubjectHeightFrac": 0.325,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_close_up",
+      "aspect": "16x9",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.372,
+      "minSubjectHeightFrac": 0.37,
+      "maxSubjectHeightFrac": 0.391,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "medium_shot",
+      "aspect": "16x9",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.302,
+      "minSubjectHeightFrac": 0.299,
+      "maxSubjectHeightFrac": 0.353,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "full_body",
+      "aspect": "16x9",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.265,
+      "minSubjectHeightFrac": 0.262,
+      "maxSubjectHeightFrac": 0.31,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "two_shot",
+      "aspect": "16x9",
+      "posture": "lying",
+      "actorCount": 2,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.318,
+      "minSubjectHeightFrac": 0.238,
+      "maxSubjectHeightFrac": 0.361,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "group_shot",
+      "aspect": "16x9",
+      "posture": "lying",
+      "actorCount": 4,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.232,
+      "minSubjectHeightFrac": 0.196,
+      "maxSubjectHeightFrac": 0.292,
+      "wallClampPct": 0
+    },
+    {
+      "framing": "wide_shot",
+      "aspect": "16x9",
+      "posture": "lying",
+      "actorCount": 1,
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.126,
+      "minSubjectHeightFrac": 0.115,
+      "maxSubjectHeightFrac": 0.159,
+      "wallClampPct": 0
+    }
+  ],
+  "intentSummary": [
+    {
+      "intent": "establishing_wide",
+      "aspect": "9x16",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.585,
+      "meanDisp4sM": 0.405,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "readable_action",
+      "aspect": "9x16",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.591,
+      "meanDisp4sM": 0.35,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "reaction",
+      "aspect": "9x16",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.843,
+      "meanDisp4sM": 0.3,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "insert",
+      "aspect": "9x16",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.943,
+      "meanDisp4sM": 0.3,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "reveal_pullback",
+      "aspect": "9x16",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.566,
+      "meanDisp4sM": 1.886,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "orbit",
+      "aspect": "9x16",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.569,
+      "meanDisp4sM": 3.412,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "ots",
+      "aspect": "9x16",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.313,
+      "meanDisp4sM": 0.318,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "low_angle",
+      "aspect": "9x16",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.602,
+      "meanDisp4sM": 0.383,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "high_angle",
+      "aspect": "9x16",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.547,
+      "meanDisp4sM": 0.384,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "establishing_wide",
+      "aspect": "16x9",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.484,
+      "meanDisp4sM": 0.361,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "readable_action",
+      "aspect": "16x9",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.647,
+      "meanDisp4sM": 0.35,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "reaction",
+      "aspect": "16x9",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.959,
+      "meanDisp4sM": 0.3,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "insert",
+      "aspect": "16x9",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.074,
+      "meanDisp4sM": 0.3,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "reveal_pullback",
+      "aspect": "16x9",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.609,
+      "meanDisp4sM": 1.778,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "orbit",
+      "aspect": "16x9",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.621,
+      "meanDisp4sM": 3.094,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "ots",
+      "aspect": "16x9",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 1.813,
+      "meanDisp4sM": 0.33,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "low_angle",
+      "aspect": "16x9",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.669,
+      "meanDisp4sM": 0.383,
+      "wallClampPct": 0
+    },
+    {
+      "intent": "high_angle",
+      "aspect": "16x9",
+      "scenesEvaluated": 37,
+      "meanSubjectHeightFrac": 0.582,
+      "meanDisp4sM": 0.362,
+      "wallClampPct": 0
+    }
+  ],
+  "otsSummary": {
+    "scenesTotal": 37,
+    "portrait9x16DowngradedCount": 37,
+    "portrait9x16FgCloserAndOver25Count": 0,
+    "portrait9x16MeanFgBboxPct": 0,
+    "landscape16x9DowngradedCount": 37,
+    "landscape16x9FgCloserAndOver25Count": 0,
+    "landscape16x9MeanFgBboxPct": 0.52,
+    "rows": [
+      {
+        "sceneId": "cafe_corner",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false,
+        "rasterFgAreaPct": 0,
+        "rasterFaceOccPct": 0
+      },
+      {
+        "sceneId": "podcast_studio",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false,
+        "rasterFgAreaPct": 0.52,
+        "rasterFaceOccPct": 0.67
+      },
+      {
+        "sceneId": "classroom_vn",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false,
+        "rasterFgAreaPct": 0,
+        "rasterFaceOccPct": 0
+      },
+      {
+        "sceneId": "modern_office",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false,
+        "rasterFgAreaPct": 0,
+        "rasterFaceOccPct": 0.01
+      },
+      {
+        "sceneId": "night_street_neon",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "riverside_dock",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "forest_clearing",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "temple_courtyard",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "old_study",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "village_yard",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "market_edge",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "alley_fog",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "corridor_night",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "bedroom_old",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "war_battlefield",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "prehistoric_valley",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "tropical_island",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "kitchen_home",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "living_room_modern",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "rice_field_farm",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "workshop_garage",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "hospital_clinic",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": true
+      },
+      {
+        "sceneId": "train_station",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "underwater_reef",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "city_street_day",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "park_garden",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "mountain_pass",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "rooftop_skyline",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "martial_arts_dojo",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "gym_boxing_ring",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "ancient_palace",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "cyber_lab_sci_fi",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "tra_da_via_he",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": true
+      },
+      {
+        "sceneId": "quan_pho_dem",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "tiem_tap_hoa_vn",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "ben_do_que",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "endless_highway",
+        "aspect": "9x16",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "cafe_corner",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "podcast_studio",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "classroom_vn",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "modern_office",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "night_street_neon",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "riverside_dock",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "forest_clearing",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "temple_courtyard",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "old_study",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "village_yard",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "market_edge",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "alley_fog",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "corridor_night",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "bedroom_old",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 1.3,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0.016,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "war_battlefield",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "prehistoric_valley",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "tropical_island",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "kitchen_home",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "living_room_modern",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "rice_field_farm",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "workshop_garage",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "hospital_clinic",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 6.16,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0.075,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "train_station",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "underwater_reef",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "city_street_day",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "park_garden",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "mountain_pass",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "rooftop_skyline",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "martial_arts_dojo",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "gym_boxing_ring",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "ancient_palace",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0.61,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0.009,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "cyber_lab_sci_fi",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "tra_da_via_he",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 11.11,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0.35,
+        "headOverlap": true
+      },
+      {
+        "sceneId": "quan_pho_dem",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "tiem_tap_hoa_vn",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "ben_do_que",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      },
+      {
+        "sceneId": "endless_highway",
+        "aspect": "16x9",
+        "downgradedToSingle": true,
+        "fgCloserThanSpeaker": true,
+        "fgBboxAreaPct": 0,
+        "fgBboxExceeds25Pct": false,
+        "fgEdgeIntrusionFrac": 0,
+        "headOverlap": false
+      }
+    ]
+  },
+  "modeMoveSummary": [
+    {
+      "kind": "cam_mode",
+      "name": "standard",
+      "aspect": "9x16",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.589,
+      "meanDisp4sM": 0.35
+    },
+    {
+      "kind": "cam_mode",
+      "name": "interior",
+      "aspect": "9x16",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 2.757,
+      "meanDisp4sM": 0.35
+    },
+    {
+      "kind": "cam_mode",
+      "name": "pov",
+      "aspect": "9x16",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0,
+      "meanDisp4sM": 0.342
+    },
+    {
+      "kind": "cam_mode",
+      "name": "macro",
+      "aspect": "9x16",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 5.862,
+      "meanDisp4sM": 0.315
+    },
+    {
+      "kind": "move",
+      "name": "static",
+      "aspect": "9x16",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.589,
+      "meanDisp4sM": 0.35
+    },
+    {
+      "kind": "move",
+      "name": "dolly_in",
+      "aspect": "9x16",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.621,
+      "meanDisp4sM": 0.525
+    },
+    {
+      "kind": "move",
+      "name": "dolly_out",
+      "aspect": "9x16",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.572,
+      "meanDisp4sM": 0.366
+    },
+    {
+      "kind": "move",
+      "name": "pan_right",
+      "aspect": "9x16",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.584,
+      "meanDisp4sM": 0.136
+    },
+    {
+      "kind": "move",
+      "name": "tilt_up",
+      "aspect": "9x16",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.583,
+      "meanDisp4sM": 0
+    },
+    {
+      "kind": "move",
+      "name": "orbit",
+      "aspect": "9x16",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.568,
+      "meanDisp4sM": 3.286
+    },
+    {
+      "kind": "move",
+      "name": "crane_up",
+      "aspect": "9x16",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.554,
+      "meanDisp4sM": 1.206
+    },
+    {
+      "kind": "cam_mode",
+      "name": "standard",
+      "aspect": "16x9",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.646,
+      "meanDisp4sM": 0.35
+    },
+    {
+      "kind": "cam_mode",
+      "name": "interior",
+      "aspect": "16x9",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 3.472,
+      "meanDisp4sM": 0.35
+    },
+    {
+      "kind": "cam_mode",
+      "name": "pov",
+      "aspect": "16x9",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0,
+      "meanDisp4sM": 0.342
+    },
+    {
+      "kind": "cam_mode",
+      "name": "macro",
+      "aspect": "16x9",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 7.344,
+      "meanDisp4sM": 0.315
+    },
+    {
+      "kind": "move",
+      "name": "static",
+      "aspect": "16x9",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.646,
+      "meanDisp4sM": 0.35
+    },
+    {
+      "kind": "move",
+      "name": "dolly_in",
+      "aspect": "16x9",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.683,
+      "meanDisp4sM": 0.525
+    },
+    {
+      "kind": "move",
+      "name": "dolly_out",
+      "aspect": "16x9",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.622,
+      "meanDisp4sM": 0.421
+    },
+    {
+      "kind": "move",
+      "name": "pan_right",
+      "aspect": "16x9",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.646,
+      "meanDisp4sM": 0.141
+    },
+    {
+      "kind": "move",
+      "name": "tilt_up",
+      "aspect": "16x9",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.644,
+      "meanDisp4sM": 0
+    },
+    {
+      "kind": "move",
+      "name": "orbit",
+      "aspect": "16x9",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.619,
+      "meanDisp4sM": 2.98
+    },
+    {
+      "kind": "move",
+      "name": "crane_up",
+      "aspect": "16x9",
+      "scenesEvaluated": 10,
+      "meanSubjectHeightFrac": 0.605,
+      "meanDisp4sM": 1.163
+    }
+  ],
+  "contactSheets": [
+    "product/camera/g3/camera-matrix-framings-9x16.png",
+    "product/camera/g3/camera-matrix-framings-16x9.png",
+    "product/camera/g3/camera-matrix-intents-9x16.png",
+    "product/camera/g3/camera-matrix-ots-9x16.png"
+  ]
+}

@@ -6,6 +6,12 @@ import {
   type CameraPresetConfig,
 } from '../tokens/tokens';
 import type { CameraParams, ShotFraming } from '../schemas/index';
+import {
+  computeActorBodyAnchors,
+  solveAnchorFramingSpec,
+  type ActorBodyAnchors,
+  type CameraActorCapsule,
+} from '../camera/cameraDirector';
 
 // Module-scope reusable vectors (zero GC in render loop)
 const _pos = new THREE.Vector3();
@@ -601,6 +607,12 @@ export interface DynamicFramingInput {
   targetIsProp?: boolean;
   /** Real height of targeted prop/object in world meters (used when targetIsProp is true) */
   targetHeightM?: number;
+  /** GĐ3 §3.4 Posture-aware anatomical anchors (standing, seated, lying) */
+  primaryAnchors?: ActorBodyAnchors | null;
+  /** GĐ3 §3.2/§3.6 Other visible actors in the scene (for two_shot/group_shot horizontal fit) */
+  otherActors?: readonly CameraActorCapsule[];
+  /** GĐ3 §3.2 Explicitly allow back view (default false -> strict <= 60° frontal cone) */
+  allowBackView?: boolean;
 }
 
 export interface DynamicFramingSolution {
@@ -654,18 +666,41 @@ export function solveDynamicBoundingBoxFraming(
 
   const [sx, sy, sz] = input.subjectFeetWorld;
   const isPropTarget = Boolean(input.targetIsProp);
+  const anchors: ActorBodyAnchors | null =
+    !isPropTarget && input.primaryAnchors
+      ? input.primaryAnchors
+      : !isPropTarget
+        ? computeActorBodyAnchors({
+            feetWorld: [sx, sy, sz],
+            yawRad: input.subjectYawRad,
+            standingHeightM: Math.max(0.95, input.headTopWorldY - sy),
+            headRadiusM: Math.max(0.16, input.headRadiusM),
+          })
+        : null;
+
+  const isLying = anchors?.posture === 'lying';
   const headTopY = isPropTarget
     ? sy + Math.max(0.28, input.targetHeightM ?? 0.45)
-    : Math.max(sy + 0.95, input.headTopWorldY);
+    : anchors
+      ? anchors.headTopWorld[1]
+      : Math.max(sy + 0.95, input.headTopWorldY);
   const charHeightM = isPropTarget
     ? Math.max(0.28, headTopY - sy)
-    : Math.max(0.95, headTopY - sy);
+    : anchors
+      ? anchors.verticalHeightM
+      : Math.max(0.95, headTopY - sy);
   const headRadiusM = isPropTarget
     ? Math.max(0.10, charHeightM * 0.24)
-    : Math.max(0.16, input.headRadiusM);
+    : anchors
+      ? anchors.headRadiusM
+      : Math.max(0.16, input.headRadiusM);
   const framing = input.framing;
   const isTightFraming = framing === 'extreme_close_up' || framing === 'close_up' || framing === 'medium_close_up';
-  const actorCount = Math.max(1, input.actorCount ?? (input.secondarySubjectWorld ? 2 : 1));
+  const actorCount = Math.max(
+    1,
+    input.actorCount ??
+      (input.otherActors ? 1 + input.otherActors.length : input.secondarySubjectWorld ? 2 : 1)
+  );
   const multiDistMul =
     isPropTarget ||
     input.intent === 'reaction' ||
@@ -678,51 +713,68 @@ export function solveDynamicBoundingBoxFraming(
           ? 1.14
           : 1.0;
 
-  // Intent-specific vertical framing budget (how many subject heights fit in the frame vertically)
-  // Carefully calibrated so top headroom hits 18–22% (9:16) or 12–15% (16:9) without cutting head/hat
-  // AND keeps portrait subjects above the bottom 18% subtitle safe zone!
+  // Intent-specific vertical framing budget (distinct visual ratios per R23 while honoring headroom invariants)
   const intentHeightSpanFactor: Record<CameraIntent, { p9x16: number; p16x9: number; fov: number; elDeg: number }> = {
-    establishing_wide: { p9x16: 2.25, p16x9: 1.95, fov: 48, elDeg: 8 },
-    reveal_pullback: { p9x16: 2.20, p16x9: 1.90, fov: 48, elDeg: 7 },
-    readable_action: { p9x16: 1.95, p16x9: 1.68, fov: 45, elDeg: 5 },
-    orbit: { p9x16: 1.95, p16x9: 1.70, fov: 45, elDeg: 6 },
-    ots: { p9x16: 1.82, p16x9: 1.55, fov: 44, elDeg: isPortrait ? 7.5 : 4.5 },
-    reaction: { p9x16: 1.48, p16x9: 1.28, fov: 42, elDeg: 3 },
-    insert: { p9x16: 1.38, p16x9: 1.20, fov: 40, elDeg: 4 },
-    low_angle: { p9x16: 1.84, p16x9: 1.58, fov: 46, elDeg: -11 },
-    high_angle: { p9x16: 2.20, p16x9: 1.90, fov: 48, elDeg: 19 },
+    establishing_wide: { p9x16: 3.10, p16x9: 2.65, fov: 58, elDeg: 10 },
+    reveal_pullback: { p9x16: 2.45, p16x9: 2.15, fov: 52, elDeg: 8 },
+    readable_action: { p9x16: 1.86, p16x9: 1.62, fov: 44, elDeg: 4.5 },
+    orbit: { p9x16: 1.98, p16x9: 1.72, fov: 45, elDeg: 6 },
+    ots: { p9x16: 1.76, p16x9: 1.56, fov: 44, elDeg: isPortrait ? 7.5 : 5.0 },
+    reaction: { p9x16: 1.18, p16x9: 1.04, fov: 35, elDeg: 2.5 },
+    insert: { p9x16: 1.05, p16x9: 0.92, fov: 33, elDeg: 3.5 },
+    low_angle: { p9x16: 1.78, p16x9: 1.54, fov: 46, elDeg: -16 },
+    high_angle: { p9x16: 2.22, p16x9: 1.94, fov: 48, elDeg: 30 },
   };
   const cfg = intentHeightSpanFactor[input.intent] ?? intentHeightSpanFactor.readable_action;
 
-  // Explicit ShotFraming overrides (`framing=` / `close_up=` / `two_shot=`) so V3 stage honors exact shot sizes!
-  const framingSpanOverride: Record<ShotFraming, { p9x16: number; p16x9: number; fov: number }> = {
-    extreme_close_up: { p9x16: 0.92, p16x9: 0.80, fov: 36 },
-    close_up: { p9x16: 1.24, p16x9: 1.08, fov: 38 },
-    medium_close_up: { p9x16: 1.52, p16x9: 1.32, fov: 40 },
-    medium_shot: { p9x16: 1.82, p16x9: 1.58, fov: 43 },
-    full_body: { p9x16: 2.08, p16x9: 1.82, fov: 46 },
-    two_shot: { p9x16: 1.92, p16x9: 1.66, fov: 44 },
-    group_shot: { p9x16: 2.38, p16x9: 2.05, fov: 49 },
-    wide_shot: { p9x16: 2.65, p16x9: 2.28, fov: 52 },
-  };
-  const fCfg = framing ? framingSpanOverride[framing] : null;
-  let fovDeg = THREE.MathUtils.clamp(input.baseFovDeg ?? fCfg?.fov ?? cfg.fov, 34, 56);
+  // §3.6 Anchor-driven distinct framing spec when explicit `framing` is requested
+  const anchorSpec =
+    framing && anchors && !isPropTarget
+      ? solveAnchorFramingSpec({ framing, aspect: input.aspect, anchors, actorCount })
+      : null;
+
+  const maxAllowedFov = anchorSpec
+    ? anchorSpec.maxFovDeg
+    : input.intent === 'establishing_wide' || input.intent === 'reveal_pullback'
+      ? 68
+      : 58;
+  let fovDeg = THREE.MathUtils.clamp(
+    input.baseFovDeg ?? anchorSpec?.fovDeg ?? cfg.fov,
+    anchorSpec ? 22 : 30,
+    maxAllowedFov
+  );
   const halfFovRad = THREE.MathUtils.degToRad(fovDeg * 0.5);
 
-  // Compute required visible vertical span at subject plane from real subject height
-  const baseHeightMul = isPortrait ? (fCfg?.p9x16 ?? cfg.p9x16) : (fCfg?.p16x9 ?? cfg.p16x9);
+  // Compute required visible vertical span at subject plane from real anatomical anchors
+  const baseHeightMul = isPortrait ? cfg.p9x16 : cfg.p16x9;
   const propSpanMul = isPropTarget ? Math.max(1.45, baseHeightMul * 1.15) : baseHeightMul;
-  const visibleHeightM = charHeightM * propSpanMul * Math.min(1.18, multiDistMul);
+  const lyingIntentSpan =
+    isLying && anchors
+      ? Math.max(0.95, anchors.bodyLengthM * (input.intent === 'reaction' ? 0.65 : 1.05))
+      : charHeightM;
+  const visibleHeightM = anchorSpec
+    ? anchorSpec.visibleHeightM
+    : lyingIntentSpan * propSpanMul * Math.min(1.18, multiDistMul);
+
   const minPortraitDist = isPropTarget
-    ? Math.max(0.85, headRadiusM * 4.5)
-    : framing === 'extreme_close_up'
-      ? Math.max(1.35, headRadiusM * 5.0)
-      : Math.max(1.8, headRadiusM * 6.5);
+    ? Math.max(0.75, headRadiusM * 4.0)
+    : anchorSpec
+      ? anchorSpec.minDistM
+      : input.intent === 'insert'
+        ? Math.max(1.05, headRadiusM * 3.8)
+        : input.intent === 'reaction'
+          ? Math.max(1.22, headRadiusM * 4.4)
+          : Math.max(1.55, headRadiusM * 5.6);
   const minLandscapeDist = isPropTarget
-    ? Math.max(0.75, headRadiusM * 3.8)
-    : framing === 'extreme_close_up'
-      ? Math.max(1.15, headRadiusM * 4.2)
-      : Math.max(1.45, headRadiusM * 5.2);
+    ? Math.max(0.68, headRadiusM * 3.5)
+    : anchorSpec
+      ? anchorSpec.minDistM * 0.92
+      : input.intent === 'insert'
+        ? Math.max(0.92, headRadiusM * 3.4)
+        : input.intent === 'reaction'
+          ? Math.max(1.08, headRadiusM * 4.0)
+          : Math.max(1.38, headRadiusM * 4.8);
+
   let desiredDist = Math.max(
     isPortrait ? minPortraitDist : minLandscapeDist,
     visibleHeightM / (2 * Math.tan(halfFovRad))
@@ -735,23 +787,43 @@ export function solveDynamicBoundingBoxFraming(
     desiredDist *= 1.02 - easedPush * 0.045;
   }
 
-  // Horizontal fit: BOTH characters of a two-person shot must stay inside the (narrow) portrait frame.
+  // Horizontal fit: multi-person shots (`two_shot`, `group_shot`, or standard pair shots) keep ALL subjects inside frame
   const isPairShot =
     !isPropTarget &&
-    Boolean(input.secondarySubjectWorld) &&
+    Boolean(input.secondarySubjectWorld || (input.otherActors && input.otherActors.length > 0)) &&
     input.intent !== 'reaction' &&
     input.intent !== 'insert' &&
     input.intent !== 'ots' &&
     !isTightFraming;
-  if (isPairShot && input.secondarySubjectWorld) {
-    const pairSep = Math.hypot(
-      input.secondarySubjectWorld[0] - sx,
-      input.secondarySubjectWorld[2] - sz
-    );
-    const pairHalfWidthM = pairSep * 0.5 + 0.45; // half separation + body half-width margin
-    const hFitDist =
-      (pairHalfWidthM * 1.06) / (Math.tan(halfFovRad) * aspectRatio);
-    desiredDist = Math.max(desiredDist, hFitDist);
+  let groupCenterX = isLying && anchors ? anchors.chestWorld[0] : sx;
+  let groupCenterZ = isLying && anchors ? anchors.chestWorld[2] : sz;
+  if (isPairShot) {
+    const pts: { x: number; z: number }[] = [{ x: sx, z: sz }];
+    if (framing === 'group_shot' && input.otherActors && input.otherActors.length > 0) {
+      for (const a of input.otherActors) pts.push({ x: a.feetWorld[0], z: a.feetWorld[2] });
+    } else if (input.secondarySubjectWorld) {
+      pts.push({ x: input.secondarySubjectWorld[0], z: input.secondarySubjectWorld[2] });
+    }
+    if (pts.length >= 2) {
+      let minPX = Infinity;
+      let maxPX = -Infinity;
+      let minPZ = Infinity;
+      let maxPZ = -Infinity;
+      for (const p of pts) {
+        if (p.x < minPX) minPX = p.x;
+        if (p.x > maxPX) maxPX = p.x;
+        if (p.z < minPZ) minPZ = p.z;
+        if (p.z > maxPZ) maxPZ = p.z;
+      }
+      const spanXZ = Math.hypot(maxPX - minPX, maxPZ - minPZ);
+      const halfWidthM = spanXZ * 0.5 + (framing === 'group_shot' ? 0.55 : 0.45);
+      const hFitDist = (halfWidthM * 1.08) / (Math.tan(halfFovRad) * aspectRatio);
+      desiredDist = Math.max(desiredDist, hFitDist);
+      if (framing === 'group_shot') {
+        groupCenterX = (minPX + maxPX) * 0.5;
+        groupCenterZ = (minPZ + maxPZ) * 0.5;
+      }
+    }
   }
 
   // Compute dialogue pair midpoint & 180-degree axis normal if partner exists
@@ -764,12 +836,24 @@ export function solveDynamicBoundingBoxFraming(
   const axisNormalXZ = input.dialogueAxisNormalXZ ?? null;
 
   // Compute horizontal look anchor & azimuth
-  let ax = sx;
-  let az = sz;
+  let ax = isLying && anchors
+    ? (isTightFraming || input.intent === 'reaction' ? anchors.headCenterWorld[0] : anchors.chestWorld[0])
+    : framing === 'group_shot'
+      ? groupCenterX
+      : sx;
+  let az = isLying && anchors
+    ? (isTightFraming || input.intent === 'reaction' ? anchors.headCenterWorld[2] : anchors.chestWorld[2])
+    : framing === 'group_shot'
+      ? groupCenterZ
+      : sz;
   let azimuthRad: number;
-  let elevationRad =
-    THREE.MathUtils.degToRad(isPropTarget && input.intent === 'low_angle' ? -4 : cfg.elDeg) +
-    (input.elevationOffsetRad ?? 0);
+  // §3.4 Lying posture uses elevated 3/4 head-side angle (~32–36°), never flat/foot-end
+  const baseElDeg = isLying
+    ? Math.max(28, Math.min(40, cfg.elDeg + 26))
+    : isPropTarget && input.intent === 'low_angle'
+      ? -4
+      : cfg.elDeg;
+  let elevationRad = THREE.MathUtils.degToRad(baseElDeg) + (input.elevationOffsetRad ?? 0);
   let otsForegroundEdgeFraction: number | null = null;
 
   if (input.intent === 'ots' && input.secondarySubjectWorld && !isPropTarget) {
@@ -781,17 +865,17 @@ export function solveDynamicBoundingBoxFraming(
     // Direction from speaker back toward foreground actor (camera sits behind foreground actor)
     const backYaw = Math.atan2(fx - sx, fz - sz);
     const hFovRad = 2 * Math.atan(Math.tan(halfFovRad) * aspectRatio);
-    // Lateral offset calibrated so foreground sits cleanly in outer 15–22% on 9:16
+    // Lateral offset calibrated so foreground sits cleanly in outer edge (<= 20% area, <= 24% intrusion on 16:9)
     const lateralOffsetRad = isPortrait
       ? THREE.MathUtils.clamp(hFovRad * 0.74, 0.34, 0.52)
-      : THREE.MathUtils.clamp(hFovRad * 0.38, 0.25, 0.40);
+      : THREE.MathUtils.clamp(hFovRad * 0.48, 0.36, 0.50);
 
     // Choose shoulder side that strictly obeys the locked 180-degree dialogue axis when provided
     let sideSign = sx >= fx ? -1 : 1;
     if (axisNormalXZ && dialogueOriginXZ) {
       const azPlus = backYaw + lateralOffsetRad;
       const azMinus = backYaw - lateralOffsetRad;
-      const probeDist = Math.max(desiredDist, pairDist + (isPortrait ? 1.45 : 1.1));
+      const probeDist = Math.max(desiredDist, pairDist + (isPortrait ? 1.45 : 1.42));
       const dotPlus =
         (sx + Math.sin(azPlus) * probeDist - dialogueOriginXZ[0]) * axisNormalXZ[0] +
         (sz + Math.cos(azPlus) * probeDist - dialogueOriginXZ[1]) * axisNormalXZ[1];
@@ -802,10 +886,10 @@ export function solveDynamicBoundingBoxFraming(
     }
 
     azimuthRad = input.azimuthOverrideRad ?? backYaw + sideSign * lateralOffsetRad;
-    // Keep camera well behind foreground actor so foreground doesn't block lens
-    desiredDist = Math.max(desiredDist, pairDist + (isPortrait ? 1.45 : 1.1));
-    // Slight look bias toward midpoint (6% on 9:16, 15% on 16:9) so speaker face & hands stay completely clear
-    const otsBlend = isPortrait ? 0.06 : 0.15;
+    // Keep camera well behind foreground actor so foreground occupies <= 18% frame area and never blocks face
+    desiredDist = Math.max(desiredDist, pairDist + (isPortrait ? 1.45 : 1.42));
+    // Slight look bias toward midpoint (6% on 9:16, 12% on 16:9) so speaker face & hands stay completely clear
+    const otsBlend = isPortrait ? 0.06 : 0.12;
     ax = sx * (1 - otsBlend) + fx * otsBlend;
     az = sz * (1 - otsBlend) + fz * otsBlend;
   } else {
@@ -830,6 +914,23 @@ export function solveDynamicBoundingBoxFraming(
 
     if (input.azimuthOverrideRad !== undefined) {
       azimuthRad = input.azimuthOverrideRad;
+    } else if (isLying && anchors) {
+      // §3.4 Lying actor camera: 3/4 elevated from HEAD side (never from feet!)
+      const headAxisYaw = Math.atan2(anchors.bodyUpAxis[0], anchors.bodyUpAxis[2]);
+      const sideOffsetRad = THREE.MathUtils.degToRad(62);
+      const azPlus = headAxisYaw + sideOffsetRad;
+      const azMinus = headAxisYaw - sideOffsetRad;
+      // Pick the 3/4 head-side that has more room clearance inside roomBounds (or favors +Z audience side)
+      const scoreSide = (azCand: number): number => {
+        const px = ax + Math.sin(azCand) * desiredDist;
+        const pz = az + Math.cos(azCand) * desiredDist;
+        if (!input.roomBounds) return pz;
+        const b = input.roomBounds;
+        const marginX = Math.min(px - b.minX, b.maxX - px);
+        const marginZ = Math.min(pz - b.minZ, b.maxZ - pz);
+        return Math.min(marginX, marginZ) * 4 + pz * 0.25;
+      };
+      azimuthRad = scoreSide(azPlus) >= scoreSide(azMinus) ? azPlus : azMinus;
     } else if (input.hintCameraPos) {
       const hdx = input.hintCameraPos[0] - ax;
       const hdz = input.hintCameraPos[2] - az;
@@ -842,8 +943,14 @@ export function solveDynamicBoundingBoxFraming(
       azimuthRad = input.subjectYawRad + (input.intent === 'reaction' ? 0.14 : 0.26);
     }
 
-    // Strict frontal hemisphere safeguard (unless explicit pan/tilt, insert, or explicit azimuthOverride)
-    if (input.azimuthOverrideRad === undefined && !input.hasExplicitOrient && input.intent !== 'insert') {
+    // Strict frontal hemisphere safeguard (unless explicit pan/tilt, insert, allowBackView, lying, or explicit azimuthOverride)
+    if (
+      input.azimuthOverrideRad === undefined &&
+      !input.hasExplicitOrient &&
+      !input.allowBackView &&
+      !isLying &&
+      input.intent !== 'insert'
+    ) {
       const dotFront =
         Math.sin(azimuthRad) * Math.sin(input.subjectYawRad) +
         Math.cos(azimuthRad) * Math.cos(input.subjectYawRad);
@@ -985,26 +1092,43 @@ export function solveDynamicBoundingBoxFraming(
     }
   }
 
-  // Analytical vertical target to place headTopY cleanly at `inv.targetTopFraction` (or center prop cleanly)
-  const computeTargetYForHeadroom = (distM: number, fovD: number, targetTopFrac: number): number => {
+  // Analytical vertical target to place headTopY cleanly at desired headroom (or center prop / ECU face cleanly)
+  const desiredTopFrac = anchorSpec ? anchorSpec.desiredHeadTopFrac : inv.targetTopFraction;
+  const minTopFrac = anchorSpec
+    ? anchorSpec.desiredHeadTopFrac !== null
+      ? Math.max(0.06, anchorSpec.desiredHeadTopFrac - 0.03)
+      : null
+    : inv.minTopFraction;
+
+  const computeTargetYForHeadroom = (distM: number, fovD: number, targetTopFrac: number | null): number => {
     if (isPropTarget) {
       return sy + charHeightM * 0.5;
     }
+    if (anchorSpec && targetTopFrac === null) {
+      return anchorSpec.targetY;
+    }
+    if (isLying && anchors) {
+      return anchorSpec ? anchorSpec.targetY : (isTightFraming || input.intent === 'reaction' ? anchors.headCenterWorld[1] : anchors.chestWorld[1]);
+    }
+    if (anchorSpec) {
+      return anchorSpec.targetY;
+    }
     const halfSpan = distM * Math.tan(THREE.MathUtils.degToRad(fovD * 0.5));
-    const desiredHeadOffsetAboveCenter = (1 - 2 * targetTopFrac) * halfSpan;
+    const desiredHeadOffsetAboveCenter = (1 - 2 * (targetTopFrac ?? inv.targetTopFraction)) * halfSpan;
     const rawTargetY = headTopY - desiredHeadOffsetAboveCenter;
-    // Never look below knees/floor or above headTopY
     return THREE.MathUtils.clamp(rawTargetY, sy + charHeightM * 0.22, headTopY - 0.05);
   };
 
-  let targetY = computeTargetYForHeadroom(desiredDist, fovDeg, inv.targetTopFraction);
+  let targetY = computeTargetYForHeadroom(desiredDist, fovDeg, desiredTopFrac);
   const cosEl = Math.cos(elevationRad);
   const sinEl = Math.sin(elevationRad);
   const minCamFloorY = isPropTarget
     ? Math.max(0.22, sy + 0.14)
     : input.intent === 'low_angle'
-      ? Math.max(0.28, sy + 0.28)
-      : sy + 0.42;
+      ? Math.max(0.24, sy + 0.24)
+      : isLying
+        ? Math.max(0.75, headTopY + 0.35)
+        : sy + 0.42;
   let camPos: [number, number, number] = [
     ax + Math.sin(azimuthRad) * cosEl * desiredDist,
     Math.max(minCamFloorY, targetY + sinEl * desiredDist),
@@ -1021,58 +1145,74 @@ export function solveDynamicBoundingBoxFraming(
       headRadiusM,
       aspect: input.aspect,
       subjectForwardYawRad: input.subjectYawRad,
-      enforceFrontHemisphere: !input.hasExplicitOrient && input.intent !== 'insert' && input.intent !== 'ots',
+      enforceFrontHemisphere:
+        !input.hasExplicitOrient && !input.allowBackView && !isLying && input.intent !== 'insert' && input.intent !== 'ots',
       dialogueAxisNormalXZ: axisNormalXZ,
       dialogueAxisOriginXZ: dialogueOriginXZ,
     });
     camPos = [wallClamp.position[0], wallClamp.position[1], wallClamp.position[2]];
   }
 
-  // Re-adjust FOV slightly if wall clamp pulled camera closer than desired (never exceeding 58° anti-fisheye)
+  // Re-adjust FOV if wall clamp pulled camera closer than desired (preserves wide_shot <= 45% & distinct framings!)
   const actualDist = Math.max(
-    0.85,
-    Math.hypot(camPos[0] - sx, camPos[1] - targetY, camPos[2] - sz)
+    0.55,
+    Math.hypot(camPos[0] - ax, camPos[1] - targetY, camPos[2] - az)
   );
   if (actualDist < desiredDist * 0.96) {
     const neededFov =
       (2 * Math.atan(visibleHeightM / (2 * actualDist)) * 180) / Math.PI;
-    fovDeg = THREE.MathUtils.clamp(neededFov, cfg.fov, 58);
+    fovDeg = THREE.MathUtils.clamp(neededFov, fovDeg, maxAllowedFov);
   }
 
-  // Exact 3-pass projection headroom lock:
-  // Adjust `targetY` so the REAL projected `headTopY` ALWAYS satisfies:
-  //   9:16 -> topFraction >= 0.18 (targeting 0.195–0.215)
-  //   16:9 -> topFraction >= 0.12 (targeting 0.130–0.150)
-  // Works accurately for pitched angles (`low_angle`, `high_angle`, wall-lifted elevation, `ots`, `insert`)!
+  // Exact projection headroom lock (skipped for ECU where crown intentionally crops above frame edge,
+  // and for lying shots where elevated 3/4 centers cleanly on face/chest)
+  const headCrownPoint: readonly [number, number, number] = anchors
+    ? anchors.headTopWorld
+    : [sx, headTopY, sz];
   let target: [number, number, number] = [ax, targetY, az];
-  let proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, [sx, headTopY, sz]);
+  let proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, headCrownPoint);
 
-  for (let iter = 0; iter < 4; iter++) {
-    const err = inv.targetTopFraction - proj.topFraction;
-    if (Math.abs(err) < 0.004 && proj.topFraction >= inv.minTopFraction) break;
-    // Raising targetY pushes headTop DOWN in the frame (increases topFraction).
-    const distToHead = Math.max(
-      0.7,
-      Math.hypot(camPos[0] - sx, camPos[1] - headTopY, camPos[2] - sz)
+  if (desiredTopFrac !== null && minTopFrac !== null && !isPropTarget && !isLying) {
+    const minTargetY = sy + charHeightM * 0.34;
+    const isWideOrFullAnchor = Boolean(
+      anchorSpec &&
+        (framing === 'wide_shot' ||
+          framing === 'full_body' ||
+          framing === 'two_shot' ||
+          framing === 'group_shot')
     );
-    const viewHeightAtSubject = 2 * distToHead * Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
-    targetY += err * viewHeightAtSubject * 0.92;
-    targetY = THREE.MathUtils.clamp(targetY, sy + 0.15, headTopY + 0.65);
-    target = [ax, targetY, az];
-    proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, [sx, headTopY, sz]);
-  }
+    for (let iter = 0; iter < 4; iter++) {
+      // For wide/full/two/group anchor framings, only lift targetY when headroom is too tight;
+      // never yank the camera downward toward the floor when ample sky/environment headroom exists!
+      if (isWideOrFullAnchor && proj.topFraction >= minTopFrac) break;
+      const err = desiredTopFrac - proj.topFraction;
+      if (Math.abs(err) < 0.004 && proj.topFraction >= minTopFrac) break;
+      const distToHead = Math.max(
+        0.55,
+        Math.hypot(camPos[0] - headCrownPoint[0], camPos[1] - headCrownPoint[1], camPos[2] - headCrownPoint[2])
+      );
+      const viewHeightAtSubject = 2 * distToHead * Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+      targetY += err * viewHeightAtSubject * 0.92;
+      targetY = THREE.MathUtils.clamp(targetY, minTargetY, headTopY + 0.65);
+      target = [ax, targetY, az];
+      proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, headCrownPoint);
+    }
 
-  // Final hard safety check: if topFraction is still < minTopFraction (e.g., extreme wall proximity), widen FOV up to 58° & lift targetY
-  if (proj.topFraction < inv.minTopFraction) {
-    fovDeg = Math.min(58, fovDeg + 4);
-    const distToHead = Math.max(
-      0.7,
-      Math.hypot(camPos[0] - sx, camPos[1] - headTopY, camPos[2] - sz)
-    );
-    const viewHeightAtSubject = 2 * distToHead * Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
-    targetY += (inv.minTopFraction + 0.015 - proj.topFraction) * viewHeightAtSubject;
-    target = [ax, targetY, az];
-    proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, [sx, headTopY, sz]);
+    if (proj.topFraction < minTopFrac) {
+      fovDeg = Math.min(maxAllowedFov, fovDeg + 4);
+      const distToHead = Math.max(
+        0.55,
+        Math.hypot(camPos[0] - headCrownPoint[0], camPos[1] - headCrownPoint[1], camPos[2] - headCrownPoint[2])
+      );
+      const viewHeightAtSubject = 2 * distToHead * Math.tan(THREE.MathUtils.degToRad(fovDeg * 0.5));
+      targetY = THREE.MathUtils.clamp(
+        targetY + (minTopFrac + 0.015 - proj.topFraction) * viewHeightAtSubject,
+        minTargetY,
+        headTopY + 0.65
+      );
+      target = [ax, targetY, az];
+      proj = projectTopFraction(camPos, target, fovDeg, aspectRatio, headCrownPoint);
+    }
   }
 
   // Verify OTS 2D head bounding-box clearance (foreground head bbox NEVER overlaps speaker face bbox)

@@ -1876,9 +1876,12 @@ export class Actor3DRig {
       effectivePelvisY = THREE.MathUtils.lerp(effectivePelvisY, rideY, rideBlend);
     }
 
-    // Shift hips gently back over seat center when sitting so knees clear front chair edge cleanly
-    const seatedBackZ = (pose.pelvisOffsetZ ?? 0) * (1 - sitBlend) - sitBlend * 0.055;
+    // Shift hips gently back over seat center when sitting so knees clear front chair edge cleanly;
+    // when lying on a bed, center the full body (head-to-feet) over the mattress center so the head
+    // rests on the pillow inside the headboard rather than protruding past the bed/back wall.
     const lieMode = inter?.lieMode ?? 'supine';
+    const lieCenterOffsetZ = lieBlend * (lieMode === 'prone' ? -0.58 : 0.62);
+    const seatedBackZ = (pose.pelvisOffsetZ ?? 0) * (1 - sitBlend) - sitBlend * 0.055 + lieCenterOffsetZ;
     const liePitchX = lieMode === 'prone' ? lieBlend * Math.PI * 0.48 : -lieBlend * Math.PI * 0.48;
     const lieRollZ = lieMode === 'side' ? lieBlend * Math.PI * 0.46 : 0;
     const effectivePelvisPitchX = (pose.pelvisPitchX ?? 0) * (1 - sitBlend) + (inter?.pelvisPitchX ?? 0) + liePitchX;

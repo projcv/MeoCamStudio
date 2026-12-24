@@ -11,6 +11,7 @@ import type {
   CompiledWorldTimeline,
 } from './types';
 import { compileWorldTimeline } from '../world/worldTimeline';
+import { compileCameraBeats } from '../camera/cameraDirector';
 
 function resolveAspectFromPlan(plan: ShotPlan): AspectMode {
   const fmt = (plan.format ?? '').toLowerCase();
@@ -38,6 +39,7 @@ function buildDiagramKey(shot: Shot): string | null {
  * Pure episode compiler: transforms a validated `ShotPlan` into an immutable
  * `CompiledWorldTimeline` containing:
  *  - Ordered shot table with frame boundaries & pre-computed previous shot descriptors
+ *  - GĐ3 Beat-level camera plan (`cameraBeats`) grouping continuous same-speaker ideas
  *  - Resolved canonical `SceneSpecV3` references
  *  - `TextPlan` (captions + continuous multi-shot diagram spans)
  *  - Structured `CompileDiagnostic[]`
@@ -57,7 +59,6 @@ export function compileEpisodeTimeline(
   const diagnostics: CompileDiagnostic[] = [];
   const captions: CompiledCaptionSpan[] = [];
   const diagramSpans: CompiledDiagramSpan[] = [];
-  const compiledShots: CompiledShotEntry[] = [];
 
   if (plan.shots.length === 0) {
     diagnostics.push({
@@ -68,6 +69,16 @@ export function compileEpisodeTimeline(
       hint: 'Ensure the script has at least one dialogue line before compiling.',
     });
   }
+
+  // First pass: normalize shot frame spans and compile GĐ3 beat-level camera plan
+  const rawShotSpans = plan.shots.map((shot, i) => {
+    const startFrame = Math.max(0, Math.round(shot.time.start_frame));
+    const endFrame = Math.max(startFrame + 1, Math.round(shot.time.end_frame));
+    return { index: i, shot, startFrame, endFrame };
+  });
+  const { beats: cameraBeats, beatByShotIndex } = compileCameraBeats(rawShotSpans, fps);
+
+  const compiledShots: CompiledShotEntry[] = [];
 
   let activeDiagKey: string | null = null;
   let activeDiagStart = 0;
@@ -90,10 +101,8 @@ export function compileEpisodeTimeline(
   let prevDescriptor: ShotTransitionDescriptor | null = null;
   let maxEndFrame = 0;
 
-  for (let i = 0; i < plan.shots.length; i++) {
-    const shot = plan.shots[i]!;
-    const startFrame = Math.max(0, Math.round(shot.time.start_frame));
-    const endFrame = Math.max(startFrame + 1, Math.round(shot.time.end_frame));
+  for (let i = 0; i < rawShotSpans.length; i++) {
+    const { shot, startFrame, endFrame } = rawShotSpans[i]!;
     const durationFrames = endFrame - startFrame;
     if (endFrame > maxEndFrame) maxEndFrame = endFrame;
 
@@ -145,6 +154,7 @@ export function compileEpisodeTimeline(
     }
 
     const descriptor = buildShotDescriptor(shot);
+    const cameraBeat = beatByShotIndex.get(i)!;
     compiledShots.push({
       index: i,
       shot,
@@ -155,6 +165,7 @@ export function compileEpisodeTimeline(
       diagramSpanStartFrame,
       previousShotDescriptor: prevDescriptor,
       descriptor,
+      cameraBeat,
     });
     prevDescriptor = descriptor;
   }
@@ -183,5 +194,6 @@ export function compileEpisodeTimeline(
     },
     diagnostics,
     worldState,
+    cameraBeats,
   };
 }

@@ -46,6 +46,23 @@ export function evaluateCompiledTimeline(
       : shotLocalFrame / compiled.fps;
   const worldFrame = evaluateWorldTimeline(compiled.worldState, safeFrame);
   const shotStartWorldFrame = evaluateWorldTimeline(compiled.worldState, entry.startFrame);
+  const midFrame = Math.floor((entry.startFrame + Math.max(entry.startFrame + 1, entry.endFrame)) * 0.5);
+  const endFrame = Math.max(entry.startFrame, entry.endFrame - 1);
+  const shotMidWorldFrame =
+    midFrame === entry.startFrame
+      ? shotStartWorldFrame
+      : evaluateWorldTimeline(compiled.worldState, midFrame);
+  const shotEndWorldFrame =
+    endFrame === entry.startFrame
+      ? shotStartWorldFrame
+      : evaluateWorldTimeline(compiled.worldState, endFrame);
+  const cameraBeat = entry.cameraBeat;
+  const beatDur = Math.max(1, cameraBeat.endFrame - cameraBeat.startFrame - 1);
+  const beatProgress01 = Math.max(0, Math.min(1, (safeFrame - cameraBeat.startFrame) / beatDur));
+  const beatStartWorldFrame =
+    cameraBeat.startFrame === entry.startFrame
+      ? shotStartWorldFrame
+      : evaluateWorldTimeline(compiled.worldState, cameraBeat.startFrame);
 
   return {
     frame: safeFrame,
@@ -57,9 +74,14 @@ export function evaluateCompiledTimeline(
     shotLocalFrame,
     shotTotalFrames: entry.durationFrames,
     shotProgress01,
+    cameraBeat,
+    beatProgress01,
     diagramElapsedSec,
     previousShotDescriptor: entry.previousShotDescriptor,
     worldFrame,
     shotStartWorldFrame,
+    shotMidWorldFrame,
+    shotEndWorldFrame,
+    beatStartWorldFrame,
   };
 }
