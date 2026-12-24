@@ -25,11 +25,6 @@
     "noEmit": true
   },
   "exclude": [
-    "dist",
-    "studio-core/src/camera",
-    "studio-core/src/scene",
-    "studio-core/src/engine/ShotRunner.ts",
-    "studio-core/test/camera",
-    "studio-core/test/scene"
+    "dist"
   ]
 }

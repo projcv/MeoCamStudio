@@ -105,6 +105,60 @@ export function resolveSubjectAnchors(
 }
 
 /**
+ * Builds camera SubjectAnchors directly from a 2.5D Puppet's real semantic Anchors (P4-4).
+ * Keeps framing, headroom, eye-line, and focus calculations locked to the actual drawn puppet.
+ */
+export function resolveSubjectAnchorsFromPuppet(
+  spec: SceneSpecV3,
+  placement: SubjectPlacement,
+  puppetAnchors: {
+    readonly headTop: { readonly x: number; readonly y: number; readonly z: number };
+    readonly eye: { readonly x: number; readonly y: number; readonly z: number };
+    readonly mouth: { readonly x: number; readonly y: number; readonly z: number };
+    readonly chest: { readonly x: number; readonly y: number; readonly z: number };
+    readonly footCenter: { readonly x: number; readonly y: number; readonly z: number };
+  }
+): SubjectAnchors {
+  const base = resolveSubjectAnchors(spec, placement);
+  const heightM = Math.max(0.8, puppetAnchors.headTop.y - puppetAnchors.footCenter.y);
+  const headRadiusM = Math.max(0.14, (puppetAnchors.headTop.y - puppetAnchors.eye.y) * 0.9);
+  const eyeHalf = headRadiusM * 0.34;
+  const r = base.right;
+
+  return {
+    ...base,
+    pos: [puppetAnchors.footCenter.x, puppetAnchors.footCenter.y, puppetAnchors.footCenter.z],
+    heightM,
+    headRadiusM,
+    feet: [puppetAnchors.footCenter.x, puppetAnchors.footCenter.y, puppetAnchors.footCenter.z],
+    waist: [
+      puppetAnchors.footCenter.x,
+      puppetAnchors.footCenter.y + heightM * 0.45,
+      puppetAnchors.footCenter.z,
+    ],
+    chest: [puppetAnchors.chest.x, puppetAnchors.chest.y, puppetAnchors.chest.z],
+    chin: [puppetAnchors.mouth.x, puppetAnchors.mouth.y - headRadiusM * 0.25, puppetAnchors.mouth.z],
+    face: [puppetAnchors.eye.x, puppetAnchors.eye.y, puppetAnchors.eye.z],
+    nose: [
+      puppetAnchors.eye.x,
+      (puppetAnchors.eye.y + puppetAnchors.mouth.y) * 0.5,
+      puppetAnchors.eye.z,
+    ],
+    eyeL: [
+      puppetAnchors.eye.x - r[0] * eyeHalf,
+      puppetAnchors.eye.y,
+      puppetAnchors.eye.z - r[2] * eyeHalf,
+    ],
+    eyeR: [
+      puppetAnchors.eye.x + r[0] * eyeHalf,
+      puppetAnchors.eye.y,
+      puppetAnchors.eye.z + r[2] * eyeHalf,
+    ],
+    crown: [puppetAnchors.headTop.x, puppetAnchors.headTop.y, puppetAnchors.headTop.z],
+  };
+}
+
+/**
  * Resolves a focus string such as `ongGiao.face`, `ongGiao.chest`, `prop:desk_wood`, or `mark:center`.
  */
 export function resolveFocusPoint(

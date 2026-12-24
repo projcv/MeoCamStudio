@@ -7,6 +7,8 @@ import { GoogleGenAI } from '@google/genai';
 import { z } from 'zod';
 import { LocalVieNeuService } from './voice-engine/serverTts.ts';
 import { FfmpegExportService } from './src/server/ffmpegService.ts';
+import { createStudioApiRouter, StudioDiskStore } from './src/server/studioStore.ts';
+import { RenderJobManager } from './src/server/renderJobs.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -73,6 +75,33 @@ async function startServer() {
 
   const ffmpegService = new FfmpegExportService(__dirname);
   app.use('/video-exports', express.static(ffmpegService.getOutputDir()));
+
+  const studioStore = new StudioDiskStore(__dirname);
+  const renderJobs = new RenderJobManager(__dirname);
+  app.use('/api', createStudioApiRouter({ store: studioStore, renderJobs }));
+  app.use('/product', express.static(path.join(__dirname, 'product')));
+  app.get('/episodes-audio/:slug/:file', (req, res) => {
+    try {
+      const slug = req.params.slug;
+      const file = req.params.file;
+      if (
+        !/^[a-z0-9][a-z0-9_-]{0,79}$/.test(slug) ||
+        !/^[A-Za-z0-9_.-]{1,80}\.wav$/.test(file)
+      ) {
+        res.status(400).json({ error: 'Invalid episode audio path' });
+        return;
+      }
+      const dir = path.resolve(__dirname, 'episodes', slug, 'audio');
+      const full = path.resolve(dir, file);
+      if (!full.startsWith(dir + path.sep)) {
+        res.status(400).json({ error: 'Path traversal rejected' });
+        return;
+      }
+      res.sendFile(full);
+    } catch {
+      res.status(404).end();
+    }
+  });
 
   const FfmpegStartSchema = z.object({
     width: z.number().int().min(128).max(3840),
@@ -280,7 +309,10 @@ async function startServer() {
     }
   });
 
-  process.on('exit', () => ttsService.dispose());
+  process.on('exit', () => {
+    ttsService.dispose();
+    renderJobs.dispose();
+  });
 
   app.post('/api/assets/generate', async (req, res) => {
     const parsed = GenerateAssetRequestSchema.safeParse(req.body);

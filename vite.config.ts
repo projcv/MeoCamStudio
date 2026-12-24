@@ -41,6 +41,10 @@ export default defineConfig(() => {
     },
     build: {
       rolldownOptions: {
+        input: {
+          main: path.resolve(__dirname, 'index.html'),
+          render: path.resolve(__dirname, 'render.html'),
+        },
         output: {
           codeSplitting: {
             groups: [

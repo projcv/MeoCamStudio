@@ -658,12 +658,27 @@ export class FfmpegExportService {
 
   private resolveAudioFile(audioUrl: string): string | null {
     const clean = audioUrl.split('?')[0] ?? '';
-    if (!clean.startsWith('/tts-cache/')) return null;
-    const rel = clean.slice('/tts-cache/'.length);
-    if (!rel || rel.includes('..') || rel.includes('\\')) return null;
-    const full = path.resolve(this.ttsCacheDir, rel);
-    if (!full.startsWith(path.resolve(this.ttsCacheDir) + path.sep)) return null;
-    return fs.existsSync(full) ? full : null;
+    if (clean.startsWith('/tts-cache/')) {
+      const rel = clean.slice('/tts-cache/'.length);
+      if (!rel || rel.includes('..') || rel.includes('\\')) return null;
+      const full = path.resolve(this.ttsCacheDir, rel);
+      if (!full.startsWith(path.resolve(this.ttsCacheDir) + path.sep)) return null;
+      return fs.existsSync(full) ? full : null;
+    }
+    if (clean.startsWith('/episodes-audio/')) {
+      const rest = clean.slice('/episodes-audio/'.length);
+      const parts = rest.split('/').map(decodeURIComponent);
+      if (parts.length !== 2) return null;
+      const [slug, file] = parts;
+      if (!slug || !file || slug.includes('..') || file.includes('..') || slug.includes('/') || file.includes('/')) {
+        return null;
+      }
+      const epAudioDir = path.resolve(this.rootDir, 'episodes', slug, 'audio');
+      const full = path.resolve(epAudioDir, file);
+      if (!full.startsWith(epAudioDir + path.sep)) return null;
+      return fs.existsSync(full) ? full : null;
+    }
+    return null;
   }
 
   /**
