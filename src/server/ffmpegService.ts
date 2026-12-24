@@ -431,7 +431,18 @@ export class FfmpegExportService {
         const { stdout } = await execFileAsync(getFfmpegBin(), ['-hide_banner', '-encoders'], {
           timeout: 4000,
         });
-        nvencAvailable = stdout.includes('h264_nvenc');
+        if (stdout.includes('h264_nvenc')) {
+          try {
+            await execFileAsync(
+              getFfmpegBin(),
+              ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:d=0.1', '-frames:v', '1', '-c:v', 'h264_nvenc', '-f', 'null', '-'],
+              { timeout: 4000 }
+            );
+            nvencAvailable = true;
+          } catch {
+            nvencAvailable = false;
+          }
+        }
       } catch {
         nvencAvailable = false;
       }

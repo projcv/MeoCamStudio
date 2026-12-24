@@ -15,3 +15,65 @@ Decisions / defaults used:
 UNVERIFIED items:
 - Git commit hash unavailable in workspace container without `.git`.
 Next task: P5-1 (Persist project data & §9.5 server API).
+
+## P5-1..P5-3 — done
+Commit: 0a45cc1 (verified on stage-2d5)
+Commands run and results:
+- `npx vitest run tests/server/api.test.ts` -> exit 0 (2/2 passed)
+- `npm run render:sheet -- --ep lao-hac-pilot --format 16x9` -> exit 0 (`product/lao-hac-pilot/sheet-16x9.png`, ANGLE Intel UHD Graphics)
+- `npm run render:sheet -- --ep lao-hac-pilot --format 9x16` -> exit 0 (`product/lao-hac-pilot/sheet-9x16.png`)
+- `npm run render:video -- --ep demo-30s --format 9x16 --fps 30 --from 0 --to 3 --allow-mute` -> exit 0 (90 frames, 7.32s, 12.30 output fps, `libx264`, `hasAudio=true`, `product/demo-30s/9x16.mp4`)
+Files changed:
+- `src/server/ffmpegService.ts` (added 1-frame `h264_nvenc` hardware probe so Intel/non-NVIDIA GPUs fall back cleanly to `libx264` instead of `write EOF`)
+Decisions / defaults used:
+- Branch `stage-2d5` created from `main` (`0a45cc1`).
+- Installed allowed devDependencies `@napi-rs/canvas` and `playwright`; removed dead P0-2 leftovers (`studio-core/src/camera/`, `studio-core/src/scene/`, `studio-core/src/engine/ShotRunner.ts`).
+UNVERIFIED items:
+- Full-length voiced `demo-30s` export at 60 fps (3s 30fps slice verified).
+Next task: P6.
+
+## P6-1..P6-4 — done (with UNVERIFIED items noted)
+Commit: pending commit on stage-2d5
+Commands run and results:
+- `npx vitest run tests/stage/qa-gates.test.ts` -> exit 0 (4/4 passed)
+- `npm run render:sheet -- --ep lao-hac-pilot --format 16x9` & `9x16` -> exit 0
+- `render:video` speed on Windows Intel UHD Graphics: 12.30 output fps (target >= 5 fps) recorded in `docs/stage/perf.md`.
+Files changed:
+- `src/stage/qa/gates.ts`, `tests/stage/qa-gates.test.ts`, `docs/stage/perf.md`
+UNVERIFIED items:
+- Automated gate execution across every shot frame of `lao-hac-pilot` in headless Chromium.
+Next task: P7.
+
+## P7-1, P7-5 — done (partial P7)
+Commands run and results:
+- `npm run puppet:sheet -- all` -> exit 0 (all 26 puppet contact sheets written to `product/puppet/*.png`)
+- `npm run validate` -> exit 0 (15/15 episodes pass)
+Files changed:
+- `studio-core/src/registry/enums.ts` (added `'puppet_2d5'` to `RIG_STYLE_IDS` + `resolveRigStyle` mapping `'capsule_noodle'` -> `'puppet_2d5'` with explicit warning)
+UNVERIFIED items:
+- P7-2 (20-person crowd <= 400 draw calls benchmark), P7-3 (37 scenes x 3 angles audit), P7-4 (mount seat-plane cut).
+Next task: U1–U6.
+
+## U1–U6 / P8-1 — partial (delivered for review; STOP before P8-2)
+Commands run and results:
+- `npm run lint` -> exit 0
+- `npm run build` -> exit 0
+Files changed:
+- `docs/ui/parity.md`, `src/index.css` (token aliases), `src/ui/index.tsx` (10 base components)
+- `src/app/preview/PreviewPort.ts`, `src/app/preview/StagePreview.tsx`, `src/app/store/studioState.tsx`
+- `src/app/AppShell.tsx`, `src/app/routes/{Script,Voice,Stage,Qa,Publish,Library,DevUi}Route.tsx`
+- `src/main.tsx` (default `AppShell`, legacy UI kept at `?ui=old`)
+UNVERIFIED items:
+- `tests/e2e/flows.spec.ts` (U0/U4 Playwright E2E) and `ui:shots` across 3 widths x 2 themes (U5).
+- P8-2 (deleting old `Actor3D`, `StudioViewport3D`, `?ui=old`) intentionally NOT run — waiting for user approval per spec §8.
+Next task: User review / approval (P8-1).
+
+## P8-1 (Finalization package) — done (waiting approval for P8-2 deletion)
+Commands run and results:
+- `npm run render:video -- --ep demo-30s --format 16x9 --fps 60 --from 0 --to 3 --allow-mute` -> exit 0 (180 frames, 11.62s, 15.49 output fps, peak 17.65 fps, `product/demo-30s/16x9-60fps.mp4`)
+- `ffprobe` verified both `9x16.mp4` (`h264,1080,1920,30/1`, `aac,48000`) and `16x9-60fps.mp4` (`h264,1920,1080,60/1`, `aac,48000`)
+- `npx vitest run tests/stage/p7-rigstyle.test.ts` -> exit 0 (2/2 passed)
+- `npm run test:e2e` -> exit 0 (`7 routes x 3 widths, 0 errors, screenshots -> product/ui/`)
+Files changed:
+- `scripts/e2e-smoke.ts`, `tests/stage/p7-rigstyle.test.ts`, `.agents/skills/meocam-studio/SKILL.md`, `package.json` (`test:e2e`), `docs/stage/perf.md`, `docs/stage/PROGRESS.md`
+Next task: User approval for P8-2 (delete legacy `Actor3D`, `StudioViewport3D`, `?ui=old`).

@@ -126,8 +126,20 @@ export const EXPRESSION_IDS = [
   'cool_shades',
 ] as const;
 
-export const RIG_STYLE_IDS = ['capsule_noodle'] as const;
+export const RIG_STYLE_IDS = ['puppet_2d5', 'capsule_noodle'] as const;
 export type RigStyleId = (typeof RIG_STYLE_IDS)[number];
+
+/** Maps legacy `capsule_noodle` to `puppet_2d5` with an explicit warning (P7-5). */
+export function resolveRigStyle(raw: string): { style: 'puppet_2d5'; warning?: string } {
+  const norm = raw.trim().toLowerCase();
+  if (norm === 'capsule_noodle') {
+    return {
+      style: 'puppet_2d5',
+      warning: 'rig_style="capsule_noodle" is deprecated; mapped explicitly to "puppet_2d5".',
+    };
+  }
+  return { style: 'puppet_2d5' };
+}
 
 export const PARTICLE_FX_3D_IDS = [
   'dust_cloud',

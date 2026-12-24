@@ -110,6 +110,20 @@
     --ui-shadow: 0 20px 44px -12px rgba(0, 0, 0, 0.65);
   }
 
+  :root,
+  .dark {
+    --bg: var(--ui-bg);
+    --surface: var(--ui-surface);
+    --surface-2: var(--ui-surface-2);
+    --border: var(--ui-border);
+    --text: var(--ui-text);
+    --text-muted: var(--ui-text-muted);
+    --accent: var(--ui-accent);
+    --success: var(--ui-success);
+    --warning: var(--ui-warning);
+    --error: var(--ui-danger);
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: var(--ui-bg);
