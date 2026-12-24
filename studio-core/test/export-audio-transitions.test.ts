@@ -78,7 +78,7 @@ describe('CỤM 4 & CỤM 5 — SSOT Registry, 3-Track Audio Mix & Real Transiti
     expect(SFX_IDS.length).toBe(21);
     expect(BGM_IDS.length).toBe(10);
     expect(ACTION_IDS.length).toBe(54);
-    expect(ACT_VERBS.length).toBe(60);
+    expect(ACT_VERBS.length).toBe(77);
 
     // @lighting standard 10 + neon + storm_dark + cool_indoor -> cold_indoor alias
     const requiredStandard = [

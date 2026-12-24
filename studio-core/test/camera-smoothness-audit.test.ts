@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { buildSceneV3 } from '../../src/scene/buildScene';
-import { clampToCamVolume } from '../../src/scene/camVolume';
+import { buildSceneV3 } from '../src/scene/buildScene';
+import { clampToCamVolume } from '../src/scene/camVolume';
 import { parseAndValidateScript } from '../../pipeline/scriptParser';
 import { generateDeterministicTimings } from '../../pipeline/timingsGenerator';
 import { buildFullShotPlan } from '../../pipeline/planner';

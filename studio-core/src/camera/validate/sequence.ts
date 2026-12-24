@@ -1,274 +1,336 @@
 /**
- * K7 — MULTI-SHOT SEQUENCE & CONTINUITY VALIDATOR (Gates K-G6, K-G7, K-G9)
- * Checks:
- *   1. K-G6 180° Axis Rule (zero unmotivated line crossings for dialogue pairs)
- *   2. K-G7 30° Rule (cut on same subject must change angle >= 30° OR scale rank >= 1)
- *   3. Eyeline Match (shot / reverse-shot look directions oppose across the cut)
- *   4. Establishing shot within first 2 shots of every new scene
- *   5. Cut motivation present (line_start | action | reaction | reveal | insert)
- *   6. Transition grammar (dissolve 6..10f, fade 12..20f, dissolve on time-of-day change)
- *   7. Rhythm (max 2 consecutive same scale in dialogue; no camera angle repeated >= 3x)
+ * K7 — EDITORIAL SEQUENCE & CINEMATOGRAPHY RULES VALIDATOR (K-G6, K-G7, K-G9)
+ * Audits adjacent shot pairs and scene blocks for:
+ * 1. 180-degree axis rule (K-G6)
+ * 2. 30-degree rule OR >= 1 scale-tier change (K-G7)
+ * 3. Dialogue eyeline match (A looks right => B looks left; opposing screen_x)
+ * 4. Cut motivation validity
+ * 5. Establishing shot (EWS/WS) within first 2 shots of every new scene (K-G9)
+ * 6. Transition type & frame-duration validity (cut, dissolve 6–10f, fade 12–20f, reveal_pullback 15–32f, whip_pan 6–10f; time-of-day change never hard cut) (K-G9)
+ * 7. Dialogue pacing: max 2 consecutive same-scale shots, no repeating same angle >= 3 times
  */
 
-import { CAMERA_TOKENS } from '../camera.tokens';
-import { axisSide, angleBetween, basis } from '../coords';
+import { CAMERA_TOKENS, SHOT_SCALES } from '../../tokens/camera.tokens';
+import { add3, angleBetween, axisSide, projectWorldPoint, scale3 } from '../coords';
+import type { ShotSpec } from '../ShotSpec';
 import type { SolvedShot } from '../solveShot';
-import { resolveCanonicalSceneId } from '../../scene/scene.tokens';
 
 export interface SequenceViolation {
-  readonly gate: 'K-G6' | 'K-G7' | 'K-G9' | 'EYELINE' | 'ESTABLISHING' | 'RHYTHM';
-  readonly shotIndex: number;
-  readonly shotId: string;
+  readonly rule: 'K-G6' | 'K-G7' | 'K-G9' | 'eyeline' | 'motivation' | 'pacing';
+  readonly pair: string;
   readonly message: string;
 }
 
-export interface SequenceValidationReport {
-  readonly pass: boolean;
-  readonly shotCount: number;
-  readonly kG6AxisPass: boolean;
-  readonly kG7Rule30Pass: boolean;
-  readonly kG9TransitionsPass: boolean;
-  readonly eyelinePass: boolean;
-  readonly establishingPass: boolean;
-  readonly rhythmPass: boolean;
+export interface ShotPairAudit {
+  readonly prevShotId: string;
+  readonly nextShotId: string;
+  readonly sameScene: boolean;
+  readonly angleChangeDeg: number;
+  readonly scaleStepDiff: number;
+  readonly axisSidePrev: number | null;
+  readonly axisSideNext: number | null;
+  readonly transitionOut: string;
   readonly violations: readonly SequenceViolation[];
 }
 
-export function validateShotSequence(shots: readonly SolvedShot[]): SequenceValidationReport {
+export interface SequenceAuditReport {
+  readonly passed: boolean;
+  readonly kg6Passed: boolean;
+  readonly kg7Passed: boolean;
+  readonly kg9Passed: boolean;
+  readonly shotCount: number;
+  readonly pairs: readonly ShotPairAudit[];
+  readonly violations: readonly SequenceViolation[];
+}
+
+const VALID_MOTIVATIONS = new Set(['line_start', 'action', 'reaction', 'reveal', 'insert']);
+
+function scaleIndex(scale: ShotSpec['scale']): number {
+  return SHOT_SCALES.indexOf(scale);
+}
+
+export function validateShotSequence(
+  specs: readonly ShotSpec[],
+  solved: readonly SolvedShot[]
+): SequenceAuditReport {
   const violations: SequenceViolation[] = [];
-  if (shots.length === 0) {
-    return {
-      pass: true,
-      shotCount: 0,
-      kG6AxisPass: true,
-      kG7Rule30Pass: true,
-      kG9TransitionsPass: true,
-      eyelinePass: true,
-      establishingPass: true,
-      rhythmPass: true,
-      violations,
-    };
+  const pairs: ShotPairAudit[] = [];
+  const seqTok = CAMERA_TOKENS.sequence;
+
+  // Track scene blocks for establishing shot rule (within first 2 shots of every new scene)
+  let sceneBlockStartIdx = 0;
+  const checkSceneEstablishing = (startIdx: number, endIdxExclusive: number) => {
+    const windowEnd = Math.min(endIdxExclusive, startIdx + seqTok.establishingWithinFirstNShots);
+    let hasEst = false;
+    for (let k = startIdx; k < windowEnd; k++) {
+      const sc = specs[k]!.scale;
+      if (sc === 'EWS' || sc === 'WS') {
+        hasEst = true;
+        break;
+      }
+    }
+    if (!hasEst && specs[startIdx]) {
+      violations.push({
+        rule: 'K-G9',
+        pair: specs[startIdx]!.shot_id,
+        message: `Scene "${specs[startIdx]!.scene}" lacks EWS/WS establishing shot within first 2 shots`,
+      });
+    }
+  };
+
+  // Validate per-shot cut motivation & transition durations
+  for (let i = 0; i < specs.length; i++) {
+    const sp = specs[i]!;
+    if (!VALID_MOTIVATIONS.has(sp.in.motivation)) {
+      violations.push({
+        rule: 'motivation',
+        pair: sp.shot_id,
+        message: `Invalid cut motivation "${sp.in.motivation}"`,
+      });
+    }
+
+    const out = sp.out;
+    if (out.type === 'dissolve') {
+      const [lo, hi] = seqTok.dissolveFramesRange;
+      if (out.frames < lo || out.frames > hi) {
+        violations.push({
+          rule: 'K-G9',
+          pair: sp.shot_id,
+          message: `Dissolve duration ${out.frames}f outside [${lo}, ${hi}]`,
+        });
+      }
+    } else if (out.type === 'fade') {
+      const [lo, hi] = seqTok.fadeFramesRange;
+      if (out.frames < lo || out.frames > hi) {
+        violations.push({
+          rule: 'K-G9',
+          pair: sp.shot_id,
+          message: `Fade duration ${out.frames}f outside [${lo}, ${hi}]`,
+        });
+      }
+    } else if (out.type === 'reveal_pullback') {
+      const [lo, hi] = seqTok.revealPullbackFramesRange;
+      if (out.frames < lo || out.frames > hi) {
+        violations.push({
+          rule: 'K-G9',
+          pair: sp.shot_id,
+          message: `Reveal pullback duration ${out.frames}f outside [${lo}, ${hi}]`,
+        });
+      }
+    } else if (out.type === 'whip_pan') {
+      const [lo, hi] = seqTok.whipPanFramesRange;
+      if (out.frames < lo || out.frames > hi) {
+        violations.push({
+          rule: 'K-G9',
+          pair: sp.shot_id,
+          message: `Whip pan duration ${out.frames}f outside [${lo}, ${hi}]`,
+        });
+      }
+    }
   }
 
-  // Track active 180° axis side per sorted subject pair inside a scene
-  const pairSides = new Map<string, 1 | -1>();
-  let currentSceneId: string | null = null;
-  let shotsInCurrentScene = 0;
-  let seenEstablishingInScene = false;
+  // Pairwise editorial rules
   let consecutiveSameScale = 1;
   let consecutiveSameAngle = 1;
 
-  for (let i = 0; i < shots.length; i++) {
-    const cur = shots[i]!;
-    const prev = i > 0 ? shots[i - 1]! : null;
-    const sceneId = resolveCanonicalSceneId(cur.spec.scene);
-    const prevSceneId = prev ? resolveCanonicalSceneId(prev.spec.scene) : null;
+  for (let i = 1; i < specs.length; i++) {
+    const prevSpec = specs[i - 1]!;
+    const nextSpec = specs[i]!;
+    const prevSol = solved[i - 1]!;
+    const nextSol = solved[i]!;
+    const pairLabel = `${prevSpec.shot_id}->${nextSpec.shot_id}`;
+    const pairViolations: SequenceViolation[] = [];
 
-    // Scene boundary tracking
-    if (sceneId !== currentSceneId) {
-      // Finalize previous scene establishing check
-      if (currentSceneId !== null && shotsInCurrentScene >= 2 && !seenEstablishingInScene) {
-        violations.push({
-          gate: 'ESTABLISHING',
-          shotIndex: i - 1,
-          shotId: prev!.spec.shot_id,
-          message: `Scene "${currentSceneId}" lacked an EWS/WS establishing shot within its first ${CAMERA_TOKENS.sequence.establishingWithinFirstNShots} shots`,
-        });
-      }
-      currentSceneId = sceneId;
-      shotsInCurrentScene = 0;
-      seenEstablishingInScene = false;
-      pairSides.clear();
+    const sameScene = prevSol.sceneId === nextSol.sceneId;
+    if (!sameScene) {
+      checkSceneEstablishing(sceneBlockStartIdx, i);
+      sceneBlockStartIdx = i;
       consecutiveSameScale = 1;
       consecutiveSameAngle = 1;
-    }
 
-    shotsInCurrentScene++;
-    if (
-      shotsInCurrentScene <= CAMERA_TOKENS.sequence.establishingWithinFirstNShots &&
-      (cur.spec.scale === 'EWS' || cur.spec.scale === 'WS')
-    ) {
-      seenEstablishingInScene = true;
-    }
-
-    // Transition length checks (K-G9)
-    for (const tr of [cur.spec.in, cur.spec.out]) {
-      if (tr.type === 'dissolve') {
-        const [minD, maxD] = CAMERA_TOKENS.sequence.dissolveFramesRange;
-        if (tr.frames < minD || tr.frames > maxD) {
-          violations.push({
-            gate: 'K-G9',
-            shotIndex: i,
-            shotId: cur.spec.shot_id,
-            message: `Dissolve duration ${tr.frames}f outside [${minD}, ${maxD}]f`,
-          });
-        }
-      } else if (tr.type === 'fade_in' || tr.type === 'fade_out' || tr.type === 'dip_black') {
-        const [minF, maxF] = CAMERA_TOKENS.sequence.fadeFramesRange;
-        if (tr.frames < minF || tr.frames > maxF) {
-          violations.push({
-            gate: 'K-G9',
-            shotIndex: i,
-            shotId: cur.spec.shot_id,
-            message: `Fade duration ${tr.frames}f outside [${minF}, ${maxF}]f`,
-          });
-        }
+      // Scene location change should not use a raw cut unless whip_pan / dissolve / fade / reveal_pullback
+      if (prevSpec.out.type === 'cut') {
+        pairViolations.push({
+          rule: 'K-G9',
+          pair: pairLabel,
+          message: `Scene change (${prevSol.sceneId} -> ${nextSol.sceneId}) uses hard cut instead of dissolve/fade/whip_pan`,
+        });
       }
     }
 
-    // 180° Axis rule (K-G6)
-    if (cur.spec.constraints.respectRule180 && cur.spec.axis?.pair) {
-      const [idA, idB] = cur.spec.axis.pair;
-      const subA = cur.subjects.get(idA);
-      const subB = cur.subjects.get(idB);
-      if (subA && subB) {
-        const key = [idA, idB].sort().join('::');
-        // Order A, B canonically by sorted ID so side sign is consistent across shot/reverse-shot!
-        const firstSub = idA < idB ? subA : subB;
-        const secondSub = idA < idB ? subB : subA;
-        const side = axisSide(firstSub.basePos, secondSub.basePos, cur.C);
-        if (side !== 0) {
-          const prevSide = pairSides.get(key);
-          if (prevSide !== undefined && prevSide !== side) {
-            violations.push({
-              gate: 'K-G6',
-              shotIndex: i,
-              shotId: cur.spec.shot_id,
-              message: `180° axis violation for pair (${idA}, ${idB}): crossed from side ${prevSide} to ${side}`,
+    // Time-of-day change MUST use dissolve or fade, never hard cut
+    if (prevSpec.time !== nextSpec.time && prevSpec.out.type === 'cut') {
+      pairViolations.push({
+        rule: 'K-G9',
+        pair: pairLabel,
+        message: `Time-of-day jump (${prevSpec.time} -> ${nextSpec.time}) uses hard cut instead of dissolve/fade`,
+      });
+    }
+
+    let angChange = 0;
+    const scaleDiff = Math.abs(scaleIndex(prevSpec.scale) - scaleIndex(nextSpec.scale));
+    let sidePrev: number | null = null;
+    let sideNext: number | null = null;
+
+    if (sameScene) {
+      // 1. 180-degree axis rule (K-G6)
+      if (prevSpec.axis && nextSpec.axis) {
+        const [aId, bId] = nextSpec.axis.pair;
+        const prevA = prevSol.subjects[aId];
+        const prevB = prevSol.subjects[bId];
+        const nextA = nextSol.subjects[aId];
+        const nextB = nextSol.subjects[bId];
+        if (prevA && prevB && nextA && nextB) {
+          sidePrev = axisSide(prevA.pos, prevB.pos, prevSol.C);
+          sideNext = axisSide(nextA.pos, nextB.pos, nextSol.C);
+          const allowedCross =
+            nextSpec.axis.axis_cross === 'neutral' ||
+            nextSpec.axis.axis_cross === 'in_shot' ||
+            prevSpec.axis.axis_cross === 'neutral';
+          if (!allowedCross && sidePrev !== 0 && sideNext !== 0 && sidePrev !== sideNext) {
+            pairViolations.push({
+              rule: 'K-G6',
+              pair: pairLabel,
+              message: `180° axis crossed (${sidePrev} -> ${sideNext}) without neutral/in_shot crossing`,
             });
-          } else {
-            pairSides.set(key, side);
           }
         }
       }
-    }
 
-    if (prev && prevSceneId === sceneId) {
-      // Time-of-day jump in same scene should use dissolve or fade (K-G9)
-      if (cur.spec.time !== prev.spec.time) {
-        const hasSoftTransition =
-          prev.spec.out.type === 'dissolve' ||
-          cur.spec.in.type === 'dissolve' ||
-          prev.spec.out.type === 'fade_out' ||
-          cur.spec.in.type === 'fade_in' ||
-          prev.spec.out.type === 'dip_black';
-        if (!hasSoftTransition) {
-          violations.push({
-            gate: 'K-G9',
-            shotIndex: i,
-            shotId: cur.spec.shot_id,
-            message: `Time-of-day jump (${prev.spec.time} -> ${cur.spec.time}) in same scene requires dissolve/fade`,
-          });
-        }
+      // 2. 30-degree rule (K-G7) when shooting the same primary focus subject
+      const prevSubjId = prevSpec.focus.split('.')[0];
+      const nextSubjId = nextSpec.focus.split('.')[0];
+      const sameSubject =
+        prevSubjId === nextSubjId &&
+        Boolean(prevSol.subjects[prevSubjId ?? '']) &&
+        Boolean(nextSol.subjects[nextSubjId ?? '']);
+      const pivotS = sameSubject ? nextSol.subjects[nextSubjId!]!.face : nextSol.focusPoint;
+      angChange = angleBetween(prevSol.C, nextSol.C, pivotS);
+
+      if (sameSubject && angChange < seqTok.minAngleChangeDeg - 0.5 && scaleDiff < 1) {
+        pairViolations.push({
+          rule: 'K-G7',
+          pair: pairLabel,
+          message: `30° jump cut violation on "${nextSubjId}": angle=${angChange.toFixed(1)}° (<30°) and same scale (${nextSpec.scale})`,
+        });
       }
 
-      // 30° rule (K-G7) on consecutive cuts of the SAME primary subject
-      const samePrimary =
-        cur.spec.focus.primary === prev.spec.focus.primary &&
-        cur.spec.focus.type === 'subject' &&
-        prev.spec.focus.type === 'subject';
-      if (samePrimary && cur.spec.constraints.respectRule30) {
-        const sFlat = prev.primarySubject.basePos.clone().setY(0);
-        const cPrevFlat = prev.C.clone().setY(0);
-        const cCurFlat = cur.C.clone().setY(0);
-        const angDiff = angleBetween(cPrevFlat, cCurFlat, sFlat);
-        const scaleDiff = Math.abs(
-          CAMERA_TOKENS.scales[cur.spec.scale].rank - CAMERA_TOKENS.scales[prev.spec.scale].rank
-        );
-        if (angDiff < CAMERA_TOKENS.sequence.minRule30AngleDeg && scaleDiff < 1) {
-          violations.push({
-            gate: 'K-G7',
-            shotIndex: i,
-            shotId: cur.spec.shot_id,
-            message: `30° rule violation (jump cut): angle change ${angDiff.toFixed(1)}° < 30° with same scale ${cur.spec.scale}`,
-          });
-        }
-      }
-
-      // Eyeline match on shot / reverse-shot between two paired dialogue subjects
+      // 3. Dialogue eyeline match when switching between two conversing characters A -> B
       if (
-        cur.spec.axis?.pair &&
-        prev.spec.axis?.pair &&
-        cur.spec.focus.primary !== prev.spec.focus.primary &&
-        cur.spec.focus.type !== 'two_shot' &&
-        prev.spec.focus.type !== 'two_shot' &&
-        cur.spec.focus.type !== 'scene' &&
-        prev.spec.focus.type !== 'scene'
+        !sameSubject &&
+        prevSpec.axis &&
+        nextSpec.axis &&
+        prevSubjId &&
+        nextSubjId &&
+        prevSol.subjects[prevSubjId] &&
+        nextSol.subjects[nextSubjId] &&
+        prevSpec.scale !== 'WS' &&
+        prevSpec.scale !== 'EWS' &&
+        nextSpec.scale !== 'WS' &&
+        nextSpec.scale !== 'EWS'
       ) {
-        const prevRight = basis(prev.C, prev.T).right;
-        const curRight = basis(cur.C, cur.T).right;
-        const prevLookSign = Math.sign(prev.primarySubject.forwardDir.dot(prevRight));
-        const curLookSign = Math.sign(cur.primarySubject.forwardDir.dot(curRight));
-        // If both look strongly (> 0.2) in the EXACT SAME screen direction, eyeline is broken!
-        if (
-          Math.abs(prev.primarySubject.forwardDir.dot(prevRight)) > 0.25 &&
-          Math.abs(cur.primarySubject.forwardDir.dot(curRight)) > 0.25 &&
-          prevLookSign === curLookSign
-        ) {
-          violations.push({
-            gate: 'EYELINE',
-            shotIndex: i,
-            shotId: cur.spec.shot_id,
-            message: `Eyeline mismatch: "${prev.spec.focus.primary}" and "${cur.spec.focus.primary}" both look ${curLookSign > 0 ? 'screen-right' : 'screen-left'}`,
+        const sPrev = prevSol.subjects[prevSubjId]!;
+        const sNext = nextSol.subjects[nextSubjId]!;
+        const pPrevEye = projectWorldPoint({
+          point: sPrev.face,
+          camPos: prevSol.C,
+          target: prevSol.T,
+          vfovDeg: prevSol.fov,
+          aspect: prevSol.aspect,
+        });
+        const pPrevLook = projectWorldPoint({
+          point: add3(sPrev.face, scale3(sPrev.forward, 0.5)),
+          camPos: prevSol.C,
+          target: prevSol.T,
+          vfovDeg: prevSol.fov,
+          aspect: prevSol.aspect,
+        });
+        const pNextEye = projectWorldPoint({
+          point: sNext.face,
+          camPos: nextSol.C,
+          target: nextSol.T,
+          vfovDeg: nextSol.fov,
+          aspect: nextSol.aspect,
+        });
+        const pNextLook = projectWorldPoint({
+          point: add3(sNext.face, scale3(sNext.forward, 0.5)),
+          camPos: nextSol.C,
+          target: nextSol.T,
+          vfovDeg: nextSol.fov,
+          aspect: nextSol.aspect,
+        });
+        const dirPrev = pPrevLook.sx - pPrevEye.sx;
+        const dirNext = pNextLook.sx - pNextEye.sx;
+        if (Math.abs(dirPrev) > 0.04 && Math.abs(dirNext) > 0.04 && Math.sign(dirPrev) === Math.sign(dirNext)) {
+          pairViolations.push({
+            rule: 'eyeline',
+            pair: pairLabel,
+            message: `Eyeline mismatch: ${prevSubjId} and ${nextSubjId} both look ${dirPrev > 0 ? 'right' : 'left'}`,
           });
         }
       }
 
-      // Scale rhythm in dialogue
-      if (cur.spec.scale === prev.spec.scale && cur.spec.focus.type !== 'scene') {
+      // 4. Dialogue scale & angle repetition pacing caps
+      if (prevSpec.scale === nextSpec.scale) {
         consecutiveSameScale++;
-        if (consecutiveSameScale > CAMERA_TOKENS.sequence.maxConsecutiveSameScaleInDialogue) {
-          violations.push({
-            gate: 'RHYTHM',
-            shotIndex: i,
-            shotId: cur.spec.shot_id,
-            message: `Dialogue repeated scale "${cur.spec.scale}" ${consecutiveSameScale}x consecutively (max ${CAMERA_TOKENS.sequence.maxConsecutiveSameScaleInDialogue})`,
+        if (consecutiveSameScale > seqTok.maxConsecutiveSameScaleDialogue) {
+          pairViolations.push({
+            rule: 'pacing',
+            pair: pairLabel,
+            message: `> ${seqTok.maxConsecutiveSameScaleDialogue} consecutive shots with identical scale "${nextSpec.scale}"`,
           });
         }
       } else {
         consecutiveSameScale = 1;
       }
 
-      // Angle repetition rhythm (< 3x same angle)
-      const angleDelta = Math.abs(
-        (((cur.azimuthWorldDeg - prev.azimuthWorldDeg) % 360) + 540) % 360 - 180
-      );
-      if (angleDelta < 8) {
+      const sameAngleBucket =
+        Math.abs(prevSpec.angle.azimuth_rel - nextSpec.angle.azimuth_rel) < 12 &&
+        prevSpec.focus === nextSpec.focus;
+      if (sameAngleBucket) {
         consecutiveSameAngle++;
-        if (consecutiveSameAngle > CAMERA_TOKENS.sequence.maxRepeatedSameAngleCount) {
-          violations.push({
-            gate: 'RHYTHM',
-            shotIndex: i,
-            shotId: cur.spec.shot_id,
-            message: `Camera angle repeated ${consecutiveSameAngle}x consecutively`,
+        if (consecutiveSameAngle >= 3) {
+          pairViolations.push({
+            rule: 'pacing',
+            pair: pairLabel,
+            message: `Repeated identical angle >= 3 times consecutively on "${nextSpec.focus}"`,
           });
         }
       } else {
         consecutiveSameAngle = 1;
       }
     }
-  }
 
-  // Final scene establishing check
-  if (currentSceneId !== null && shotsInCurrentScene >= 2 && !seenEstablishingInScene) {
-    violations.push({
-      gate: 'ESTABLISHING',
-      shotIndex: shots.length - 1,
-      shotId: shots[shots.length - 1]!.spec.shot_id,
-      message: `Scene "${currentSceneId}" lacked an EWS/WS establishing shot within its first ${CAMERA_TOKENS.sequence.establishingWithinFirstNShots} shots`,
+    violations.push(...pairViolations);
+    pairs.push({
+      prevShotId: prevSpec.shot_id,
+      nextShotId: nextSpec.shot_id,
+      sameScene,
+      angleChangeDeg: Number(angChange.toFixed(2)),
+      scaleStepDiff: scaleDiff,
+      axisSidePrev: sidePrev,
+      axisSideNext: sideNext,
+      transitionOut: `${prevSpec.out.type}(${prevSpec.out.frames}f)`,
+      violations: pairViolations,
     });
   }
 
-  const hasGate = (g: SequenceViolation['gate']) => violations.some((v) => v.gate === g);
+  // Verify final scene block establishing shot
+  if (specs.length > 0) {
+    checkSceneEstablishing(sceneBlockStartIdx, specs.length);
+  }
+
+  const kg6Passed = !violations.some((v) => v.rule === 'K-G6');
+  const kg7Passed = !violations.some((v) => v.rule === 'K-G7');
+  const kg9Passed = !violations.some((v) => v.rule === 'K-G9');
+
   return {
-    pass: violations.length === 0,
-    shotCount: shots.length,
-    kG6AxisPass: !hasGate('K-G6'),
-    kG7Rule30Pass: !hasGate('K-G7'),
-    kG9TransitionsPass: !hasGate('K-G9'),
-    eyelinePass: !hasGate('EYELINE'),
-    establishingPass: !hasGate('ESTABLISHING'),
-    rhythmPass: !hasGate('RHYTHM'),
+    passed: violations.length === 0,
+    kg6Passed,
+    kg7Passed,
+    kg9Passed,
+    shotCount: specs.length,
+    pairs,
     violations,
   };
 }

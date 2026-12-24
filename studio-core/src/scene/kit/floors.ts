@@ -1,56 +1,52 @@
 /**
- * B4 Kit — Calibrated Metric Floors (0.30m terracotta tile grid, 0.15m wood planks, woven rugs)
+ * B2 + B4 — ARCHITECTURAL KIT: REAL-METER TEXTURED FLOORS & WOVEN RUGS
+ * 0.30m terracotta tile grid or 0.15m wooden planks via world-meter UVs (cycle <= 1.0m).
  */
-
 import * as THREE from 'three';
+import { createStyleToonMaterial } from '../../engine/style/ToonMaterialFactory';
 import type { FloorSpec } from '../SceneSpec';
-import { applyWorldMeterBoxUVs, createWorldTexturedMaterial } from '../build/sceneTextures';
+import { applyWorldMeterPlaneUVs, getCrispSceneTexture, TEXTURE_CYCLE_METERS } from '../builders/textures';
 
-export function createArchitecturalFloor(
-  floor: FloorSpec,
-  widthM: number,
-  depthM: number,
-  seed: number
-): THREE.Group {
+export function createSceneFloor(params: {
+  widthM: number;
+  depthM: number;
+  floor: FloorSpec;
+  floorHex: string;
+  rugHex: string;
+  seed: number;
+  receiveShadow: boolean;
+}): THREE.Group {
+  const { widthM, depthM, floor, floorHex, rugHex, seed, receiveShadow } = params;
   const g = new THREE.Group();
-  g.name = 'kit_floor_assembly';
-  g.userData.archDetail = `floor_${floor.material}`;
+  g.name = 'scene_floor_group';
 
-  const { material: floorMat } = createWorldTexturedMaterial(floor.material, floor.baseHex, {
-    side: THREE.FrontSide,
-    seed: seed + 5,
-    layer: 'back',
-  });
+  const tex = getCrispSceneTexture(floor.material, floorHex, seed + 7);
+  const mat = createStyleToonMaterial({ color: floorHex, map: tex, layer: 'back' });
+  const cycle = Math.min(floor.tileCycleM, TEXTURE_CYCLE_METERS[floor.material]);
 
-  // Main interior/yard floor slab resting with top at y = 0.000
-  const slabGeo = applyWorldMeterBoxUVs(
-    new THREE.BoxGeometry(widthM + 0.4, 0.16, depthM + 0.4),
-    floor.material === 'terracotta_tile_030' ? 0.90 : 0.90
-  );
-  const slab = new THREE.Mesh(slabGeo, floorMat);
-  slab.position.set(0, -0.08, 0);
-  slab.receiveShadow = true;
-  slab.name = 'scene_floor_slab';
-  g.add(slab);
+  const geo = new THREE.PlaneGeometry(widthM, depthM, 4, 4);
+  applyWorldMeterPlaneUVs(geo, widthM, depthM, cycle);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.x = -Math.PI * 0.5;
+  mesh.position.y = 0.0;
+  mesh.receiveShadow = receiveShadow;
+  mesh.name = `scene_floor_${floor.material}`;
+  mesh.userData.textureCycleM = cycle;
+  g.add(mesh);
 
-  // Woven floor rug with border trim (offset +0.012m to eliminate z-fighting)
-  if (floor.rug) {
-    const rMat = new THREE.MeshToonMaterial({ color: floor.rug.colorHex });
-    rMat.userData.toonCertified = true;
-    const rugGeo = new THREE.BoxGeometry(floor.rug.sizeWM, 0.016, floor.rug.sizeDM);
-    const rug = new THREE.Mesh(rugGeo, rMat);
-    rug.position.set(floor.rug.posXZ[0], 0.008, floor.rug.posXZ[1]);
-    rug.receiveShadow = true;
-    rug.name = 'scene_woven_rug';
+  if (floor.hasRug && floor.rugRect) {
+    const r = floor.rugRect;
+    const rugTex = getCrispSceneTexture('rug_woven', rugHex, seed + 17);
+    const rugMat = createStyleToonMaterial({ color: rugHex, map: rugTex, layer: 'back' });
+    const rugGeo = new THREE.PlaneGeometry(r.w, r.d);
+    applyWorldMeterPlaneUVs(rugGeo, r.w, r.d, TEXTURE_CYCLE_METERS.rug_woven);
+    const rug = new THREE.Mesh(rugGeo, rugMat);
+    rug.rotation.x = -Math.PI * 0.5;
+    rug.position.set(r.x, 0.008, r.z);
+    rug.receiveShadow = receiveShadow;
+    rug.name = 'scene_floor_rug';
+    rug.userData.textureCycleM = TEXTURE_CYCLE_METERS.rug_woven;
     g.add(rug);
-
-    const trimMat = new THREE.MeshToonMaterial({ color: '#d4a654' });
-    trimMat.userData.toonCertified = true;
-    const trimGeo = new THREE.BoxGeometry(floor.rug.sizeWM - 0.16, 0.018, floor.rug.sizeDM - 0.16);
-    const trim = new THREE.Mesh(trimGeo, trimMat);
-    trim.position.set(floor.rug.posXZ[0], 0.009, floor.rug.posXZ[1]);
-    trim.name = 'scene_woven_rug_trim';
-    g.add(trim);
   }
 
   return g;

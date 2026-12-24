@@ -1,286 +1,198 @@
 /**
- * K2 — SUBJECT & ANCHOR RESOLVER (Character / Prop / StageMark)
- * Bridges character module (`resolveSpec().anchors` in H units) to real-meter world coordinates
- * grounded at a SceneV3 stage mark (or prop anchor).
+ * K2 — SUBJECT ANCHOR RESOLVER & REAL-METER ACTOR3D MANNEQUIN BUILDER
+ * Resolves exact 3D anchors (`face`, `eyeL`, `eyeR`, `nose`, `crown`, `chin`, `waist`, `feet`, `shoulders`)
+ * for characters placed at any StageMark, props (`prop:<id>`), or marks (`mark:<id>`).
+ * Uses real `Actor3DRig` scaled via `actorNativeUnitsToMetersScale()` so 1 CH = 1.70 m.
  */
 
 import * as THREE from 'three';
+import { Actor3DRig } from '../engine/Actor3D';
+import { getCharacterSpecById } from '../content/characters/presets';
+import {
+  CH_METERS,
+  actorNativeUnitsToMetersScale,
+  forwardFromYawDeg,
+  headUnitToMeters,
+  type Vec3,
+} from '../world/coords';
+import { CAMERA_TOKENS } from '../tokens/camera.tokens';
 import type { SceneSpecV3 } from '../scene/SceneSpec';
-import { getStageMarkStrict } from '../scene/marks';
-import { dressSceneV3 } from '../scene/dress/dress';
-import { WORLD_UNITS, hToMeters } from '../world/coords';
-import { CAMERA_TOKENS } from './camera.tokens';
-import { resolveSpec } from '../character/resolve/resolveSpec';
-import type { CharacterWorkshopSpec } from '../character/spec/CharacterSpec';
-import { DEFAULT_CHARACTER_SPEC } from '../character/spec/defaults';
-import { CHARACTER_ARCHETYPES } from '../character/spec/archetypes';
+import { getStageMark } from '../scene/marks';
 
-export interface SubjectAnchorWorld {
+export interface SubjectPlacement {
   readonly id: string;
-  readonly kind: 'character' | 'prop' | 'mark';
-  readonly markId?: string;
-  readonly basePos: THREE.Vector3; // grounded y = 0 (or prop bottom)
-  readonly facingYawDeg: number;
-  readonly forwardDir: THREE.Vector3;
-  readonly rightDir: THREE.Vector3;
-  readonly totalHeightM: number;
-  readonly widthM: number;
-  readonly depthM: number;
-  readonly eyePos: THREE.Vector3; // head.faceFront / eyes
-  readonly crownPos: THREE.Vector3; // head.crown
-  readonly chinPos: THREE.Vector3;
-  readonly waistPos: THREE.Vector3; // body.waist
-  readonly footPos: THREE.Vector3;
-  readonly faceRayPoints: readonly THREE.Vector3[]; // 5 points (center, left, right, brow, chin) for K-G5
+  readonly mark: string;
+  readonly yaw?: number;
+  readonly heightScale?: number;
+  readonly characterId?: string;
 }
 
-export interface ShotSubjectInput {
+export interface SubjectAnchors {
   readonly id: string;
-  readonly mark?: string;
-  readonly role?: 'lead' | 'partner' | 'bg';
-  readonly facing?: number | 'to_partner' | 'to_camera' | 'to_window';
-  readonly posture?: 'stand' | 'sit';
-  readonly archetypeId?: string;
-  readonly characterSpec?: CharacterWorkshopSpec;
+  readonly markId: string;
+  readonly pos: Vec3;
+  readonly yawDeg: number;
+  readonly heightScale: number;
+  readonly heightM: number;
+  readonly forward: Vec3;
+  readonly right: Vec3;
+  readonly feet: Vec3;
+  readonly waist: Vec3;
+  readonly chest: Vec3;
+  readonly chin: Vec3;
+  readonly face: Vec3;
+  readonly nose: Vec3;
+  readonly eyeL: Vec3;
+  readonly eyeR: Vec3;
+  readonly crown: Vec3;
+  readonly shoulderL: Vec3;
+  readonly shoulderR: Vec3;
+  readonly headRadiusM: number;
 }
 
-/**
- * Resolves a character's vertical metrics in meters directly from character module's `resolveSpec().derived`!
- */
-export function resolveCharacterMetricProfile(
-  characterSpec?: CharacterWorkshopSpec,
-  archetypeId?: string,
-  posture: 'stand' | 'sit' = 'stand'
-): {
-  totalHeightM: number;
-  eyeYM: number;
-  crownYM: number;
-  chinYM: number;
-  waistYM: number;
-  shoulderWidthM: number;
-  headRadiusM: number;
-} {
-  let specToResolve = characterSpec ?? DEFAULT_CHARACTER_SPEC;
-  if (!characterSpec && archetypeId) {
-    const found = CHARACTER_ARCHETYPES.find((a) => a.id === archetypeId || a.archetype === archetypeId);
-    if (found) specToResolve = found;
-  }
+export function resolveSubjectAnchors(
+  spec: SceneSpecV3,
+  placement: SubjectPlacement
+): SubjectAnchors {
+  const mark = getStageMark(spec, placement.mark);
+  const yawDeg = placement.yaw ?? mark.yaw;
+  const heightScale = placement.heightScale ?? 1.0;
+  const heightM = CH_METERS * heightScale;
+  const forward = forwardFromYawDeg(yawDeg);
+  // Character right vector in XZ plane: forward × +Y = (cosψ, 0, -sinψ) -> actually +Y × forward = (cosψ, 0, -sinψ)
+  const right: Vec3 = [forward[2], 0, -forward[0]];
+  const px = mark.pos[0];
+  const pz = mark.pos[1];
 
-  const resolved = resolveSpec(specToResolve);
-  const { derived, body } = resolved;
+  const headDiameter = headUnitToMeters(1.0, heightScale);
+  const headRadiusM = headDiameter * 0.5;
+  const eyeY = heightM * CAMERA_TOKENS.eyeHeightFracOfCH;
+  const chinY = heightM * CAMERA_TOKENS.chinHeightFracOfCH;
+  const waistY = heightM * CAMERA_TOKENS.waistHeightFracOfCH;
+  const chestY = heightM * 0.68;
+  const shoulderHalf = headUnitToMeters(CAMERA_TOKENS.subjectShoulderWidthH * 0.5, heightScale);
+  const eyeHalf = headRadiusM * 0.34;
+  const faceFwdOff = headRadiusM * 0.65;
 
-  const rawCrownM = hToMeters(derived.totalHeightH);
-  const rawHeadCenterM = hToMeters(derived.headCenterY);
-  const rawWaistM = hToMeters(derived.pelvisY + derived.torsoH * 0.42);
-  const headRadiusM = hToMeters(derived.headRadiusY);
-  const sitDropM = posture === 'sit' ? 0.32 : 0;
-
-  const totalHeightM = Math.max(0.85, rawCrownM - sitDropM);
-  const crownYM = totalHeightM;
-  // Blend stylized headCenter with cinematic eyeHeightFrac (0.87) so crown-to-eye is ~13% of CH (~0.21m)
-  const eyeYM = Math.max(0.55, totalHeightM * CAMERA_TOKENS.eyeHeightFrac);
-  const chinYM = Math.max(0.45, totalHeightM * CAMERA_TOKENS.headBottomFrac);
-  const waistYM = Math.max(0.35, rawWaistM - sitDropM);
-  const maxProfileR = body.params.profile.reduce((acc, p) => Math.max(acc, p[1] * 2), 0.72);
-  const shoulderWidthM = Math.max(
-    hToMeters(CAMERA_TOKENS.subjectShoulderWidthH),
-    hToMeters(maxProfileR)
-  );
+  const at = (y: number, fwd = 0, rgt = 0): Vec3 => [
+    px + forward[0] * fwd + right[0] * rgt,
+    y,
+    pz + forward[2] * fwd + right[2] * rgt,
+  ];
 
   return {
-    totalHeightM,
-    eyeYM,
-    crownYM,
-    chinYM,
-    waistYM,
-    shoulderWidthM,
+    id: placement.id,
+    markId: mark.id,
+    pos: [px, 0, pz],
+    yawDeg,
+    heightScale,
+    heightM,
+    forward,
+    right,
+    feet: [px, 0, pz],
+    waist: at(waistY),
+    chest: at(chestY),
+    chin: at(chinY, faceFwdOff * 0.7),
+    face: at(eyeY, faceFwdOff * 0.45),
+    nose: at(eyeY - headRadiusM * 0.12, faceFwdOff),
+    eyeL: at(eyeY, faceFwdOff * 0.85, -eyeHalf),
+    eyeR: at(eyeY, faceFwdOff * 0.85, eyeHalf),
+    crown: at(heightM),
+    shoulderL: at(heightM * 0.72, 0, -shoulderHalf),
+    shoulderR: at(heightM * 0.72, 0, shoulderHalf),
     headRadiusM,
   };
 }
 
 /**
- * Resolves all subjects in a ShotSpec to exact world-space meter anchors.
- * Supports:
- * - character on a strict stage mark (`mark` field)
- * - `prop:<id>` target (reads real prop position & size from SceneSpecV3 / dressed layout)
- * - `mark:<id>` target (empty mark location)
+ * Resolves a focus string such as `ongGiao.face`, `ongGiao.chest`, `prop:desk_wood`, or `mark:center`.
  */
-export function resolveShotSubjects(
+export function resolveFocusPoint(
   spec: SceneSpecV3,
-  subjects: readonly ShotSubjectInput[],
-  seed?: number
-): Map<string, SubjectAnchorWorld> {
-  const result = new Map<string, SubjectAnchorWorld>();
-  const dressed = dressSceneV3(spec, seed ?? spec.seedRules.defaultSeed);
-
-  // First pass: resolve base positions
-  const rawEntries: {
-    input: ShotSubjectInput;
-    basePos: THREE.Vector3;
-    defaultYaw: number;
-    posture: 'stand' | 'sit';
-    kind: 'character' | 'prop' | 'mark';
-    propSize?: readonly [number, number, number];
-  }[] = [];
-
-  for (const sub of subjects) {
-    if (sub.id.startsWith('prop:')) {
-      const propId = sub.id.slice(5);
-      const found = dressed.placements.find((p) => p.id === propId || p.kind === propId);
-      if (!found) {
-        throw new Error(`[CameraSubjects] Unknown prop target "${propId}" in scene "${spec.id}".`);
-      }
-      rawEntries.push({
-        input: sub,
-        basePos: new THREE.Vector3(found.posM[0], found.posM[1], found.posM[2]),
-        defaultYaw: found.yawDeg,
-        posture: 'stand',
-        kind: 'prop',
-        propSize: found.sizeM,
-      });
-    } else if (sub.id.startsWith('mark:')) {
-      const markId = sub.id.slice(5);
-      const mk = getStageMarkStrict(spec, markId);
-      rawEntries.push({
-        input: sub,
-        basePos: mk.posWorld.clone(),
-        defaultYaw: mk.facingYawDeg,
-        posture: sub.posture ?? mk.posture,
-        kind: 'mark',
-      });
-    } else {
-      const markId = sub.mark ?? 'center';
-      const mk = getStageMarkStrict(spec, markId);
-      rawEntries.push({
-        input: sub,
-        basePos: mk.posWorld.clone(),
-        defaultYaw: mk.facingYawDeg,
-        posture: sub.posture ?? mk.posture,
-        kind: 'character',
-      });
+  focus: string,
+  subjects: ReadonlyMap<string, SubjectAnchors>
+): { point: Vec3; subject?: SubjectAnchors } {
+  if (focus.startsWith('prop:')) {
+    const propId = focus.slice(5);
+    const prop = spec.props.find((p) => p.id === propId);
+    if (!prop) {
+      throw new Error(`[CameraFocus] Unknown prop "${propId}" in scene "${spec.id}"`);
     }
+    return {
+      point: [prop.posM[0], prop.posM[1] + prop.dimsM[1] * 0.55, prop.posM[2]],
+    };
   }
 
-  // Second pass: resolve facing yaw (supporting `to_partner` / `to_window`) & full anchors
-  for (let i = 0; i < rawEntries.length; i++) {
-    const entry = rawEntries[i]!;
-    let yawDeg = entry.defaultYaw;
-    const facing = entry.input.facing;
+  if (focus.startsWith('mark:')) {
+    const markId = focus.slice(5);
+    const mark = getStageMark(spec, markId);
+    return {
+      point: [mark.pos[0], CH_METERS * 0.72, mark.pos[1]],
+    };
+  }
 
-    if (typeof facing === 'number') {
-      yawDeg = facing;
-    } else if (facing === 'to_partner' && rawEntries.length > 1) {
-      const partner = rawEntries.find((_, idx) => idx !== i)!;
-      const dx = partner.basePos.x - entry.basePos.x;
-      const dz = partner.basePos.z - entry.basePos.z;
-      yawDeg = (Math.atan2(dx, dz) * 180) / Math.PI;
-    } else if (facing === 'to_window') {
-      const win = spec.shell.openings.find((o) => o.kind === 'window');
-      if (win) {
-        const wall = spec.shell.walls.find((w) => w.id === win.wallId);
-        let wx = 0;
-        let wz = -spec.dimsReal.d * 0.5;
-        if (wall?.side === 'west') {
-          wx = -spec.dimsReal.w * 0.5;
-          wz = win.offsetM;
-        } else if (wall?.side === 'east') {
-          wx = spec.dimsReal.w * 0.5;
-          wz = win.offsetM;
-        } else if (wall?.side === 'north') {
-          wx = win.offsetM;
-          wz = -spec.dimsReal.d * 0.5;
-        }
-        yawDeg = (Math.atan2(wx - entry.basePos.x, wz - entry.basePos.z) * 180) / Math.PI;
-      }
-    }
-
-    const yawRad = (yawDeg * Math.PI) / 180;
-    const forwardDir = new THREE.Vector3(Math.sin(yawRad), 0, Math.cos(yawRad)).normalize();
-    const rightDir = new THREE.Vector3(Math.cos(yawRad), 0, -Math.sin(yawRad)).normalize();
-
-    if (entry.kind === 'prop' && entry.propSize) {
-      const [pw, ph, pd] = entry.propSize;
-      const center = entry.basePos.clone().add(new THREE.Vector3(0, ph * 0.5, 0));
-      const crown = entry.basePos.clone().add(new THREE.Vector3(0, ph, 0));
-      const facePts = [
-        center.clone(),
-        center.clone().addScaledVector(rightDir, -pw * 0.25),
-        center.clone().addScaledVector(rightDir, pw * 0.25),
-        center.clone().add(new THREE.Vector3(0, ph * 0.22, 0)),
-        center.clone().add(new THREE.Vector3(0, -ph * 0.22, 0)),
-      ];
-      result.set(entry.input.id, {
-        id: entry.input.id,
-        kind: 'prop',
-        basePos: entry.basePos,
-        facingYawDeg: yawDeg,
-        forwardDir,
-        rightDir,
-        totalHeightM: Math.max(0.25, ph),
-        widthM: Math.max(0.25, pw),
-        depthM: Math.max(0.25, pd),
-        eyePos: center,
-        crownPos: crown,
-        chinPos: entry.basePos.clone().add(new THREE.Vector3(0, ph * 0.25, 0)),
-        waistPos: center.clone(),
-        footPos: entry.basePos.clone(),
-        faceRayPoints: facePts,
-      });
-      continue;
-    }
-
-    const prof = resolveCharacterMetricProfile(
-      entry.input.characterSpec,
-      entry.input.archetypeId,
-      entry.posture
+  const [subjId, part = 'face'] = focus.split('.');
+  const subj = subjects.get(subjId ?? '');
+  if (!subj) {
+    throw new Error(
+      `[CameraFocus] Unknown focus subject "${focus}". Registered subjects: ${Array.from(subjects.keys()).join(', ')}`
     );
-    const faceFwdOffset = prof.headRadiusM * 0.92;
-    const eyePos = entry.basePos
-      .clone()
-      .add(new THREE.Vector3(0, prof.eyeYM, 0))
-      .addScaledVector(forwardDir, faceFwdOffset);
-    const crownPos = entry.basePos.clone().add(new THREE.Vector3(0, prof.crownYM, 0));
-    const chinPos = entry.basePos
-      .clone()
-      .add(new THREE.Vector3(0, prof.chinYM, 0))
-      .addScaledVector(forwardDir, faceFwdOffset * 0.85);
-    const waistPos = entry.basePos.clone().add(new THREE.Vector3(0, prof.waistYM, 0));
-
-    // 5 face visibility ray points (center, left cheek, right cheek, brow, chin) for Gate K-G5
-    const rFace = prof.headRadiusM * 0.45;
-    const faceRayPoints: THREE.Vector3[] = [
-      eyePos.clone(),
-      eyePos.clone().addScaledVector(rightDir, -rFace),
-      eyePos.clone().addScaledVector(rightDir, rFace),
-      eyePos.clone().add(new THREE.Vector3(0, rFace * 0.65, 0)),
-      chinPos.clone(),
-    ];
-
-    result.set(entry.input.id, {
-      id: entry.input.id,
-      kind: entry.kind,
-      markId: entry.input.mark,
-      basePos: entry.basePos,
-      facingYawDeg: yawDeg,
-      forwardDir,
-      rightDir,
-      totalHeightM: prof.totalHeightM,
-      widthM: prof.shoulderWidthM,
-      depthM: prof.headRadiusM * 2.1,
-      eyePos,
-      crownPos,
-      chinPos,
-      waistPos,
-      footPos: entry.basePos.clone(),
-      faceRayPoints,
-    });
   }
 
-  return result;
+  switch (part) {
+    case 'face':
+    case 'eyes':
+      return { point: subj.face, subject: subj };
+    case 'nose':
+      return { point: subj.nose, subject: subj };
+    case 'crown':
+      return { point: subj.crown, subject: subj };
+    case 'chin':
+      return { point: subj.chin, subject: subj };
+    case 'chest':
+      return { point: subj.chest, subject: subj };
+    case 'waist':
+      return { point: subj.waist, subject: subj };
+    case 'feet':
+      return { point: subj.feet, subject: subj };
+    default:
+      throw new Error(`[CameraFocus] Unknown subject anchor part "${part}" in "${focus}"`);
+  }
 }
 
 /**
- * Helper to scale an existing legacy `Actor3DRig` (built in 1.2 world units/meter)
- * into real-meter SceneV3 space (`1.70 m` height).
+ * Builds a real `Actor3DRig` mannequin accurately scaled to 1 CH = 1.70 m at the specified StageMark!
  */
-export const ACTOR_RIG_TO_METER_SCALE = 1 / WORLD_UNITS.LEGACY_WORLD_PER_METER;
+export function createScaledActorMannequin(
+  spec: SceneSpecV3,
+  placement: SubjectPlacement
+): { group: THREE.Group; rig: Actor3DRig; anchors: SubjectAnchors } {
+  const anchors = resolveSubjectAnchors(spec, placement);
+  const charId = placement.characterId ?? 'host_meocam';
+  const charSpec = getCharacterSpecById(charId);
+
+  const rig = new Actor3DRig({
+    characterId: charId,
+    outfitId: charSpec.id,
+    variant: charSpec.body.type,
+    isHost: charSpec.archetype === 'cat_host',
+    spec: charSpec,
+  });
+
+  const s = actorNativeUnitsToMetersScale(anchors.heightScale);
+  const group = new THREE.Group();
+  group.name = `mannequin_${placement.id}`;
+  group.position.set(anchors.pos[0], 0, anchors.pos[2]);
+  group.rotation.y = (anchors.yawDeg * Math.PI) / 180;
+
+  rig.root.scale.setScalar(s);
+  rig.root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.userData.isSubject = true;
+      obj.userData.subjectId = placement.id;
+    }
+  });
+  group.add(rig.root);
+
+  return { group, rig, anchors };
+}

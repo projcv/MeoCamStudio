@@ -1,0 +1,1186 @@
+[
+  {
+    "slug": "bench-01-eatery-roles",
+    "split": "standard",
+    "aspect": "9x16",
+    "totalShots": 6,
+    "totalFrames": 1135,
+    "cameraDynamics": {
+      "maxVelocityMps": 0.406,
+      "maxAccelMps2": 0.568,
+      "stopStartBoundaryCount": 5,
+      "staticOrMicroDriftShots": 5,
+      "avgShotDisplacementM": 0.163,
+      "springVsDirectMaxDeltaM": 0.0229
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 1.557,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=10, postureResets=1, maxTeleport=1.56m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "FAIL",
+        "value": 0.605,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=6, maxButtSeatGap=0.605m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 5,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=5, microDriftShots=5/6, avgDisp=0.163m, springDelta=0.0229m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "FAIL",
+        "value": 39.19,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 15%",
+        "details": "maxFaceOcc=39.2%, maxOtsFgArea=11.5% (otsFrames=2)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-01-eatery-roles_9x16.png"
+  },
+  {
+    "slug": "bench-01-eatery-roles",
+    "split": "standard",
+    "aspect": "16x9",
+    "totalShots": 6,
+    "totalFrames": 1135,
+    "cameraDynamics": {
+      "maxVelocityMps": 0.78,
+      "maxAccelMps2": 1.072,
+      "stopStartBoundaryCount": 5,
+      "staticOrMicroDriftShots": 5,
+      "avgShotDisplacementM": 0.22,
+      "springVsDirectMaxDeltaM": 0.0222
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 1.557,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=10, postureResets=1, maxTeleport=1.56m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "FAIL",
+        "value": 0.605,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=6, maxButtSeatGap=0.605m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 5,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=5, microDriftShots=5/6, avgDisp=0.22m, springDelta=0.0222m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "FAIL",
+        "value": 37.59,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 20%",
+        "details": "maxFaceOcc=37.6%, maxOtsFgArea=30.1% (otsFrames=2)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-01-eatery-roles_16x9.png"
+  },
+  {
+    "slug": "bench-02-classroom",
+    "split": "standard",
+    "aspect": "9x16",
+    "totalShots": 6,
+    "totalFrames": 1236,
+    "cameraDynamics": {
+      "maxVelocityMps": 1.629,
+      "maxAccelMps2": 2.258,
+      "stopStartBoundaryCount": 5,
+      "staticOrMicroDriftShots": 1,
+      "avgShotDisplacementM": 0.612,
+      "springVsDirectMaxDeltaM": 1.5192
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 1.776,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=8, postureResets=1, maxTeleport=1.78m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "FAIL",
+        "value": 0.384,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=27, maxButtSeatGap=0.384m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 5,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=5, microDriftShots=1/6, avgDisp=0.612m, springDelta=1.5192m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "PASS",
+        "value": 8.23,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 15%",
+        "details": "maxFaceOcc=0.5%, maxOtsFgArea=8.2% (otsFrames=1)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-02-classroom_9x16.png"
+  },
+  {
+    "slug": "bench-02-classroom",
+    "split": "standard",
+    "aspect": "16x9",
+    "totalShots": 6,
+    "totalFrames": 1236,
+    "cameraDynamics": {
+      "maxVelocityMps": 1.778,
+      "maxAccelMps2": 2.462,
+      "stopStartBoundaryCount": 5,
+      "staticOrMicroDriftShots": 1,
+      "avgShotDisplacementM": 0.637,
+      "springVsDirectMaxDeltaM": 1.8589
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 1.776,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=8, postureResets=1, maxTeleport=1.78m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "FAIL",
+        "value": 0.384,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=27, maxButtSeatGap=0.384m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 5,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=5, microDriftShots=1/6, avgDisp=0.637m, springDelta=1.8589m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "PASS",
+        "value": 4.62,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 20%",
+        "details": "maxFaceOcc=0.4%, maxOtsFgArea=4.6% (otsFrames=1)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-02-classroom_16x9.png"
+  },
+  {
+    "slug": "bench-03-living-sit-lie",
+    "split": "standard",
+    "aspect": "9x16",
+    "totalShots": 6,
+    "totalFrames": 1142,
+    "cameraDynamics": {
+      "maxVelocityMps": 0.038,
+      "maxAccelMps2": 0.092,
+      "stopStartBoundaryCount": 4,
+      "staticOrMicroDriftShots": 6,
+      "avgShotDisplacementM": 0.122,
+      "springVsDirectMaxDeltaM": 7.2121
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 2.663,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=6, postureResets=2, maxTeleport=2.66m, maxFurnPen=0.90m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "FAIL",
+        "value": 0.634,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=7, maxButtSeatGap=0.634m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 4,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=4, microDriftShots=6/6, avgDisp=0.122m, springDelta=7.2121m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "FAIL",
+        "value": 100,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 15%",
+        "details": "maxFaceOcc=100.0%, maxOtsFgArea=7.5% (otsFrames=1)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "FAIL",
+        "value": 0.394,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.394m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-03-living-sit-lie_9x16.png"
+  },
+  {
+    "slug": "bench-03-living-sit-lie",
+    "split": "standard",
+    "aspect": "16x9",
+    "totalShots": 6,
+    "totalFrames": 1142,
+    "cameraDynamics": {
+      "maxVelocityMps": 0.035,
+      "maxAccelMps2": 0.092,
+      "stopStartBoundaryCount": 4,
+      "staticOrMicroDriftShots": 6,
+      "avgShotDisplacementM": 0.117,
+      "springVsDirectMaxDeltaM": 7.2456
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 2.663,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=6, postureResets=2, maxTeleport=2.66m, maxFurnPen=0.90m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "FAIL",
+        "value": 0.634,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=7, maxButtSeatGap=0.634m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 4,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=4, microDriftShots=6/6, avgDisp=0.117m, springDelta=7.2456m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "FAIL",
+        "value": 100,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 20%",
+        "details": "maxFaceOcc=100.0%, maxOtsFgArea=13.1% (otsFrames=1)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "FAIL",
+        "value": 0.394,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.394m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-03-living-sit-lie_16x9.png"
+  },
+  {
+    "slug": "bench-04-street-walk-vehicle",
+    "split": "standard",
+    "aspect": "9x16",
+    "totalShots": 6,
+    "totalFrames": 1188,
+    "cameraDynamics": {
+      "maxVelocityMps": 1.18,
+      "maxAccelMps2": 1.671,
+      "stopStartBoundaryCount": 4,
+      "staticOrMicroDriftShots": 0,
+      "avgShotDisplacementM": 0.689,
+      "springVsDirectMaxDeltaM": 1.1241
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 2.652,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=4, postureResets=1, maxTeleport=2.65m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "FAIL",
+        "value": 0.415,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=33, maxButtSeatGap=0.415m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 4,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=4, microDriftShots=0/6, avgDisp=0.689m, springDelta=1.1241m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "PASS",
+        "value": 8.05,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 15%",
+        "details": "maxFaceOcc=0.0%, maxOtsFgArea=8.1% (otsFrames=1)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-04-street-walk-vehicle_9x16.png"
+  },
+  {
+    "slug": "bench-04-street-walk-vehicle",
+    "split": "standard",
+    "aspect": "16x9",
+    "totalShots": 6,
+    "totalFrames": 1188,
+    "cameraDynamics": {
+      "maxVelocityMps": 1.017,
+      "maxAccelMps2": 1.423,
+      "stopStartBoundaryCount": 4,
+      "staticOrMicroDriftShots": 0,
+      "avgShotDisplacementM": 0.605,
+      "springVsDirectMaxDeltaM": 0.942
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 2.652,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=4, postureResets=1, maxTeleport=2.65m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "FAIL",
+        "value": 0.415,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=33, maxButtSeatGap=0.415m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 4,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=4, microDriftShots=0/6, avgDisp=0.605m, springDelta=0.942m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "PASS",
+        "value": 4.27,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 20%",
+        "details": "maxFaceOcc=0.0%, maxOtsFgArea=4.3% (otsFrames=1)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-04-street-walk-vehicle_16x9.png"
+  },
+  {
+    "slug": "bench-05-monologue",
+    "split": "standard",
+    "aspect": "9x16",
+    "totalShots": 5,
+    "totalFrames": 1045,
+    "cameraDynamics": {
+      "maxVelocityMps": 0.883,
+      "maxAccelMps2": 1.488,
+      "stopStartBoundaryCount": 4,
+      "staticOrMicroDriftShots": 2,
+      "avgShotDisplacementM": 0.401,
+      "springVsDirectMaxDeltaM": 4.3346
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=0, postureResets=0, maxTeleport=0.00m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=0, maxButtSeatGap=0.000m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 4,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=4, microDriftShots=2/5, avgDisp=0.401m, springDelta=4.3346m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "PASS",
+        "value": 0.11,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 15%",
+        "details": "maxFaceOcc=0.1%, maxOtsFgArea=0.0% (otsFrames=0)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-05-monologue_9x16.png"
+  },
+  {
+    "slug": "bench-05-monologue",
+    "split": "standard",
+    "aspect": "16x9",
+    "totalShots": 5,
+    "totalFrames": 1045,
+    "cameraDynamics": {
+      "maxVelocityMps": 1.158,
+      "maxAccelMps2": 1.959,
+      "stopStartBoundaryCount": 4,
+      "staticOrMicroDriftShots": 1,
+      "avgShotDisplacementM": 0.483,
+      "springVsDirectMaxDeltaM": 4.2711
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=0, postureResets=0, maxTeleport=0.00m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=0, maxButtSeatGap=0.000m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 4,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=4, microDriftShots=1/5, avgDisp=0.483m, springDelta=4.2711m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "PASS",
+        "value": 0.09,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 20%",
+        "details": "maxFaceOcc=0.1%, maxOtsFgArea=0.0% (otsFrames=0)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-05-monologue_16x9.png"
+  },
+  {
+    "slug": "bench-06-group-4",
+    "split": "standard",
+    "aspect": "9x16",
+    "totalShots": 6,
+    "totalFrames": 1248,
+    "cameraDynamics": {
+      "maxVelocityMps": 2.275,
+      "maxAccelMps2": 4.061,
+      "stopStartBoundaryCount": 5,
+      "staticOrMicroDriftShots": 0,
+      "avgShotDisplacementM": 0.335,
+      "springVsDirectMaxDeltaM": 2.5188
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 1.761,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=7, postureResets=0, maxTeleport=1.76m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=0, maxButtSeatGap=0.000m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 5,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=5, microDriftShots=0/6, avgDisp=0.335m, springDelta=2.5188m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "FAIL",
+        "value": 23.96,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 15%",
+        "details": "maxFaceOcc=24.0%, maxOtsFgArea=23.6% (otsFrames=2)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-06-group-4_9x16.png"
+  },
+  {
+    "slug": "bench-06-group-4",
+    "split": "standard",
+    "aspect": "16x9",
+    "totalShots": 6,
+    "totalFrames": 1248,
+    "cameraDynamics": {
+      "maxVelocityMps": 2.032,
+      "maxAccelMps2": 3.626,
+      "stopStartBoundaryCount": 5,
+      "staticOrMicroDriftShots": 1,
+      "avgShotDisplacementM": 0.313,
+      "springVsDirectMaxDeltaM": 3.0839
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 1.761,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=7, postureResets=0, maxTeleport=1.76m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=0, maxButtSeatGap=0.000m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 5,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=5, microDriftShots=1/6, avgDisp=0.313m, springDelta=3.0839m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "FAIL",
+        "value": 22.08,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 20%",
+        "details": "maxFaceOcc=22.1%, maxOtsFgArea=9.6% (otsFrames=2)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-06-group-4_16x9.png"
+  },
+  {
+    "slug": "bench-07-explainer-charts",
+    "split": "standard",
+    "aspect": "9x16",
+    "totalShots": 6,
+    "totalFrames": 1245,
+    "cameraDynamics": {
+      "maxVelocityMps": 5.328,
+      "maxAccelMps2": 10.436,
+      "stopStartBoundaryCount": 4,
+      "staticOrMicroDriftShots": 2,
+      "avgShotDisplacementM": 3.001,
+      "springVsDirectMaxDeltaM": 0.2256
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=0, postureResets=0, maxTeleport=0.00m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=0, maxButtSeatGap=0.000m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=0"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 4,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=4, microDriftShots=2/6, avgDisp=3.001m, springDelta=0.2256m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "FAIL",
+        "value": 53,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=12, overflowOrTruncOrOverlap=7, unloadedFontWeights=46, unboundedFillText=116"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "PASS",
+        "value": 0.18,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 15%",
+        "details": "maxFaceOcc=0.2%, maxOtsFgArea=0.0% (otsFrames=0)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-07-explainer-charts_9x16.png"
+  },
+  {
+    "slug": "bench-07-explainer-charts",
+    "split": "standard",
+    "aspect": "16x9",
+    "totalShots": 6,
+    "totalFrames": 1245,
+    "cameraDynamics": {
+      "maxVelocityMps": 1.909,
+      "maxAccelMps2": 3.183,
+      "stopStartBoundaryCount": 5,
+      "staticOrMicroDriftShots": 4,
+      "avgShotDisplacementM": 0.374,
+      "springVsDirectMaxDeltaM": 1.194
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=0, postureResets=0, maxTeleport=0.00m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=0, maxButtSeatGap=0.000m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=0"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 5,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=5, microDriftShots=4/6, avgDisp=0.374m, springDelta=1.194m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "FAIL",
+        "value": 46,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=12, overflowOrTruncOrOverlap=0, unloadedFontWeights=46, unboundedFillText=112"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 20%",
+        "details": "maxFaceOcc=0.0%, maxOtsFgArea=0.0% (otsFrames=0)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-07-explainer-charts_16x9.png"
+  },
+  {
+    "slug": "bench-08-fast-action",
+    "split": "standard",
+    "aspect": "9x16",
+    "totalShots": 6,
+    "totalFrames": 991,
+    "cameraDynamics": {
+      "maxVelocityMps": 3.04,
+      "maxAccelMps2": 4.437,
+      "stopStartBoundaryCount": 3,
+      "staticOrMicroDriftShots": 0,
+      "avgShotDisplacementM": 1.195,
+      "springVsDirectMaxDeltaM": 16.1144
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 2.09,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=8, postureResets=0, maxTeleport=2.09m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=0, maxButtSeatGap=0.000m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 3,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=3, microDriftShots=0/6, avgDisp=1.195m, springDelta=16.1144m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 15%",
+        "details": "maxFaceOcc=0.0%, maxOtsFgArea=0.0% (otsFrames=0)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-08-fast-action_9x16.png"
+  },
+  {
+    "slug": "bench-08-fast-action",
+    "split": "standard",
+    "aspect": "16x9",
+    "totalShots": 6,
+    "totalFrames": 991,
+    "cameraDynamics": {
+      "maxVelocityMps": 2.546,
+      "maxAccelMps2": 3.714,
+      "stopStartBoundaryCount": 3,
+      "staticOrMicroDriftShots": 0,
+      "avgShotDisplacementM": 1.139,
+      "springVsDirectMaxDeltaM": 16.6441
+    },
+    "metrics": [
+      {
+        "code": "M_SPEAKER_CONTINUITY",
+        "diagnosisRef": "R3/R4",
+        "status": "FAIL",
+        "value": 2.09,
+        "threshold": "0 jumps/posture-resets, <= 0.35m",
+        "details": "jumps=8, postureResets=0, maxTeleport=2.09m, maxFurnPen=0.00m"
+      },
+      {
+        "code": "M_SIT_CONTACT",
+        "diagnosisRef": "R5/R6",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 sitInAir, buttSeatGap <= 0.05m",
+        "details": "sitInAirFrames=0, maxButtSeatGap=0.000m"
+      },
+      {
+        "code": "M_PROP_SUPPORT",
+        "diagnosisRef": "R7",
+        "status": "FAIL",
+        "value": 1,
+        "threshold": "0 floating unsupported props",
+        "details": "maxFloatingPropsInFrame=1"
+      },
+      {
+        "code": "M_CAMERA_CADENCE",
+        "diagnosisRef": "R8/R9",
+        "status": "FAIL",
+        "value": 3,
+        "threshold": "0 stop-start resets, springDelta <= 0.005m",
+        "details": "stopStart=3, microDriftShots=0/6, avgDisp=1.139m, springDelta=16.6441m"
+      },
+      {
+        "code": "M_TEXT_LAYOUT",
+        "diagnosisRef": "R13/R14",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "0 overflow/trunc/overlap, 0 unloaded font weights",
+        "details": "diagrams=0, overflowOrTruncOrOverlap=0, unloadedFontWeights=0, unboundedFillText=0"
+      },
+      {
+        "code": "M_IDMASK_OCCLUSION",
+        "diagnosisRef": "R18/R24",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "faceOcc <= 10%, otsFgArea <= 20%",
+        "details": "maxFaceOcc=0.0%, maxOtsFgArea=0.0% (otsFrames=0)"
+      },
+      {
+        "code": "M_LIE_BED_CONTACT",
+        "diagnosisRef": "R19",
+        "status": "PASS",
+        "value": 0,
+        "threshold": "lieBedPenetration <= 0.02m",
+        "details": "maxLieBedPenetration=0.000m"
+      }
+    ],
+    "contactSheetPath": "product/baseline/g0/probe_bench-08-fast-action_16x9.png"
+  }
+]

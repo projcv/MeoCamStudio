@@ -15,7 +15,7 @@ import type { AudioCatalog, PackManifest, ParsedScript, ShotPlan } from '../../s
 import type { InteractionVerb } from '../../studio-core/src/schemas/v2';
 import { SCENE_CATEGORIES } from '../../studio-core/src/tokens/scene.tokens';
 import { ALL_ACTIONS, type ActionType } from '../../studio-core/src/tokens/tokens';
-import { ALL_SCENE_SPECS_V3 } from '../scene/specs';
+import { ALL_SCENE_SPECS_V3 } from '../../studio-core/src/scene/specs';
 import { EPISODE_PRESETS, type EpisodePreset } from '../../episodes/presets';
 import {
   SCENE_INTERACTION_OPTIONS,
@@ -423,6 +423,23 @@ const INTERACTION_VERB_META: Readonly<
   chop: { labelVi: 'Chặt cây / Bổ củi (chop)', hintVi: 'Cầm rìu hai tay vung mạnh chặt đổ thân cây kèm mảnh gỗ và lá bay 3D', example: 'chop(tool_axe,plant_ancient_tree)' },
   lounge: { labelVi: 'Ngả lưng thư giãn (lounge)', hintVi: 'Ngả người ra sau trên ghế xếp thư giãn, tay đặt tay vịn tự nhiên', example: 'lounge(prop_lawn_chair)' },
   toss_items: { labelVi: 'Tung tiền / Rải vật phẩm (toss_items)', hintVi: 'Vung hai tay tung mưa tờ tiền/vật phẩm 3D bay lơ lửng quanh người', example: 'toss_items(prop_lawn_chair)' },
+  climb_onto: { labelVi: 'Trèo lên giường / bệ (climb_onto)', hintVi: 'Trèo lên giường hoặc bề mặt nâng cao qua bước ngồi mép tự nhiên', example: 'climb_onto(bed)' },
+  get_off: { labelVi: 'Bước xuống giường / bệ (get_off)', hintVi: 'Ngồi dậy ra mép giường rồi hạ chân đứng xuống sàn', example: 'get_off(bed)' },
+  turn_over: { labelVi: 'Trở mình khi nằm (turn_over)', hintVi: 'Xoay thân mượt giữa nằm ngửa, nằm nghiêng và nằm sấp', example: 'turn_over(side)' },
+  cover: { labelVi: 'Đắp chăn (cover)', hintVi: 'Kéo chăn phủ dần lên thân khi đang nằm trên giường', example: 'cover(blanket)' },
+  uncover: { labelVi: 'Vén / Hất chăn (uncover)', hintVi: 'Thu chăn ra khỏi người trước khi ngồi dậy', example: 'uncover(blanket)' },
+  wear: { labelVi: 'Đội / Mặc phụ kiện (wear)', hintVi: 'Đội nón/mũ hoặc khoác trang phục phụ kiện lên người', example: 'wear(hat)' },
+  take_off: { labelVi: 'Tháo / Cởi phụ kiện (take_off)', hintVi: 'Tháo phụ kiện hoặc trang phục đang mang', example: 'take_off(hat)' },
+  open: { labelVi: 'Mở cửa / nắp (open)', hintVi: 'Mở cửa phòng, tủ hoặc vật chứa trong bối cảnh', example: 'open(door)' },
+  close: { labelVi: 'Đóng cửa / nắp (close)', hintVi: 'Đóng cửa phòng, tủ hoặc vật chứa', example: 'close(door)' },
+  put_in: { labelVi: 'Cất vào vật chứa (put_in)', hintVi: 'Đặt đạo cụ đang cầm vào trong hộp hoặc tủ', example: 'put_in(box)' },
+  take_out: { labelVi: 'Lấy ra từ vật chứa (take_out)', hintVi: 'Rút đạo cụ từ trong hộp hoặc tủ ra cầm trên tay', example: 'take_out(box)' },
+  switch: { labelVi: 'Bật / Tắt công tắc (switch)', hintVi: 'Chạm bật hoặc tắt đèn, quạt, thiết bị trong bối cảnh', example: 'switch(lamp)' },
+  close_eyes: { labelVi: 'Nhắm mắt (close_eyes)', hintVi: 'Nhắm kín mí mắt và giữ liên tục qua các shot kế tiếp', example: 'close_eyes' },
+  open_eyes: { labelVi: 'Mở mắt (open_eyes)', hintVi: 'Mở mắt trở lại bình thường', example: 'open_eyes' },
+  sleep: { labelVi: 'Ngủ (sleep)', hintVi: 'Nhắm mắt ngủ yên kèm nhịp thở sâu chậm đều', example: 'sleep' },
+  wake_up: { labelVi: 'Thức giấc (wake_up)', hintVi: 'Mở mắt tỉnh dậy sau giấc ngủ', example: 'wake_up' },
+  lean_on: { labelVi: 'Tựa vào vật (lean_on)', hintVi: 'Tựa tay/vai lên quầy, bàn hoặc tường một cách tự nhiên', example: 'lean_on(counter)' },
 };
 
 const STAGE_ACTION_LABEL: Readonly<Record<ActionType, string>> = {

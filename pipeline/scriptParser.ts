@@ -25,6 +25,7 @@ import {
   WeatherTypeSchema,
   type CameraBeat,
   type CameraParams,
+  type CastMember,
   type CrowdDirective,
   type DiagramItem,
   type ExplainerDiagram,
@@ -32,6 +33,7 @@ import {
   type PackManifest,
   type ParsedScript,
   type ParticleFx3dDirective,
+  type RoleRule,
   type ScriptFrontmatter,
   type ScriptLine,
   type ScriptSceneObject,
@@ -655,6 +657,8 @@ export function parseAndValidateScript(
   }
 
   const lines: ScriptLine[] = [];
+  const castMembers: CastMember[] = [];
+  const roleRules: RoleRule[] = [];
   const seenIds = new Set<string>();
   let currentScene = manifest.environments[0]?.id ?? '';
   let currentMood: MoodType = 'neutral';
@@ -686,6 +690,66 @@ export function parseAndValidateScript(
     const lineNo = i + 1;
     const trimmed = rawLines[i]?.trim() ?? '';
     if (!trimmed) continue;
+
+    // Cast directive: @cast thuong_nhan role=vendor home=counter may=serve,talk may_not=sit_on
+    const castMatch = trimmed.match(/^@cast\s+([a-z0-9_-]+)(?:\s+(.*))?$/i);
+    if (castMatch?.[1]) {
+      const actorId = castMatch[1].trim();
+      const rest = (castMatch[2] ?? '').trim();
+      let role = 'guest';
+      let home: string | undefined;
+      let may: string[] = [];
+      let mayNot: string[] = [];
+      for (const tok of rest.split(/\s+/).filter(Boolean)) {
+        const eq = tok.indexOf('=');
+        if (eq <= 0) continue;
+        const k = tok.slice(0, eq).toLowerCase();
+        const v = tok.slice(eq + 1).trim();
+        if (k === 'role') role = v;
+        else if (k === 'home' || k === 'zone') home = v;
+        else if (k === 'may') may = v.split(',').map((s) => s.trim()).filter(Boolean);
+        else if (k === 'may_not' || k === 'forbid') mayNot = v.split(',').map((s) => s.trim()).filter(Boolean);
+      }
+      const existingIdx = castMembers.findIndex((c) => c.actor_id === actorId);
+      const entry: CastMember = {
+        actor_id: actorId,
+        role,
+        home,
+        may,
+        may_not: mayNot,
+        lineNumber: lineNo,
+      };
+      if (existingIdx >= 0) castMembers[existingIdx] = entry;
+      else castMembers.push(entry);
+      continue;
+    }
+
+    // Role rule directive: @rule role=vendor forbid=sit_on,lie_down require_zone=counter
+    const ruleMatch = trimmed.match(/^@rule\s+(.+)$/i);
+    if (ruleMatch?.[1]) {
+      const rest = ruleMatch[1].trim();
+      let role = '';
+      let forbid: string[] = [];
+      let requireZone: string | undefined;
+      for (const tok of rest.split(/\s+/).filter(Boolean)) {
+        const eq = tok.indexOf('=');
+        if (eq <= 0) continue;
+        const k = tok.slice(0, eq).toLowerCase();
+        const v = tok.slice(eq + 1).trim();
+        if (k === 'role') role = v;
+        else if (k === 'forbid' || k === 'may_not') forbid = v.split(',').map((s) => s.trim()).filter(Boolean);
+        else if (k === 'require_zone' || k === 'zone') requireZone = v;
+      }
+      if (role) {
+        roleRules.push({
+          role,
+          forbid,
+          require_zone: requireZone,
+          lineNumber: lineNo,
+        });
+      }
+      continue;
+    }
 
     // Scene heading: ## @scene corridor_night [time=night]
     const sceneMatch = trimmed.match(/^#{1,3}\s+@scene\s+([a-z0-9_-]+)(?:\s+time=(day|dusk|night))?/i);
@@ -1937,6 +2001,8 @@ export function parseAndValidateScript(
 
   const parsed = ParsedScriptSchema.safeParse({
     frontmatter: rawFrontmatter as ScriptFrontmatter,
+    cast: castMembers,
+    rules: roleRules,
     lines,
   });
 

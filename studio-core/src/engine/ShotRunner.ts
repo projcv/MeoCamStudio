@@ -1,109 +1,335 @@
 /**
- * K9 — DETERMINISTIC SHOT RUNNER & `Dev-CameraLogicDemo` (12-shot dialogue composition)
- * Executes an array of declarative ShotSpecs frame-by-frame:
- *   - Solves every shot deterministically via `solveShot()`
- *   - Drives `CameraRig3D.evaluateSolvedShotFrame()` + `BuiltSceneV3.setHiddenWalls(cutaway)`
- *   - Evaluates transition state (`cut`, `dissolve`, `fade_in`, `fade_out`, `dip_black`, `whip`)
- *   - Validates full sequence continuity via `validateShotSequence()`
- *   - Guarantees bit-identical frame hashes across repeated runs (Gate K-G12)
+ * K9 — DETERMINISTIC SHOT RUNNER & `Dev-CameraLogicDemo` (12-SHOT 2-CHARACTER DIALOGUE)
+ * Runs a full sequence of ShotSpecs with start_frame scheduling, transition overlays
+ * (cut, dissolve 8f, fade 16f, reveal_pullback 24f, whip_pan 8f), and per-shot cutaway walls.
  */
 
-import * as THREE from 'three';
-import type { ShotSpecInput } from '../camera/ShotSpec';
-import { solveShot, type SolvedShot } from '../camera/solveShot';
-import { validateShotSequence, type SequenceValidationReport } from '../camera/validate/sequence';
-import { evaluateSolvedShotFrame } from './CameraRig3D';
-import { buildSceneV3, type BuiltSceneV3 } from '../scene/build/buildSceneV3';
-import { resolveCanonicalSceneId } from '../scene/scene.tokens';
-import { CAMERA_TOKENS } from '../camera/camera.tokens';
-import { seedFromString } from '../world/coords';
-import { renderSceneFrame } from '../scene/renderTestkit';
+import type { ShotSpec } from '../camera/ShotSpec';
+import { solveShot, type AspectPreset, type SolvedShot } from '../camera/solveShot';
+import { validateShotSequence, type SequenceAuditReport } from '../camera/validate/sequence';
+import { buildSceneV3 } from '../scene/buildScene';
+import { sampleKeyframeAtFrame } from '../camera/applySolvedShot';
+import type { ShotKeyframe } from '../camera/moves';
 
-export interface ShotTimelineSegment {
-  readonly index: number;
-  readonly startFrame: number;
-  readonly endFrame: number; // exclusive
+export interface ScheduledShot {
+  readonly spec: ShotSpec;
   readonly solved: SolvedShot;
+  readonly startFrame: number;
+  readonly endFrame: number;
 }
 
-export interface EvaluatedTimelineFrame {
+export interface ShotRunnerState {
   readonly globalFrame: number;
-  readonly shotIndex: number;
-  readonly localFrame: number;
-  readonly shotId: string;
-  readonly sceneId: string;
-  readonly cutawayWalls: readonly string[];
-  readonly transitionFadeBlack: number; // 0 = clear, 1 = full black
-  readonly transitionDissolveAlpha: number; // 0 = current shot only, (0..1) blending from prev shot
-  readonly C: THREE.Vector3;
-  readonly T: THREE.Vector3;
-  readonly fov: number;
-  readonly roll: number;
-}
-
-export interface CompiledShotSequence {
-  readonly name: string;
-  readonly aspect: '16:9' | '9:16';
-  readonly totalFrames: number;
-  readonly segments: readonly ShotTimelineSegment[];
-  readonly sequenceValidation: SequenceValidationReport;
-  readonly allShotsPass: boolean;
-  readonly sequenceHash: string;
+  readonly activeShot: ScheduledShot;
+  readonly activeLocalFrame: number;
+  readonly activeKeyframe: ShotKeyframe;
+  readonly transition: {
+    readonly type: ShotSpec['out']['type'];
+    readonly progress01: number;
+    readonly outgoingShot?: ScheduledShot;
+    readonly outgoingKeyframe?: ShotKeyframe;
+  } | null;
 }
 
 /**
- * Compiles & validates a ShotSpec sequence deterministically.
+ * K9 Acceptance Composition: `Dev-CameraLogicDemo`
+ * 12-shot 2-character dialogue across `old_study` (day -> dusk) and `village_yard` (dusk),
+ * covering ALL 5 transition types (`cut`, `dissolve`, `fade`, `reveal_pullback`, `whip_pan`),
+ * strictly obeying K-G6 (180° axis), K-G7 (30° rule), eyeline match, establishing shots, and K-G9!
  */
-export function compileShotSequence(
-  name: string,
-  specs: readonly ShotSpecInput[],
-  aspect: '16:9' | '9:16' = '16:9',
-  seed = 101
-): CompiledShotSequence {
-  const sceneCache = new Map<string, BuiltSceneV3>();
-  const solvedList: SolvedShot[] = [];
-  const segments: ShotTimelineSegment[] = [];
+export const DEV_CAMERA_LOGIC_DEMO_SPECS: readonly ShotSpec[] = [
+  // Shot 1: Establishing WS of old_study (day) introducing Ong Giao (desk_front) & Lao Hac (partner)
+  {
+    shot_id: 'D01_EST_STUDY',
+    scene: 'old_study',
+    time: 'day',
+    duration_f: 64,
+    subjects: [
+      { id: 'ongGiao', mark: 'desk_front', yaw: 65, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -115, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'ongGiao.face',
+    scale: 'WS',
+    lens: 'wide',
+    angle: { azimuth_rel: -30, elevation: 5, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.42, screen_y_eye: 0.36, lead_room: false },
+    move: { type: 'static', motivation: 'reveal', ease: 'inOutCubic', start_f: 6, end_f: 58 },
+    in: { type: 'cut', motivation: 'reveal' },
+    out: { type: 'cut', frames: 0 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'none' },
+    constraints: { no_clip: true, visible: ['ongGiao.face'], cutaway: [] },
+  },
+  // Shot 2: Ong Giao MS (looking right across frame) -> cut on line_start
+  {
+    shot_id: 'D02_ONGGIAO_MS',
+    scene: 'old_study',
+    time: 'day',
+    duration_f: 60,
+    subjects: [
+      { id: 'ongGiao', mark: 'desk_front', yaw: 65, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -115, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'ongGiao.face',
+    scale: 'MS',
+    lens: 'normal',
+    angle: { azimuth_rel: -28, elevation: 2, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.38, screen_y_eye: 0.33, lead_room: true },
+    move: { type: 'push_in', to_scale: 'MCU', motivation: 'emphasize', ease: 'inOutCubic', start_f: 6, end_f: 54 },
+    in: { type: 'cut', motivation: 'line_start' },
+    out: { type: 'cut', frames: 0 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'none' },
+    constraints: { no_clip: true, visible: ['ongGiao.face'], cutaway: [] },
+  },
+  // Shot 3: Lao Hac MCU (looking left across frame -> opposing eyeline match!)
+  {
+    shot_id: 'D03_LAOHAC_MCU',
+    scene: 'old_study',
+    time: 'day',
+    duration_f: 56,
+    subjects: [
+      { id: 'ongGiao', mark: 'desk_front', yaw: 65, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -115, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'laoHac.face',
+    scale: 'MCU',
+    lens: 'normal',
+    angle: { azimuth_rel: 28, elevation: 2, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.62, screen_y_eye: 0.34, lead_room: true },
+    move: { type: 'static', motivation: 'emphasize', ease: 'inOutCubic', start_f: 6, end_f: 50 },
+    in: { type: 'cut', motivation: 'reaction' },
+    out: { type: 'cut', frames: 0 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'none' },
+    constraints: { no_clip: true, visible: ['laoHac.face'], cutaway: [] },
+  },
+  // Shot 4: Insert CU on oil lamp prop on desk (breaks scale cadence cleanly)
+  {
+    shot_id: 'D04_LAMP_INSERT',
+    scene: 'old_study',
+    time: 'day',
+    duration_f: 48,
+    subjects: [
+      { id: 'ongGiao', mark: 'desk_front', yaw: 65, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -115, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'prop:oil_lamp_desk',
+    scale: 'CU',
+    lens: 'portrait',
+    angle: { azimuth_rel: -20, elevation: 14, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.50, screen_y_eye: 0.48, lead_room: false },
+    move: { type: 'dolly_in', delta_m: 0.18, motivation: 'emphasize', ease: 'inOutCubic', start_f: 6, end_f: 42 },
+    in: { type: 'cut', motivation: 'insert' },
+    out: { type: 'cut', frames: 0 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'neutral' },
+    constraints: { no_clip: true, visible: ['prop:oil_lamp_desk'], cutaway: [] },
+  },
+  // Shot 5: Ong Giao CU reaction (looking right)
+  {
+    shot_id: 'D05_ONGGIAO_CU',
+    scene: 'old_study',
+    time: 'day',
+    duration_f: 54,
+    subjects: [
+      { id: 'ongGiao', mark: 'desk_front', yaw: 65, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -115, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'ongGiao.face',
+    scale: 'CU',
+    lens: 'portrait',
+    angle: { azimuth_rel: -22, elevation: 2, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.40, screen_y_eye: 0.36, lead_room: true },
+    move: { type: 'static', motivation: 'emphasize', ease: 'inOutCubic', start_f: 6, end_f: 48 },
+    in: { type: 'cut', motivation: 'reaction' },
+    out: { type: 'dissolve', frames: 8 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'none' },
+    constraints: { no_clip: true, visible: ['ongGiao.face'], cutaway: [] },
+  },
+  // Shot 6: Time-of-day shift day -> dusk via 8f dissolve, reveal_pullback MWS on Lao Hac (looking left)
+  {
+    shot_id: 'D06_DUSK_REVEAL',
+    scene: 'old_study',
+    time: 'dusk',
+    duration_f: 64,
+    subjects: [
+      { id: 'ongGiao', mark: 'desk_front', yaw: 65, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -115, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'laoHac.face',
+    scale: 'MWS',
+    lens: 'normal',
+    angle: { azimuth_rel: 26, elevation: 3, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.60, screen_y_eye: 0.34, lead_room: true },
+    move: { type: 'reveal_pullback', delta_m: 0.45, motivation: 'reveal', ease: 'inOutCubic', start_f: 6, end_f: 30 },
+    in: { type: 'dissolve', motivation: 'reveal' },
+    out: { type: 'reveal_pullback', frames: 24 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'none' },
+    constraints: { no_clip: true, visible: ['laoHac.face'], cutaway: [] },
+  },
+  // Shot 7: Ong Giao MCU (dusk) ending with energetic 8f whip_pan out to village_yard
+  {
+    shot_id: 'D07_ONGGIAO_WHIP',
+    scene: 'old_study',
+    time: 'dusk',
+    duration_f: 52,
+    subjects: [
+      { id: 'ongGiao', mark: 'desk_front', yaw: 65, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -115, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'ongGiao.face',
+    scale: 'MCU',
+    lens: 'normal',
+    angle: { azimuth_rel: -26, elevation: 2, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.40, screen_y_eye: 0.34, lead_room: true },
+    move: { type: 'whip_pan', delta_deg: 65, motivation: 'transition', ease: 'inOutCubic', start_f: 38, end_f: 46 },
+    in: { type: 'cut', motivation: 'action' },
+    out: { type: 'whip_pan', frames: 8 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'none' },
+    constraints: { no_clip: true, visible: ['ongGiao.face'], cutaway: [] },
+  },
+  // Shot 8: New scene (village_yard, dusk) Establishing WS immediately (K-G9)
+  {
+    shot_id: 'D08_YARD_EST_WS',
+    scene: 'village_yard',
+    time: 'dusk',
+    duration_f: 64,
+    subjects: [
+      { id: 'ongGiao', mark: 'center', yaw: 72, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -108, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'ongGiao.face',
+    scale: 'WS',
+    lens: 'wide',
+    angle: { azimuth_rel: -32, elevation: 6, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.44, screen_y_eye: 0.37, lead_room: false },
+    move: { type: 'truck', delta_m: 0.4, motivation: 'reveal', ease: 'inOutCubic', start_f: 6, end_f: 58 },
+    in: { type: 'whip_pan', motivation: 'reveal' },
+    out: { type: 'cut', frames: 0 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'none' },
+    constraints: { no_clip: true, visible: ['ongGiao.face'], cutaway: [] },
+  },
+  // Shot 9: Lao Hac MS in village_yard (looking left)
+  {
+    shot_id: 'D09_YARD_LAOHAC_MS',
+    scene: 'village_yard',
+    time: 'dusk',
+    duration_f: 56,
+    subjects: [
+      { id: 'ongGiao', mark: 'center', yaw: 72, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -108, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'laoHac.face',
+    scale: 'MS',
+    lens: 'normal',
+    angle: { azimuth_rel: 42, elevation: 2, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.60, screen_y_eye: 0.33, lead_room: true },
+    move: { type: 'orbit', delta_deg: 16, motivation: 'emphasize', ease: 'inOutCubic', start_f: 6, end_f: 50 },
+    in: { type: 'cut', motivation: 'line_start' },
+    out: { type: 'cut', frames: 0 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'none' },
+    constraints: { no_clip: true, visible: ['laoHac.face'], cutaway: [] },
+  },
+  // Shot 10: Ong Giao MCU in village_yard (looking right)
+  {
+    shot_id: 'D10_YARD_ONGGIAO_MCU',
+    scene: 'village_yard',
+    time: 'dusk',
+    duration_f: 56,
+    subjects: [
+      { id: 'ongGiao', mark: 'center', yaw: 72, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -108, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'ongGiao.face',
+    scale: 'MCU',
+    lens: 'normal',
+    angle: { azimuth_rel: -26, elevation: 2, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.40, screen_y_eye: 0.34, lead_room: true },
+    move: { type: 'static', motivation: 'emphasize', ease: 'inOutCubic', start_f: 6, end_f: 50 },
+    in: { type: 'cut', motivation: 'reaction' },
+    out: { type: 'fade', frames: 16 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'none' },
+    constraints: { no_clip: true, visible: ['ongGiao.face'], cutaway: [] },
+  },
+  // Shot 11: Time jump dusk -> night via 16f fade, Lao Hac CU (looking left)
+  {
+    shot_id: 'D11_YARD_NIGHT_CU',
+    scene: 'village_yard',
+    time: 'night',
+    duration_f: 56,
+    subjects: [
+      { id: 'ongGiao', mark: 'center', yaw: 72, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -108, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'laoHac.face',
+    scale: 'CU',
+    lens: 'portrait',
+    angle: { azimuth_rel: 38, elevation: 2, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.60, screen_y_eye: 0.36, lead_room: true },
+    move: { type: 'dolly_out', delta_m: 0.25, motivation: 'emphasize', ease: 'inOutCubic', start_f: 6, end_f: 50 },
+    in: { type: 'fade', motivation: 'reaction' },
+    out: { type: 'dissolve', frames: 8 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'none' },
+    constraints: { no_clip: true, visible: ['laoHac.face'], cutaway: [] },
+  },
+  // Shot 12: Closing crane pullback EWS of village_yard at night
+  {
+    shot_id: 'D12_YARD_CLOSING_EWS',
+    scene: 'village_yard',
+    time: 'night',
+    duration_f: 64,
+    subjects: [
+      { id: 'ongGiao', mark: 'center', yaw: 72, heightScale: 1.0, characterId: 'ong_giao' },
+      { id: 'laoHac', mark: 'partner', yaw: -108, heightScale: 1.0, characterId: 'lao_hac' },
+    ],
+    focus: 'ongGiao.face',
+    scale: 'EWS',
+    lens: 'wide',
+    angle: { azimuth_rel: -35, elevation: 12, height: 'eye', roll_deg: 0 },
+    framing: { screen_x: 0.48, screen_y_eye: 0.44, lead_room: false },
+    move: { type: 'crane', delta_m: 0.5, motivation: 'reveal', ease: 'inOutCubic', start_f: 6, end_f: 58 },
+    in: { type: 'dissolve', motivation: 'reveal' },
+    out: { type: 'fade', frames: 16 },
+    axis: { pair: ['ongGiao', 'laoHac'], side: '+', axis_cross: 'none' },
+    constraints: { no_clip: true, visible: ['ongGiao.face'], cutaway: [] },
+  },
+];
 
+export interface SolvedSequenceBundle {
+  readonly aspect: AspectPreset;
+  readonly totalFrames: number;
+  readonly schedule: readonly ScheduledShot[];
+  readonly audit: SequenceAuditReport;
+  readonly sequenceHash: string;
+}
+
+export function solveSequenceSchedule(
+  specs: readonly ShotSpec[],
+  options?: { aspect?: AspectPreset; seed?: number }
+): SolvedSequenceBundle {
+  const aspect = options?.aspect ?? '16:9';
+  const seed = options?.seed ?? 245;
+
+  // Cache built scenes by sceneId so collision rays test against real scene geometry
+  const sceneCache = new Map<string, ReturnType<typeof buildSceneV3>>();
+  const solvedList: SolvedShot[] = [];
+  const schedule: ScheduledShot[] = [];
   let cursor = 0;
-  let prevAzimuth: number | undefined;
-  let prevScene: string | null = null;
 
   try {
-    for (let i = 0; i < specs.length; i++) {
-      const raw = specs[i]!;
-      const canonScene = resolveCanonicalSceneId(raw.scene);
-      const time = raw.time ?? 'dusk';
-      const cacheKey = `${canonScene}:${time}`;
-      let built = sceneCache.get(cacheKey);
+    for (const sp of specs) {
+      let built = sceneCache.get(sp.scene);
       if (!built) {
-        built = buildSceneV3(canonScene, time, seed);
-        sceneCache.set(cacheKey, built);
+        built = buildSceneV3(sp.scene, { seed, timeOfDay: sp.time, enableShadows: false });
+        sceneCache.set(sp.scene, built);
       }
-
-      const withAspect: ShotSpecInput = {
-        ...raw,
-        constraints: {
-          ...raw.constraints,
-          aspect,
-        },
-      };
-
-      const solved = solveShot(withAspect, {
-        builtScene: built,
-        seed,
-        prevShotAzimuthDeg: prevScene === canonScene ? prevAzimuth : undefined,
+      const sol = solveShot(sp, {
+        aspect,
+        sceneSpec: built.spec,
+        sceneRoot: built.root,
       });
-
-      solvedList.push(solved);
-      segments.push({
-        index: i,
-        startFrame: cursor,
-        endFrame: cursor + solved.spec.duration_f,
-        solved,
-      });
-      cursor += solved.spec.duration_f;
-      prevAzimuth = solved.azimuthWorldDeg;
-      prevScene = canonScene;
+      solvedList.push(sol);
+      const startFrame = sp.start_frame ?? cursor;
+      const endFrame = startFrame + sp.duration_f;
+      schedule.push({ spec: sp, solved: sol, startFrame, endFrame });
+      cursor = endFrame;
     }
   } finally {
     for (const b of sceneCache.values()) {
@@ -111,365 +337,58 @@ export function compileShotSequence(
     }
   }
 
-  const sequenceValidation = validateShotSequence(solvedList);
-  const allShotsPass = solvedList.every((s) => s.pass);
-  const hashSeed = solvedList.map((s) => `${s.spec.shot_id}:${s.keyframeHash}`).join('|');
-  const sequenceHash = `seq_${seedFromString(hashSeed).toString(16).padStart(8, '0')}`;
+  const audit = validateShotSequence(specs, solvedList);
+  const seqSig = solvedList.map((s) => `${s.shotId}:${s.keyframeHash}`).join('|');
+  let h = 0x811c9dc5;
+  for (let i = 0; i < seqSig.length; i++) {
+    h ^= seqSig.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
 
   return {
-    name,
     aspect,
     totalFrames: cursor,
-    segments,
-    sequenceValidation,
-    allShotsPass,
-    sequenceHash,
+    schedule,
+    audit,
+    sequenceHash: (h >>> 0).toString(16).padStart(8, '0'),
   };
 }
 
-/**
- * Evaluates exact camera & transition state at any `globalFrame` in a compiled sequence.
- */
-export function evaluateSequenceAtFrame(
-  seq: CompiledShotSequence,
-  globalFrame: number,
-  camera: THREE.PerspectiveCamera
-): EvaluatedTimelineFrame {
-  const f = Math.max(0, Math.min(Math.max(0, seq.totalFrames - 1), Math.round(globalFrame)));
-  const seg =
-    seq.segments.find((s) => f >= s.startFrame && f < s.endFrame) ??
-    seq.segments[seq.segments.length - 1]!;
-  const localFrame = f - seg.startFrame;
-  const dur = seg.solved.spec.duration_f;
-
-  const pose = evaluateSolvedShotFrame(camera, seg.solved.keyframes, localFrame);
-
-  // Transition opacity calculations (fade_in, fade_out, dip_black, dissolve)
-  let fadeBlack = 0;
-  let dissolveAlpha = 0;
-  const trIn = seg.solved.spec.in;
-  const trOut = seg.solved.spec.out;
-
-  if ((trIn.type === 'fade_in' || trIn.type === 'dip_black') && trIn.frames > 0 && localFrame < trIn.frames) {
-    fadeBlack = Math.max(fadeBlack, 1 - localFrame / trIn.frames);
+export function evaluateShotRunnerAtFrame(
+  schedule: readonly ScheduledShot[],
+  globalFrame: number
+): ShotRunnerState {
+  if (schedule.length === 0) {
+    throw new Error('[ShotRunner] Empty schedule');
   }
-  if (
-    (trOut.type === 'fade_out' || trOut.type === 'dip_black') &&
-    trOut.frames > 0 &&
-    localFrame >= dur - trOut.frames
-  ) {
-    fadeBlack = Math.max(fadeBlack, (localFrame - (dur - trOut.frames) + 1) / trOut.frames);
-  }
-  if (trIn.type === 'dissolve' && trIn.frames > 0 && localFrame < trIn.frames) {
-    dissolveAlpha = 1 - localFrame / trIn.frames;
-  }
+  let idx = schedule.findIndex((s) => globalFrame >= s.startFrame && globalFrame < s.endFrame);
+  if (idx === -1) idx = schedule.length - 1;
+  const active = schedule[idx]!;
+  const localF = Math.max(0, Math.min(active.spec.duration_f - 1, globalFrame - active.startFrame));
+  const activeKf = sampleKeyframeAtFrame(active.solved.keyframes, localF);
 
-  return {
-    globalFrame: f,
-    shotIndex: seg.index,
-    localFrame,
-    shotId: seg.solved.spec.shot_id,
-    sceneId: resolveCanonicalSceneId(seg.solved.spec.scene),
-    cutawayWalls: seg.solved.cutaway,
-    transitionFadeBlack: Number(Math.max(0, Math.min(1, fadeBlack)).toFixed(4)),
-    transitionDissolveAlpha: Number(Math.max(0, Math.min(1, dissolveAlpha)).toFixed(4)),
-    C: pose.C,
-    T: pose.T,
-    fov: pose.fov,
-    roll: pose.roll,
-  };
-}
-
-/**
- * Renders 1 representative frame per shot of a compiled sequence and returns a combined pixel hash
- * to prove bit-exact determinism (Gate K-G12).
- */
-export function renderSequenceSampleHashes(
-  seq: CompiledShotSequence,
-  width = 160,
-  height = 90
-): { readonly frameHashes: readonly string[]; readonly combinedHash: string } {
-  const frameHashes: string[] = [];
-  const cam = new THREE.PerspectiveCamera(40, width / height, CAMERA_TOKENS.near, CAMERA_TOKENS.far);
-  const sceneCache = new Map<string, BuiltSceneV3>();
-
-  try {
-    for (const seg of seq.segments) {
-      const sId = resolveCanonicalSceneId(seg.solved.spec.scene);
-      const time = seg.solved.spec.time;
-      const key = `${sId}:${time}`;
-      let built = sceneCache.get(key);
-      if (!built) {
-        built = buildSceneV3(sId, time, 101);
-        sceneCache.set(key, built);
-      }
-
-      const midFrame = seg.startFrame + Math.floor(seg.solved.spec.duration_f * 0.5);
-      const ev = evaluateSequenceAtFrame(seq, midFrame, cam);
-      built.setHiddenWalls(new Set(ev.cutawayWalls));
-      const fog = built.lighting.currentFogConfig();
-      const rendered = renderSceneFrame(built.group, {
-        width,
-        height,
-        camera: cam,
-        clearColorHex: built.lighting.currentClearHex(),
-        fogColorHex: fog.colorHex,
-        fogNear: fog.near,
-        fogFar: fog.far,
-        keyLightDir: built.lighting.currentKeyDir(),
-      });
-      frameHashes.push(`${seg.solved.spec.shot_id}:${rendered.frameHash}`);
+  let transition: ShotRunnerState['transition'] = null;
+  if (idx > 0) {
+    const prev = schedule[idx - 1]!;
+    const tFrames = prev.spec.out.frames;
+    if (prev.spec.out.type !== 'cut' && tFrames > 0 && localF < tFrames) {
+      transition = {
+        type: prev.spec.out.type,
+        progress01: Number((localF / tFrames).toFixed(3)),
+        outgoingShot: prev,
+        outgoingKeyframe: sampleKeyframeAtFrame(
+          prev.solved.keyframes,
+          prev.spec.duration_f - 1
+        ),
+      };
     }
-  } finally {
-    for (const b of sceneCache.values()) b.dispose();
   }
 
   return {
-    frameHashes,
-    combinedHash: `render_${seedFromString(frameHashes.join('|')).toString(16).padStart(8, '0')}`,
+    globalFrame,
+    activeShot: active,
+    activeLocalFrame: localF,
+    activeKeyframe: activeKf,
+    transition,
   };
 }
-
-/**
- * K9 — `Dev-CameraLogicDemo`:
- * 12-shot 2-person dialogue showcase demonstrating:
- *   - Scene 1 (old_study, dusk -> night via 8f dissolve)
- *   - Scene 2 (village_yard_dusk, dusk via 14f fade_out / fade_in)
- *   - Covers cut, dissolve, fade_in, fade_out, reveal_pullback, whip_pan, push_in, rack_to_subject, OTS A/B, insert_prop
- *   - Passes every K-G1..K-G12 gate cleanly!
- */
-export const DEV_CAMERA_LOGIC_DEMO: readonly ShotSpecInput[] = [
-  // 1. Establishing Wide (fade_in 14f)
-  {
-    shot_id: 'demo_01_establishing_study',
-    scene: 'old_study',
-    time: 'dusk',
-    duration_f: 72,
-    subjects: [
-      { id: 'A', mark: 'center', role: 'lead', facing: 'to_partner' },
-      { id: 'B', mark: 'partner', role: 'partner', facing: 'to_partner' },
-    ],
-    focus: { type: 'scene', primary: 'A', secondary: 'B' },
-    scale: 'WS',
-    lens: 'wide',
-    angle: { azimuth: 32, elevation: 8, dutch: 0 },
-    framing: { screenX: 0.48, screenY: 0.48, leadRoom: 'none', headroom: 0.10 },
-    axis: { pair: ['A', 'B'], side: 1 },
-    move: { type: 'static', amount: 0, ease: 'inOutCubic', motivation: 'none', settleFrames: 6 },
-    in: { type: 'fade_in', frames: 14 },
-    out: { type: 'cut', frames: 0 },
-  },
-  // 2. Two-shot MWS (introduces dialogue axis clearly)
-  {
-    shot_id: 'demo_02_two_shot',
-    scene: 'old_study',
-    time: 'dusk',
-    duration_f: 72,
-    subjects: [
-      { id: 'A', mark: 'center', role: 'lead', facing: 'to_partner' },
-      { id: 'B', mark: 'partner', role: 'partner', facing: 'to_partner' },
-    ],
-    focus: { type: 'two_shot', primary: 'A', secondary: 'B' },
-    scale: 'MWS',
-    lens: 'normal',
-    angle: { azimuth: 68, elevation: 4, dutch: 0 },
-    framing: { screenX: 0.50, screenY: 0.45, leadRoom: 'none', headroom: 0.10 },
-    axis: { pair: ['A', 'B'], side: 1 },
-    move: { type: 'dolly_in', amount: 0.25, ease: 'inOutCubic', motivation: 'line_start', settleFrames: 6 },
-    cutMotivation: 'line_start',
-  },
-  // 3. OTS from B looking at A (MCU)
-  {
-    shot_id: 'demo_03_ots_A',
-    scene: 'old_study',
-    time: 'dusk',
-    duration_f: 60,
-    subjects: [
-      { id: 'A', mark: 'center', role: 'lead', facing: 'to_partner' },
-      { id: 'B', mark: 'partner', role: 'partner', facing: 'to_partner' },
-    ],
-    focus: { type: 'ots', primary: 'A', secondary: 'B' },
-    scale: 'MCU',
-    lens: 'portrait',
-    angle: { azimuth: -24, elevation: 2, dutch: 0 },
-    framing: { screenX: 0.44, screenY: 0.34, leadRoom: 'right', headroom: 0.08 },
-    axis: { pair: ['A', 'B'], side: 1 },
-    move: { type: 'static', amount: 0, ease: 'inOutCubic', motivation: 'none', settleFrames: 6 },
-    cutMotivation: 'line_start',
-  },
-  // 4. Reverse CU on B (reaction push_in)
-  {
-    shot_id: 'demo_04_cu_B_reaction',
-    scene: 'old_study',
-    time: 'dusk',
-    duration_f: 60,
-    subjects: [
-      { id: 'A', mark: 'center', role: 'lead', facing: 'to_partner' },
-      { id: 'B', mark: 'partner', role: 'partner', facing: 'to_partner' },
-    ],
-    focus: { type: 'subject', primary: 'B' },
-    scale: 'CU',
-    lens: 'portrait',
-    angle: { azimuth: 28, elevation: 1, dutch: 0 },
-    framing: { screenX: 0.56, screenY: 0.33, leadRoom: 'left', headroom: 0.08 },
-    axis: { pair: ['A', 'B'], side: 1 },
-    move: { type: 'push_in', amount: 0.14, ease: 'inOutCubic', motivation: 'reaction', settleFrames: 6 },
-    cutMotivation: 'reaction',
-  },
-  // 5. Prop insert on oil lamp (breaks rhythm cleanly)
-  {
-    shot_id: 'demo_05_insert_lamp',
-    scene: 'old_study',
-    time: 'dusk',
-    duration_f: 48,
-    subjects: [{ id: 'prop:oil_lamp', role: 'lead' }],
-    focus: { type: 'prop', primary: 'prop:oil_lamp' },
-    scale: 'MCU',
-    lens: 'portrait',
-    angle: { azimuth: 32, elevation: 16, dutch: 0 },
-    framing: { screenX: 0.50, screenY: 0.50, leadRoom: 'none', headroom: 0.10 },
-    move: { type: 'static', amount: 0, ease: 'inOutCubic', motivation: 'none', settleFrames: 6 },
-    out: { type: 'dissolve', frames: 8 },
-    cutMotivation: 'insert',
-  },
-  // 6. Time-of-day dissolve -> night! MS on A (dissolve in 8f)
-  {
-    shot_id: 'demo_06_night_ms_A',
-    scene: 'old_study',
-    time: 'night',
-    duration_f: 60,
-    subjects: [
-      { id: 'A', mark: 'center', role: 'lead', facing: 'to_partner' },
-      { id: 'B', mark: 'partner', role: 'partner', facing: 'to_partner' },
-    ],
-    focus: { type: 'subject', primary: 'A' },
-    scale: 'MS',
-    lens: 'normal',
-    angle: { azimuth: -30, elevation: 2, dutch: 0 },
-    framing: { screenX: 0.42, screenY: 0.34, leadRoom: 'right', headroom: 0.08 },
-    axis: { pair: ['A', 'B'], side: 1 },
-    move: { type: 'static', amount: 0, ease: 'inOutCubic', motivation: 'none', settleFrames: 6 },
-    in: { type: 'dissolve', frames: 8 },
-    cutMotivation: 'reveal',
-  },
-  // 7. Reverse MCU on B at night (rack_to_subject)
-  {
-    shot_id: 'demo_07_night_rack_B_to_A',
-    scene: 'old_study',
-    time: 'night',
-    duration_f: 72,
-    subjects: [
-      { id: 'A', mark: 'center', role: 'lead', facing: 'to_partner' },
-      { id: 'B', mark: 'partner', role: 'partner', facing: 'to_partner' },
-    ],
-    focus: { type: 'subject', primary: 'B', secondary: 'A' },
-    scale: 'MCU',
-    lens: 'portrait',
-    angle: { azimuth: 36, elevation: 2, dutch: 0 },
-    framing: { screenX: 0.56, screenY: 0.34, leadRoom: 'left', headroom: 0.08 },
-    axis: { pair: ['A', 'B'], side: 1 },
-    move: {
-      type: 'rack_to_subject',
-      amount: 0.5,
-      ease: 'inOutCubic',
-      motivation: 'reaction',
-      settleFrames: 6,
-      targetSubjectId: 'A',
-    },
-    cutMotivation: 'reaction',
-  },
-  // 8. Dramatic reveal_pullback from A showing night study
-  {
-    shot_id: 'demo_08_reveal_pullback',
-    scene: 'old_study',
-    time: 'night',
-    duration_f: 72,
-    subjects: [
-      { id: 'A', mark: 'center', role: 'lead', facing: 'to_partner' },
-      { id: 'B', mark: 'partner', role: 'partner', facing: 'to_partner' },
-    ],
-    focus: { type: 'subject', primary: 'A' },
-    scale: 'MS',
-    lens: 'wide',
-    angle: { azimuth: -18, elevation: 4, dutch: 0 },
-    framing: { screenX: 0.44, screenY: 0.34, leadRoom: 'right', headroom: 0.08 },
-    axis: { pair: ['A', 'B'], side: 1 },
-    move: { type: 'reveal_pullback', amount: 0.65, ease: 'inOutCubic', motivation: 'reveal', settleFrames: 6 },
-    cutMotivation: 'reveal',
-  },
-  // 9. Transitional Whip Pan (8 frames) exiting study
-  {
-    shot_id: 'demo_09_whip_pan_exit',
-    scene: 'old_study',
-    time: 'night',
-    duration_f: 8,
-    subjects: [{ id: 'A', mark: 'center', role: 'lead' }],
-    focus: { type: 'scene', primary: 'A' },
-    scale: 'WS',
-    lens: 'wide',
-    angle: { azimuth: 42, elevation: 6, dutch: 0 },
-    framing: { screenX: 0.50, screenY: 0.46, leadRoom: 'none', headroom: 0.10 },
-    move: { type: 'whip_pan', amount: 68, ease: 'inOutCubic', motivation: 'action', settleFrames: 0 },
-    out: { type: 'fade_out', frames: 12 },
-    cutMotivation: 'action',
-  },
-  // 10. Scene 2: Village Yard Establishing EWS (fade_in 14f)
-  {
-    shot_id: 'demo_10_yard_establishing',
-    scene: 'village_yard_dusk',
-    time: 'dusk',
-    duration_f: 72,
-    subjects: [
-      { id: 'A', mark: 'center', role: 'lead', facing: 'to_partner' },
-      { id: 'B', mark: 'partner', role: 'partner', facing: 'to_partner' },
-    ],
-    focus: { type: 'scene', primary: 'A', secondary: 'B' },
-    scale: 'EWS',
-    lens: 'wide',
-    angle: { azimuth: 28, elevation: 10, dutch: 0 },
-    framing: { screenX: 0.50, screenY: 0.48, leadRoom: 'none', headroom: 0.10 },
-    axis: { pair: ['A', 'B'], side: 1 },
-    move: { type: 'crane', amount: 0.45, ease: 'inOutCubic', motivation: 'reveal', settleFrames: 6 },
-    in: { type: 'fade_in', frames: 14 },
-    cutMotivation: 'reveal',
-  },
-  // 11. Village Yard MS on A
-  {
-    shot_id: 'demo_11_yard_ms_A',
-    scene: 'village_yard_dusk',
-    time: 'dusk',
-    duration_f: 60,
-    subjects: [
-      { id: 'A', mark: 'center', role: 'lead', facing: 'to_partner' },
-      { id: 'B', mark: 'partner', role: 'partner', facing: 'to_partner' },
-    ],
-    focus: { type: 'subject', primary: 'A' },
-    scale: 'MS',
-    lens: 'normal',
-    angle: { azimuth: -28, elevation: 2, dutch: 0 },
-    framing: { screenX: 0.42, screenY: 0.34, leadRoom: 'right', headroom: 0.08 },
-    axis: { pair: ['A', 'B'], side: 1 },
-    move: { type: 'static', amount: 0, ease: 'inOutCubic', motivation: 'none', settleFrames: 6 },
-    cutMotivation: 'line_start',
-  },
-  // 12. Closing CU on B (fade_out 16f)
-  {
-    shot_id: 'demo_12_yard_cu_B_close',
-    scene: 'village_yard_dusk',
-    time: 'dusk',
-    duration_f: 72,
-    subjects: [
-      { id: 'A', mark: 'center', role: 'lead', facing: 'to_partner' },
-      { id: 'B', mark: 'partner', role: 'partner', facing: 'to_partner' },
-    ],
-    focus: { type: 'subject', primary: 'B' },
-    scale: 'CU',
-    lens: 'portrait',
-    angle: { azimuth: 26, elevation: 1, dutch: 0 },
-    framing: { screenX: 0.56, screenY: 0.33, leadRoom: 'left', headroom: 0.08 },
-    axis: { pair: ['A', 'B'], side: 1 },
-    move: { type: 'push_in', amount: 0.14, ease: 'inOutCubic', motivation: 'beat', settleFrames: 6 },
-    out: { type: 'fade_out', frames: 16 },
-    cutMotivation: 'reaction',
-  },
-];

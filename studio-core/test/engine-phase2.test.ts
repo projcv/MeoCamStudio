@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildSceneV3 } from '../../src/scene/buildScene';
-import { validateSceneSpecV3 } from '../../src/scene/SceneSpec';
-import { ALL_SCENE_SPECS_V3, getSceneSpecV3 } from '../../src/scene/specs';
+import { buildSceneV3 } from '../src/scene/buildScene';
+import { validateSceneSpecV3 } from '../src/scene/SceneSpec';
+import { ALL_SCENE_SPECS_V3, getSceneSpecV3 } from '../src/scene/specs';
 import { CANONICAL_SCENE_IDS, resolveCanonicalSceneId } from '../src/tokens/scene.tokens';
 import { evaluateThrownPropTrajectory } from '../src/engine/physics/ThrowPhysics3D';
 import { evaluateInteractionSequence, parseActChain } from '../src/engine/interaction/verbs';

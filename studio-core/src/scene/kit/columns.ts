@@ -1,64 +1,40 @@
 /**
- * B4 Kit — Wooden Structural Columns (`cột gỗ` dia 0.20m with stone plinth & corbel capital)
+ * B4 — ARCHITECTURAL KIT: TRADITIONAL TIMBER COLUMNS (Cột gỗ lim + chân tảng đá)
  */
-
 import * as THREE from 'three';
-import { SCENE_TOKENS } from '../scene.tokens';
-import { applyWorldMeterBoxUVs, createWorldTexturedMaterial } from '../build/sceneTextures';
+import { createStyleToonMaterial } from '../../engine/style/ToonMaterialFactory';
+import { SCENE_TOKENS } from '../../tokens/scene.tokens';
 
-export interface ColumnBuildOptions {
-  readonly heightM: number;
-  readonly diameterM?: number;
-  readonly timberHex?: string;
-  readonly plinthHex?: string;
-  readonly name?: string;
-}
-
-export function createTimberColumn(opts: ColumnBuildOptions): THREE.Group {
+export function createTimberColumn(
+  heightM: number,
+  woodHex: string,
+  stoneHex: string,
+  name: string
+): THREE.Group {
   const g = new THREE.Group();
-  g.name = opts.name ?? 'kit_timber_column';
-  g.userData.archDetail = 'timber_column';
+  g.name = name;
+  const r = SCENE_TOKENS.arch.columnDiameter * 0.5;
+  const woodMat = createStyleToonMaterial({ color: woodHex, layer: 'back' });
+  const stoneMat = createStyleToonMaterial({ color: stoneHex, layer: 'back' });
 
-  const dia = opts.diameterM ?? SCENE_TOKENS.realDims.columnDiameter;
-  const r = dia * 0.5;
-  const plinthH = 0.14;
-  const capH = 0.14;
-  const shaftH = Math.max(0.4, opts.heightM - plinthH - capH);
-
-  // Carved stone plinth base
-  const plinthGeo = new THREE.CylinderGeometry(r * 1.25, r * 1.42, plinthH, 8);
-  const plinthMat = new THREE.MeshToonMaterial({ color: opts.plinthHex ?? '#78726a' });
-  plinthMat.userData.toonCertified = true;
-  const plinth = new THREE.Mesh(plinthGeo, plinthMat);
-  plinth.position.y = plinthH * 0.5;
-  plinth.name = `${g.name}_plinth`;
+  // Stone plinth (chân tảng)
+  const baseH = 0.16;
+  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.18, r * 1.38, baseH, 8), stoneMat);
+  plinth.position.y = baseH * 0.5;
+  plinth.name = `${name}_plinth`;
   g.add(plinth);
 
   // Tapered timber shaft
-  const shaftGeo = applyWorldMeterBoxUVs(
-    new THREE.CylinderGeometry(r * 0.92, r * 1.04, shaftH, 12),
-    0.8
-  );
-  const { material: woodMat } = createWorldTexturedMaterial(
-    'wood_wainscot',
-    opts.timberHex ?? '#4e3120',
-    { layer: 'mid' }
-  );
-  const shaft = new THREE.Mesh(shaftGeo, woodMat);
-  shaft.position.y = plinthH + shaftH * 0.5;
-  shaft.castShadow = true;
-  shaft.receiveShadow = true;
-  shaft.name = `${g.name}_shaft`;
+  const shaftH = Math.max(0.4, heightM - baseH - 0.12);
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.92, r * 1.04, shaftH, 10), woodMat);
+  shaft.position.y = baseH + shaftH * 0.5;
+  shaft.name = `${name}_shaft`;
   g.add(shaft);
 
-  // Corbel capital block supporting tie beam
-  const capGeo = applyWorldMeterBoxUVs(
-    new THREE.BoxGeometry(dia * 1.65, capH, dia * 1.35),
-    0.8
-  );
-  const cap = new THREE.Mesh(capGeo, woodMat);
-  cap.position.y = plinthH + shaftH + capH * 0.5;
-  cap.name = `${g.name}_capital`;
+  // Decorative wooden capital (đấu cột)
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(r * 2.4, 0.12, r * 2.4), woodMat);
+  cap.position.y = heightM - 0.06;
+  cap.name = `${name}_capital`;
   g.add(cap);
 
   return g;

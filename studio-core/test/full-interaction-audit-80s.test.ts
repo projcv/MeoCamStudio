@@ -11,8 +11,8 @@ import {
 } from '../../src/studio/projectRegistry';
 import { mergeAssetCatalog } from '../../src/studio/assetLibrary';
 import { buildAssetMesh3D } from '../../src/studio/assetMesh3D';
-import { buildSceneV3 } from '../../src/scene/buildScene';
-import { clampToCamVolume } from '../../src/scene/camVolume';
+import { buildSceneV3 } from '../src/scene/buildScene';
+import { clampToCamVolume } from '../src/scene/camVolume';
 import { AudioCatalogSchema, PackManifestSchema } from '../src/schemas';
 import storytellingManifestJson from '../src/packs/storytelling/manifest.json';
 import sfxJson from '../public/audio/sfx/sfx-catalog.json';

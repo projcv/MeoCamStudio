@@ -1,244 +1,234 @@
 /**
- * B5 — SET DRESSING PLACEMENT RULES & DETERMINISTIC VALIDATION (Gate B-G8, B-G9)
+ * B5 — SET DRESSING SPATIAL RULES & VIOLATION CHECKER
  * Enforces:
- * - Zero AABB overlap between solid floor furniture/clutter
- * - Stage mark clearance >= 0.60m
- * - Walkway width >= 0.90m clear passage
- * - Inward door swing clearance
- * - Deterministic layoutHash (same seed -> identical hash)
+ * - Zero AABB overlap between floor-standing furniture/clutter
+ * - Walkable corridor / aisle width >= 0.90 m (SCENE_TOKENS.dressing.minWalkwayWidthM)
+ * - Stage mark clearance radius >= 0.60 m (SCENE_TOKENS.dressing.stageMarkClearRadiusM)
+ * - Door swing clearance zone respected
  */
 
-import type { PropCategory, PropSpec, SceneSpecV3 } from '../SceneSpec';
-import { SCENE_TOKENS } from '../scene.tokens';
-import { seedFromString } from '../../world/coords';
+import { SCENE_TOKENS } from '../../tokens/scene.tokens';
+import type { OpeningSpec, SceneSpecV3 } from '../SceneSpec';
 
-export interface PlacedPropRecord {
+export interface PlacedFootprint {
   readonly id: string;
-  readonly kind: string;
-  readonly category: PropCategory;
-  readonly posM: readonly [number, number, number];
-  readonly sizeM: readonly [number, number, number];
-  readonly yawDeg: number;
-  readonly mustHave: boolean;
-  readonly fgOccluder: boolean;
-  readonly isCollidingFloorProp: boolean;
-}
-
-export interface AABB2D {
+  readonly category: string;
   readonly minX: number;
   readonly maxX: number;
   readonly minZ: number;
   readonly maxZ: number;
+  readonly minY: number;
+  readonly maxY: number;
+  readonly fgOccluder: boolean;
 }
 
-export function propToAABB2D(
-  posM: readonly [number, number, number],
-  sizeM: readonly [number, number, number],
-  yawDeg: number,
-  margin = 0
-): AABB2D {
+export function computePropFootprint(params: {
+  id: string;
+  category: string;
+  posM: readonly [number, number, number];
+  dimsM: readonly [number, number, number];
+  yawDeg: number;
+  fgOccluder?: boolean;
+}): PlacedFootprint {
+  const { id, category, posM, dimsM, yawDeg, fgOccluder = false } = params;
   const rad = (yawDeg * Math.PI) / 180;
   const c = Math.abs(Math.cos(rad));
   const s = Math.abs(Math.sin(rad));
-  const halfW = (sizeM[0] * c + sizeM[2] * s) * 0.5 + margin;
-  const halfD = (sizeM[0] * s + sizeM[2] * c) * 0.5 + margin;
+  const effW = dimsM[0] * c + dimsM[2] * s;
+  const effD = dimsM[0] * s + dimsM[2] * c;
   return {
-    minX: posM[0] - halfW,
-    maxX: posM[0] + halfW,
-    minZ: posM[2] - halfD,
-    maxZ: posM[2] + halfD,
+    id,
+    category,
+    minX: posM[0] - effW * 0.5,
+    maxX: posM[0] + effW * 0.5,
+    minZ: posM[2] - effD * 0.5,
+    maxZ: posM[2] + effD * 0.5,
+    minY: posM[1],
+    maxY: posM[1] + dimsM[1],
+    fgOccluder,
   };
 }
 
-export function aabb2DOverlap(a: AABB2D, b: AABB2D): boolean {
-  return a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
+export function isFloorBlockingCategory(category: string): boolean {
+  return category === 'furniture' || category === 'floorClutter' || category === 'plant';
 }
 
-export function distPointToAABB2D(px: number, pz: number, box: AABB2D): number {
-  const dx = Math.max(box.minX - px, 0, px - box.maxX);
-  const dz = Math.max(box.minZ - pz, 0, pz - box.maxZ);
+export function aabbOverlapXZ(a: PlacedFootprint, b: PlacedFootprint, pad = 0): boolean {
+  return (
+    a.minX - pad < b.maxX &&
+    a.maxX + pad > b.minX &&
+    a.minZ - pad < b.maxZ &&
+    a.maxZ + pad > b.minZ
+  );
+}
+
+export function pointToRectDistXZ(px: number, pz: number, r: PlacedFootprint): number {
+  const dx = Math.max(r.minX - px, 0, px - r.maxX);
+  const dz = Math.max(r.minZ - pz, 0, pz - r.maxZ);
   return Math.hypot(dx, dz);
 }
 
-/**
- * Checks whether a candidate floor clutter box violates any B-G8 rule:
- * 1) Overlaps existing floor prop AABB (including category spacing)
- * 2) Violates 0.60m clearance around any stage mark
- * 3) Blocks minimum 0.90m walkway passage
- * 4) Encroaches inward door swing arc
- */
-export function isCandidatePlacementValid(
+export function getDoorSwingCenterXZ(
   spec: SceneSpecV3,
-  posM: readonly [number, number, number],
-  sizeM: readonly [number, number, number],
-  yawDeg: number,
-  category: PropCategory,
-  existing: readonly PlacedPropRecord[]
-): boolean {
-  const spacing = SCENE_TOKENS.dressing.minSpacingByCategory[category] ?? 0.45;
-  const candBox = propToAABB2D(posM, sizeM, yawDeg, 0.02);
-
-  // Stay inside room/lane bounds with wall inset
-  const halfW = spec.dimsReal.w * 0.5 - 0.06;
-  const halfD = spec.dimsReal.d * 0.5 - 0.06;
-  if (candBox.minX < -halfW || candBox.maxX > halfW || candBox.minZ < -halfD || candBox.maxZ > halfD) {
-    return false;
-  }
-
-  // 1) No overlap or too-close spacing with existing colliding floor props
-  for (const p of existing) {
-    if (!p.isCollidingFloorProp) continue;
-    const pBox = propToAABB2D(p.posM, p.sizeM, p.yawDeg, 0.02);
-    if (aabb2DOverlap(candBox, pBox)) return false;
-    const dist = Math.hypot(posM[0] - p.posM[0], posM[2] - p.posM[2]);
-    const minCenterDist = Math.min(spacing, (sizeM[0] + p.sizeM[0]) * 0.5 + 0.14);
-    if (dist < minCenterDist) return false;
-  }
-
-  // 2) Keep stage marks clean (>= radiusClear, default 0.60m)
-  for (const mark of spec.stageMarks) {
-    const clearR = Math.max(SCENE_TOKENS.dressing.stageMarkClearRadiusM, mark.radiusClear);
-    if (distPointToAABB2D(mark.pos[0], mark.pos[1], candBox) < clearR) {
-      return false;
-    }
-  }
-
-  // 3) Keep main walkway center strip (>= 0.90m wide) clear
-  const minWalkHalf = SCENE_TOKENS.dressing.minWalkwayM * 0.5;
-  for (const z of spec.zones) {
-    if (z.kind !== 'walkway') continue;
-    const wCx = (z.minX + z.maxX) * 0.5;
-    const walkStrip: AABB2D = {
-      minX: wCx - minWalkHalf,
-      maxX: wCx + minWalkHalf,
-      minZ: z.minZ + 0.15,
-      maxZ: z.maxZ - 0.15,
-    };
-    if (aabb2DOverlap(candBox, walkStrip)) {
-      return false;
-    }
-  }
-
-  // 4) Keep door openings clear
-  for (const op of spec.shell.openings) {
-    if (op.kind !== 'door' && op.kind !== 'archway') continue;
-    const wall = spec.shell.walls.find((w) => w.id === op.wallId);
-    if (!wall) continue;
-    let ox = 0;
-    let oz = 0;
-    if (wall.side === 'north') { ox = op.offsetM; oz = -spec.dimsReal.d * 0.5; }
-    else if (wall.side === 'south') { ox = op.offsetM; oz = spec.dimsReal.d * 0.5; }
-    else if (wall.side === 'west') { ox = -spec.dimsReal.w * 0.5; oz = -op.offsetM; }
-    else if (wall.side === 'east') { ox = spec.dimsReal.w * 0.5; oz = op.offsetM; }
-
-    const clearR = op.doorSwingSide === 'inward'
-      ? SCENE_TOKENS.dressing.doorSwingClearRadiusM
-      : 0.70;
-    if (distPointToAABB2D(ox, oz, candBox) < clearR) {
-      return false;
-    }
-  }
-
-  return true;
+  op: OpeningSpec
+): [number, number] | null {
+  if (op.kind !== 'door' && op.kind !== 'archway') return null;
+  const hw = spec.dimsReal.w * 0.5;
+  const hd = spec.dimsReal.d * 0.5;
+  if (op.wall === 'east') return [hw - 0.35, op.offsetM];
+  if (op.wall === 'west') return [-hw + 0.35, op.offsetM];
+  if (op.wall === 'north') return [op.offsetM, -hd + 0.35];
+  return [op.offsetM, hd - 0.35];
 }
 
-export interface DressingViolation {
-  readonly rule: 'overlap' | 'stage_mark_blocked' | 'walkway_narrow' | 'must_have_missing' | 'fg_occluder_missing';
-  readonly detail: string;
+export interface DressingAuditReport {
+  readonly passed: boolean;
+  readonly violations: readonly string[];
+  readonly minWalkwayWidthM: number;
+  readonly minStageMarkClearM: number;
 }
 
 /**
- * Audits a finished set dressing layout for Gate B-G8 (0 violations required).
+ * Measures minimum free walkway span across the scene's primary walkable zone(s)
+ * and verifies all footprints against stageMarks, door swings, and AABB overlaps (B-G8).
  */
 export function auditDressingLayout(
   spec: SceneSpecV3,
-  placements: readonly PlacedPropRecord[]
-): readonly DressingViolation[] {
-  const violations: DressingViolation[] = [];
-
-  // Verify mustHave count & presence
-  const requiredMustHaves = spec.props.filter((p) => p.mustHave);
-  for (const req of requiredMustHaves) {
-    if (!placements.some((pl) => pl.id === req.id)) {
-      violations.push({ rule: 'must_have_missing', detail: `Missing mustHave prop "${req.id}"` });
-    }
-  }
-
-  // Verify fgOccluder count
-  const fgCount = placements.filter((p) => p.fgOccluder).length;
-  if (fgCount < SCENE_TOKENS.dressing.fgOccluderCount) {
-    violations.push({
-      rule: 'fg_occluder_missing',
-      detail: `Only ${fgCount} fgOccluder(s) present (< ${SCENE_TOKENS.dressing.fgOccluderCount})`,
-    });
-  }
-
-  // Check pairwise overlap of colliding floor props (excluding static architectural frames like village_gate)
-  const floorProps = placements.filter(
-    (p) => p.isCollidingFloorProp && p.kind !== 'village_gate' && !p.fgOccluder
+  footprints: readonly PlacedFootprint[]
+): DressingAuditReport {
+  const violations: string[] = [];
+  const floorBlocks = footprints.filter(
+    (f) => isFloorBlockingCategory(f.category) && f.minY < 1.2 && !f.id.includes('gate_arch')
   );
-  for (let i = 0; i < floorProps.length; i++) {
-    const a = floorProps[i]!;
-    const aBox = propToAABB2D(a.posM, a.sizeM, a.yawDeg, -0.02);
-    for (let j = i + 1; j < floorProps.length; j++) {
-      const b = floorProps[j]!;
-      const bBox = propToAABB2D(b.posM, b.sizeM, b.yawDeg, -0.02);
-      if (aabb2DOverlap(aBox, bBox)) {
-        violations.push({
-          rule: 'overlap',
-          detail: `Props "${a.id}" and "${b.id}" AABBs overlap`,
-        });
+
+  // 1. Check pairwise AABB overlap
+  for (let i = 0; i < floorBlocks.length; i++) {
+    for (let j = i + 1; j < floorBlocks.length; j++) {
+      const a = floorBlocks[i]!;
+      const b = floorBlocks[j]!;
+      if (aabbOverlapXZ(a, b, -0.005)) {
+        violations.push(`Overlap between "${a.id}" and "${b.id}"`);
       }
     }
   }
 
-  // Check stage marks remain clear (dynamic clutter must keep >= 0.60m; static furniture must not sit on top of mark)
+  // 2. Check stageMark clearance >= 0.60m
+  // Seat-bound marks (`seatPropId`) intentionally coincide with their real seat prop (and adjacent desk/table),
+  // so only enforce clutter clearance on seat-bound marks while enforcing full clearance on standing marks!
+  let minStageMarkClearM = 99;
   for (const mark of spec.stageMarks) {
-    for (const p of floorProps) {
-      const box = propToAABB2D(p.posM, p.sizeM, p.yawDeg, 0);
-      const isStaticSpecProp = spec.props.some((sp: PropSpec) => sp.id === p.id);
-      const minDist = isStaticSpecProp ? 0.16 : SCENE_TOKENS.dressing.stageMarkClearRadiusM - 0.01;
-      const d = distPointToAABB2D(mark.pos[0], mark.pos[1], box);
-      if (d < minDist) {
-        violations.push({
-          rule: 'stage_mark_blocked',
-          detail: `Prop "${p.id}" is ${d.toFixed(2)}m from stageMark "${mark.id}" (< ${minDist.toFixed(2)}m)`,
-        });
+    const isSeatBound = Boolean(mark.seatPropId);
+    for (const fb of floorBlocks) {
+      if (isSeatBound && (fb.id === mark.seatPropId || fb.category === 'furniture' || fb.category === 'plant')) {
+        continue;
+      }
+      const d = pointToRectDistXZ(mark.pos[0], mark.pos[1], fb);
+      if (d < minStageMarkClearM) minStageMarkClearM = d;
+      if (d < SCENE_TOKENS.dressing.stageMarkClearRadiusM - 0.005) {
+        violations.push(
+          `StageMark "${mark.id}" is ${d.toFixed(3)}m from "${fb.id}" (< ${SCENE_TOKENS.dressing.stageMarkClearRadiusM}m)`
+        );
       }
     }
   }
 
-  // Check walkway minimum width (>= 0.90m)
-  for (const z of spec.zones) {
-    if (z.kind !== 'walkway') continue;
-    const width = z.maxX - z.minX;
-    if (width < SCENE_TOKENS.dressing.minWalkwayM - 0.01) {
-      violations.push({
-        rule: 'walkway_narrow',
-        detail: `Walkway zone "${z.id}" width ${width.toFixed(2)}m < ${SCENE_TOKENS.dressing.minWalkwayM}m`,
-      });
+  // 3. Measure minimum clear walkway width along walkable zones
+  let minWalkwayWidthM = 99;
+  const hw = spec.dimsReal.w * 0.5;
+  const hd = spec.dimsReal.d * 0.5;
+  const walkZones = spec.zones.filter((z) => z.kind === 'walkable');
+
+  for (const wz of walkZones) {
+    const zSteps = 10;
+    for (let k = 0; k <= zSteps; k++) {
+      const z = wz.minZ + (k / zSteps) * (wz.maxZ - wz.minZ);
+      let leftWall = -hw;
+      let rightWall = hw;
+      for (const fb of floorBlocks) {
+        if (z < fb.minZ || z > fb.maxZ) continue;
+        const midX = (fb.minX + fb.maxX) * 0.5;
+        if (midX <= (wz.minX + wz.maxX) * 0.5) {
+          leftWall = Math.max(leftWall, fb.maxX);
+        } else {
+          rightWall = Math.min(rightWall, fb.minX);
+        }
+      }
+      const span = Math.max(0, rightWall - leftWall);
+      if (span < minWalkwayWidthM) minWalkwayWidthM = span;
+    }
+  }
+  if (minWalkwayWidthM < SCENE_TOKENS.dressing.minWalkwayWidthM - 0.005) {
+    violations.push(
+      `Walkway narrows to ${minWalkwayWidthM.toFixed(3)}m (< ${SCENE_TOKENS.dressing.minWalkwayWidthM}m)`
+    );
+  }
+
+  // Also ensure floor blockers stay inside interior room bounds
+  if (spec.kind === 'interior') {
+    for (const fb of floorBlocks) {
+      if (fb.minX < -hw - 0.08 || fb.maxX > hw + 0.08 || fb.minZ < -hd - 0.08 || fb.maxZ > hd + 0.08) {
+        violations.push(`Prop "${fb.id}" clips outside interior wall bounds`);
+      }
     }
   }
 
-  return violations;
+  return {
+    passed: violations.length === 0,
+    violations,
+    minWalkwayWidthM: Number(minWalkwayWidthM.toFixed(3)),
+    minStageMarkClearM: Number(minStageMarkClearM.toFixed(3)),
+  };
 }
 
 /**
- * Deterministic layout hash for Gate B-G9 (same seed => 100% identical hash).
+ * Checks whether a candidate clutter placement satisfies all spatial rules before committing it.
  */
-export function computeDressingLayoutHash(
-  sceneId: string,
-  seed: number,
-  placements: readonly PlacedPropRecord[]
-): string {
-  const canonical = [...placements]
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .map(
-      (p) =>
-        `${p.id}:${p.kind}:${p.posM[0].toFixed(3)},${p.posM[1].toFixed(3)},${p.posM[2].toFixed(3)}:${p.yawDeg.toFixed(1)}`
-    )
-    .join('|');
-  const h1 = seedFromString(`${sceneId}#${seed}#${canonical}`, seed);
-  const h2 = seedFromString(canonical.split('').reverse().join(''), seed ^ 0x9e3779b9);
-  return `${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+export function isCandidatePlacementValid(
+  spec: SceneSpecV3,
+  candidate: PlacedFootprint,
+  existing: readonly PlacedFootprint[],
+  minSpacingM: number
+): boolean {
+  const hw = spec.dimsReal.w * 0.5;
+  const hd = spec.dimsReal.d * 0.5;
+  const margin = 0.08;
+  if (
+    candidate.minX < -hw + margin ||
+    candidate.maxX > hw - margin ||
+    candidate.minZ < -hd + margin ||
+    candidate.maxZ > hd - margin
+  ) {
+    return false;
+  }
+
+  // Must not overlap existing floor props + spacing
+  for (const e of existing) {
+    if (!isFloorBlockingCategory(e.category) || e.minY >= 1.2) continue;
+    if (aabbOverlapXZ(candidate, e, minSpacingM * 0.5)) return false;
+  }
+
+  // Must keep stageMark clearance >= 0.62m
+  for (const m of spec.stageMarks) {
+    if (pointToRectDistXZ(m.pos[0], m.pos[1], candidate) < SCENE_TOKENS.dressing.stageMarkClearRadiusM + 0.02) {
+      return false;
+    }
+  }
+
+  // Must keep door swing areas clear
+  for (const op of spec.shell.openings) {
+    const dc = getDoorSwingCenterXZ(spec, op);
+    if (!dc) continue;
+    if (pointToRectDistXZ(dc[0], dc[1], candidate) < SCENE_TOKENS.dressing.doorSwingClearRadiusM) {
+      return false;
+    }
+  }
+
+  // Must preserve walkable corridor width >= 0.92m
+  const testList = [...existing, candidate];
+  const audit = auditDressingLayout(spec, testList);
+  if (!audit.passed || audit.minWalkwayWidthM < SCENE_TOKENS.dressing.minWalkwayWidthM + 0.02) {
+    return false;
+  }
+
+  return true;
 }

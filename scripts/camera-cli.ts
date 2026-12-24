@@ -19,17 +19,17 @@ import {
   encodeRgbaToPng,
   rasterizeScene,
 } from '../studio-core/src/world/rasterizer';
-import { buildSceneV3 } from '../src/scene/buildScene';
-import { getSceneSpecV3 } from '../src/scene/specs';
-import { solveShot, type AspectPreset } from '../src/camera/solveShot';
-import { CAMERA_PRESETS, buildShotSpecFromPreset } from '../src/camera/presets';
-import { runAllMovesAudit } from '../src/camera/qa/cameraGates';
-import { createScaledActorMannequin } from '../src/camera/subjects';
+import { buildSceneV3 } from '../studio-core/src/scene/buildScene';
+import { getSceneSpecV3 } from '../studio-core/src/scene/specs';
+import { solveShot, type AspectPreset } from '../studio-core/src/camera/solveShot';
+import { CAMERA_PRESETS, buildShotSpecFromPreset } from '../studio-core/src/camera/presets';
+import { runAllMovesAudit } from '../studio-core/src/camera/qa/cameraGates';
+import { createScaledActorMannequin } from '../studio-core/src/camera/subjects';
 import {
   DEV_CAMERA_LOGIC_DEMO_SPECS,
   solveSequenceSchedule,
-} from '../src/engine/ShotRunner';
-import { applySolvedShotAtFrame } from '../src/engine/CameraRig3D';
+} from '../studio-core/src/engine/ShotRunner';
+import { applySolvedShotAtFrame } from '../studio-core/src/camera/applySolvedShot';
 
 function parseArg(args: string[], flag: string): string | undefined {
   const idx = args.indexOf(flag);

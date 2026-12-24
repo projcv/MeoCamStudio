@@ -14,6 +14,7 @@ import {
   evaluateThrownPropTrajectory,
   type ThrownPropPhase,
 } from '../physics/ThrowPhysics3D';
+import { computeNaturalTravelTiming } from '../../world/interactionRegistry';
 
 export interface SeatTargetSpec {
   readonly pos: readonly [number, number, number];
@@ -22,6 +23,13 @@ export interface SeatTargetSpec {
   /** Top surface height of the seat in world units (meters in V3 scenes) */
   readonly seatHeightWorldY?: number;
   /** Safe standing approach coordinate in front of the seat */
+  readonly approachPos?: readonly [number, number, number];
+}
+
+export interface BedTargetSpec {
+  readonly pos: readonly [number, number, number];
+  readonly yaw?: number;
+  readonly bedSurfaceWorldY: number;
   readonly approachPos?: readonly [number, number, number];
 }
 
@@ -34,6 +42,8 @@ export interface InteractionEvalContext {
   propScenePositions: Record<string, readonly [number, number, number]>;
   /** Optional seat definitions with facing yaw & exact seat top height for natural sit/stand alignment */
   seatTargets?: Record<string, SeatTargetSpec>;
+  /** Optional bed definitions with exact mattress surface height for bed lying (R19) */
+  bedTargets?: Record<string, BedTargetSpec>;
   obstacles?: readonly ObstacleAABB[];
   /** Scale from character native units to scene world units (1.0 in v2 scenes, ~0.48 in real-meter V3 scenes) */
   actorWorldScale?: number;
@@ -43,6 +53,8 @@ export interface InteractionEvalContext {
   initialYaw?: number;
   /** Optional partner world position for reciprocal hand_over and facing alignment */
   partnerPos?: readonly [number, number, number];
+  /** Optional fps override (defaults to TOKENS.fps = 30) for natural locomotion speed calculation (R27) */
+  fps?: number;
 }
 
 export interface ArmIKPose {
@@ -124,6 +136,16 @@ export interface InteractionFrameState {
   isSeated: boolean;
   /** Active chair seat top height in world units when seated/sitting (null when standing) */
   seatHeightWorldY: number | null;
+  /** Active bed mattress surface height in world units when lying on bed (R19) */
+  bedSurfaceWorldY: number | null;
+  /** Lying body mode ('supine' | 'side' | 'prone') */
+  lieMode: 'supine' | 'side' | 'prone';
+  /** Deformable blanket cover coverage [0..1] (R20) */
+  blanketCoverage01: number;
+  /** Persistent closed-eyelids flag (R20) */
+  eyesClosed: boolean;
+  /** Structured diagnostic error when a target seat/bed/location does not exist (R28: zero silent fallback) */
+  unresolvedTargetError: string | null;
   /** Smooth [0..1] walk locomotion weight so feet stride naturally during walk_to/run_to */
   walkWeight: number;
   walkPhaseRad: number;
@@ -315,6 +337,11 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
   let pushPullObjectDelta: InteractionFrameState['pushPullObjectDelta'] = null;
   let isSeated = false;
   let seatHeightWorldY: number | null = null;
+  let bedSurfaceWorldY: number | null = null;
+  let lieMode: 'supine' | 'side' | 'prone' = 'supine';
+  let blanketCoverage01 = 0;
+  let eyesClosed = false;
+  let unresolvedTargetError: string | null = null;
   let walkWeight = 0;
   let walkPhaseRad = 0;
   let activeVerb: InteractionVerb | null = null;
@@ -324,6 +351,7 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
   let climbProgress01 = 0;
   const triggeredFx: Fx2dType[] = [];
   const triggeredFx3d: ParticleFx3dId[] = [];
+  const fps = ctx.fps ?? TOKENS.fps;
 
   if (ctx.steps.length === 0) {
     return {
@@ -362,6 +390,11 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       pushPullObjectDelta,
       isSeated,
       seatHeightWorldY,
+      bedSurfaceWorldY,
+      lieMode,
+      blanketCoverage01,
+      eyesClosed,
+      unresolvedTargetError,
       walkWeight,
       walkPhaseRad,
       triggeredFx,
@@ -375,7 +408,7 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
     };
   }
 
-  // Weight step durations intelligently across all 50 verbs
+  // Weight step durations intelligently across all 77 verbs
   const verbWeights: Record<InteractionVerb, number> = {
     walk_to: 1.35,
     run_to: 1.15,
@@ -437,6 +470,23 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
     chop: 1.20,
     lounge: 1.15,
     toss_items: 1.15,
+    climb_onto: 1.25,
+    get_off: 1.15,
+    turn_over: 0.90,
+    cover: 1.05,
+    uncover: 0.95,
+    wear: 1.10,
+    take_off: 1.10,
+    open: 0.95,
+    close: 0.95,
+    put_in: 1.00,
+    take_out: 1.00,
+    switch: 0.65,
+    close_eyes: 0.45,
+    open_eyes: 0.45,
+    sleep: 1.60,
+    wake_up: 1.10,
+    lean_on: 0.90,
   };
   const explicitTimed = ctx.steps.every((s) => s.start_frame !== undefined && s.end_frame !== undefined);
   const totalWeight = ctx.steps.reduce((acc, s) => acc + (verbWeights[s.verb] ?? 1), 0);
@@ -488,11 +538,18 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
 
     switch (step.verb) {
       case 'walk_to': {
-        const mark = ctx.stageMarks[arg0] ?? [0, 0, 0.2];
+        const mark =
+          ctx.stageMarks[arg0] ??
+          ctx.seatTargets?.[arg0]?.approachPos ??
+          ctx.bedTargets?.[arg0]?.approachPos ??
+          ctx.propScenePositions[arg0];
+        if (!mark) {
+          unresolvedTargetError = `walk_to target "${arg0}" does not exist in stageMarks or affordances.`;
+          break;
+        }
         const startPos = { x: actorPos.x, z: actorPos.z };
         const startedSeated = isSeated || sitBlend > 0.01;
 
-        // If actor is seated when walk_to begins, automatically stand up cleanly in the first 22% before walking!
         let walkRawU = rawU;
         if (startedSeated) {
           const standU = smoothstep(0.0, 0.22, rawU);
@@ -507,22 +564,32 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
           walkRawU = clamp01((rawU - 0.18) / 0.82);
         }
 
-        const walkProgress = startedSeated ? applyEasingCurve(walkRawU, profile.easing) : progress;
-        const path = planWalkPath(startPos, { x: mark[0], z: mark[2] }, ctx.obstacles ?? []);
-        const sampled = samplePathAtProgress(path, walkProgress);
         const totalPathDist = Math.hypot(mark[0] - startPos.x, mark[2] - startPos.z);
+        // R27: Decouple walk speed strictly from dialogue line duration using natural speed bounds [0.85..1.85] m/s!
+        const segFrames = Math.max(1, sEnd - sStart);
+        const segDurSec = segFrames / fps;
+        const elapsedSec = walkRawU * segDurSec;
+        const timing = computeNaturalTravelTiming('walk_to', totalPathDist, segDurSec);
+        const naturalU =
+          timing.travelDurationSec > 1e-4
+            ? clamp01(elapsedSec / timing.travelDurationSec) * timing.completedFraction
+            : 1;
+
+        const path = planWalkPath(startPos, { x: mark[0], z: mark[2] }, ctx.obstacles ?? []);
+        const sampled = samplePathAtProgress(path, naturalU);
 
         actorPos.set(sampled.pos.x, 0, sampled.pos.z);
 
-        if (walkRawU > 0 && walkRawU < 1 && totalPathDist > 0.05) {
-          actorYaw = lerpAngle(actorYaw, sampled.yaw, Math.min(1, walkRawU * 4.5));
+        const movingNow = naturalU > 0 && naturalU < timing.completedFraction - 1e-4 && totalPathDist > 0.05;
+        if (movingNow) {
+          actorYaw = lerpAngle(actorYaw, sampled.yaw, Math.min(1, walkRawU * 5.0));
           if (isActive) {
-            // Smooth start/stop walk envelope so feet never snap abruptly
-            walkWeight = smoothstep(0.0, 0.14, walkRawU) * (1 - smoothstep(0.86, 1.0, walkRawU));
-            walkPhaseRad = (walkRawU * Math.max(1.2, totalPathDist / (0.45 * actorScale))) * Math.PI * 2;
+            walkWeight = smoothstep(0.0, 0.10, naturalU) * (1 - smoothstep(0.90, 1.0, naturalU / Math.max(0.01, timing.completedFraction)));
+            walkPhaseRad = (elapsedSec * timing.effectiveSpeedMps * 1.45) * Math.PI * 2;
           }
-        } else if (walkRawU >= 1 && totalPathDist > 0.05) {
+        } else if (naturalU >= timing.completedFraction - 1e-4 && totalPathDist > 0.05) {
           actorYaw = sampled.yaw;
+          walkWeight = 0;
         }
         break;
       }
@@ -1190,13 +1257,19 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       }
 
       case 'sit': {
-        const seatSpec = ctx.seatTargets?.[arg0] ?? ctx.seatTargets?.chair_spot;
+        const seatSpec = arg0 ? ctx.seatTargets?.[arg0] : ctx.seatTargets?.chair_spot;
         const seat =
           seatSpec?.pos ??
-          ctx.stageMarks[arg0] ??
-          ctx.stageMarks.chair_seat ??
-          ctx.propScenePositions.chair_wood ??
-          [0.4, 0, -0.4];
+          (arg0 ? ctx.stageMarks[arg0] : ctx.stageMarks.chair_seat) ??
+          (arg0 ? ctx.propScenePositions[arg0] : ctx.propScenePositions.chair_wood);
+        // R5 & R28: Zero silent fallback to hardcoded [0.4, 0, -0.4] when seat does not exist!
+        if (!seat) {
+          unresolvedTargetError = `Seat target "${arg0 || 'chair_spot'}" does not exist in scene.`;
+          sitBlend = 0;
+          isSeated = false;
+          seatHeightWorldY = null;
+          break;
+        }
         const moveU = smoothstep(0.0, 0.34, rawU);
         const startDist = Math.hypot(seat[0] - actorPos.x, seat[2] - actorPos.z);
         actorPos.set(
@@ -1430,7 +1503,11 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
       // ======================================================================
 
       case 'run_to': {
-        const mark = ctx.stageMarks[arg0] ?? ctx.propScenePositions[arg0] ?? [0, 0, 0.2];
+        const mark = ctx.stageMarks[arg0] ?? ctx.propScenePositions[arg0];
+        if (!mark) {
+          unresolvedTargetError = `run_to target "${arg0}" does not exist in stageMarks or props.`;
+          break;
+        }
         const startPos = { x: actorPos.x, z: actorPos.z };
         sitBlend = 0;
         kneelBlend = 0;
@@ -1438,19 +1515,30 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
         crouchBlend = 0;
         isSeated = false;
         seatHeightWorldY = null;
-        const path = planWalkPath(startPos, { x: mark[0], z: mark[2] }, ctx.obstacles ?? []);
-        const sampled = samplePathAtProgress(path, progress);
+        bedSurfaceWorldY = null;
         const totalPathDist = Math.hypot(mark[0] - startPos.x, mark[2] - startPos.z);
+        const segFrames = Math.max(1, sEnd - sStart);
+        const segDurSec = segFrames / fps;
+        const elapsedSec = rawU * segDurSec;
+        const timing = computeNaturalTravelTiming('run_to', totalPathDist, segDurSec);
+        const naturalU =
+          timing.travelDurationSec > 1e-4
+            ? clamp01(elapsedSec / timing.travelDurationSec) * timing.completedFraction
+            : 1;
+        const path = planWalkPath(startPos, { x: mark[0], z: mark[2] }, ctx.obstacles ?? []);
+        const sampled = samplePathAtProgress(path, naturalU);
         actorPos.set(sampled.pos.x, 0, sampled.pos.z);
-        if (rawU > 0 && rawU < 1 && totalPathDist > 0.05) {
+        const movingNow = naturalU > 0 && naturalU < timing.completedFraction - 1e-4 && totalPathDist > 0.05;
+        if (movingNow) {
           actorYaw = lerpAngle(actorYaw, sampled.yaw, Math.min(1, rawU * 5.2));
           if (isActive) {
-            walkWeight = smoothstep(0.0, 0.1, rawU) * (1 - smoothstep(0.88, 1.0, rawU));
-            walkPhaseRad = (rawU * Math.max(2.0, totalPathDist / (0.30 * actorScale))) * Math.PI * 2;
+            walkWeight = smoothstep(0.0, 0.1, naturalU) * (1 - smoothstep(0.88, 1.0, naturalU / Math.max(0.01, timing.completedFraction)));
+            walkPhaseRad = (elapsedSec * timing.effectiveSpeedMps * 1.35) * Math.PI * 2;
             torsoLeanX = 0.22 * walkWeight;
           }
-        } else if (rawU >= 1 && totalPathDist > 0.05) {
+        } else if (naturalU >= timing.completedFraction - 1e-4 && totalPathDist > 0.05) {
           actorYaw = sampled.yaw;
+          walkWeight = 0;
         }
         break;
       }
@@ -1484,22 +1572,35 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
         break;
       }
 
-      case 'lie_down': {
-        const bedMark = ctx.stageMarks[arg0] ?? ctx.propScenePositions[arg0];
+      case 'lie_down':
+      case 'climb_onto': {
+        const bedSpec = (arg0 ? ctx.bedTargets?.[arg0] : undefined) ?? ctx.bedTargets?.bed;
+        const bedMark = bedSpec?.pos ?? ctx.stageMarks[arg0] ?? ctx.propScenePositions[arg0];
+        if (!bedMark && arg0) {
+          unresolvedTargetError = `Bed target "${arg0}" does not exist in scene.`;
+          break;
+        }
         if (bedMark) {
-          const moveU = smoothstep(0.0, 0.32, rawU);
+          const moveU = smoothstep(0.0, 0.36, rawU);
           actorPos.set(
             THREE.MathUtils.lerp(actorPos.x, bedMark[0], moveU),
             THREE.MathUtils.lerp(actorPos.y, bedMark[1], moveU),
             THREE.MathUtils.lerp(actorPos.z, bedMark[2], moveU)
           );
         }
-        lieBlend = smoothstep(0.28, 0.88, rawU);
-        sitBlend = 0;
+        if (bedSpec?.yaw !== undefined) {
+          actorYaw = lerpAngle(actorYaw, bedSpec.yaw, smoothstep(0.15, 0.55, rawU));
+        }
+        bedSurfaceWorldY = bedSpec?.bedSurfaceWorldY ?? bedSurfaceWorldY;
+        // Two-stage transition: first sit on edge [0.0..0.45], then lie smoothly onto mattress [0.45..0.90]
+        const edgeSitPhase = smoothstep(0.08, 0.38, rawU) * (1 - smoothstep(0.45, 0.72, rawU));
+        sitBlend = edgeSitPhase;
+        lieBlend = smoothstep(0.42, 0.90, rawU);
+        lieMode = 'supine';
         kneelBlend = 0;
         crouchBlend = 0;
         isSeated = false;
-        seatHeightWorldY = null;
+        seatHeightWorldY = edgeSitPhase > 0.1 ? (bedSurfaceWorldY ?? null) : null;
         if (isActive) {
           walkWeight = 0;
         }
@@ -3193,6 +3294,87 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
         }
         break;
       }
+
+      // ─── GĐ2 Unified Bed/Sleep/Cover/Device/Container Verbs ───
+      case 'get_off': {
+        const riseU = smoothstep(0.10, 0.80, rawU);
+        lieBlend *= 1 - riseU;
+        sitBlend = smoothstep(0.05, 0.35, rawU) * (1 - smoothstep(0.45, 0.85, rawU));
+        blanketCoverage01 *= 1 - smoothstep(0.0, 0.35, rawU);
+        if (rawU > 0.25) eyesClosed = false;
+        if (rawU > 0.75) {
+          isSeated = false;
+          seatHeightWorldY = null;
+          bedSurfaceWorldY = null;
+        }
+        break;
+      }
+
+      case 'turn_over': {
+        if (rawU >= 0.45) {
+          lieMode = arg0 === 'prone' ? 'prone' : arg0 === 'supine' ? 'supine' : 'side';
+        }
+        break;
+      }
+
+      case 'cover': {
+        blanketCoverage01 = smoothstep(0.10, 0.85, rawU);
+        break;
+      }
+
+      case 'uncover': {
+        blanketCoverage01 = 1 - smoothstep(0.10, 0.85, rawU);
+        break;
+      }
+
+      case 'close_eyes':
+      case 'sleep': {
+        if (rawU >= 0.2) eyesClosed = true;
+        if (step.verb === 'sleep') {
+          mouthOverride = 'closed';
+        }
+        break;
+      }
+
+      case 'open_eyes':
+      case 'wake_up': {
+        if (rawU >= 0.2) eyesClosed = false;
+        break;
+      }
+
+      case 'lean_on': {
+        const leanU = smoothstep(0.0, 0.7, rawU);
+        if (isActive) {
+          torsoLeanX = 0.18 * leanU;
+        }
+        break;
+      }
+
+      case 'wear':
+      case 'take_off':
+      case 'open':
+      case 'close':
+      case 'put_in':
+      case 'take_out':
+      case 'switch': {
+        if (isActive) {
+          const reach = Math.sin(rawU * Math.PI);
+          const target = new THREE.Vector3(0.08, 0.05 + reach * 0.14, 0.46);
+          const ik = solveTwoBoneArmIK(target, upperLen, lowerLen, 1);
+          rightArmIK = {
+            shoulderX: ik.shoulderPitchX,
+            shoulderY: ik.shoulderYawY,
+            shoulderZ: ik.shoulderRollZ,
+            elbowBend: ik.elbowBend,
+            wristX: 0,
+            wristY: 0,
+            wristZ: 0,
+            handPose: reach > 0.35 ? 'grip_small' : 'relaxed',
+          };
+          contactDistanceCH = 0.01;
+        }
+        break;
+      }
     }
   }
 
@@ -3232,6 +3414,11 @@ export function evaluateInteractionSequence(ctx: InteractionEvalContext): Intera
     pushPullObjectDelta,
     isSeated,
     seatHeightWorldY,
+    bedSurfaceWorldY,
+    lieMode,
+    blanketCoverage01,
+    eyesClosed,
+    unresolvedTargetError,
     walkWeight,
     walkPhaseRad,
     triggeredFx,

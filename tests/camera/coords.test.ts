@@ -16,7 +16,7 @@ import {
   relativeAzimuthDeg,
   solveLookAtTargetForScreenPoint,
   vfovFromH,
-} from '../../src/camera/coords';
+} from '../../studio-core/src/camera/coords';
 
 describe('K1 — Pure Camera Coordinate & Projection Math (1e-6 precision)', () => {
   it('round-trips posFromOrbit <-> orbitFromPos within 1e-6 across quadrants', () => {

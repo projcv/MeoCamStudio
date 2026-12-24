@@ -421,6 +421,8 @@ function buildShotRangePlan(
     fps,
     total_frames: totalFrames,
     total_sec: totalSec,
+    ...(script.cast && script.cast.length > 0 ? { cast: script.cast } : {}),
+    ...(script.rules && script.rules.length > 0 ? { rules: script.rules } : {}),
     shots: finalShots,
   };
 }

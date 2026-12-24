@@ -256,8 +256,30 @@ export const ScriptLineSchema = z.object({
   lineNumber: z.number().int().positive(),
 });
 
+export const CastMemberSchema = z.object({
+  actor_id: z.string().min(1),
+  role: z.string().min(1),
+  home: z.string().min(1).optional(),
+  may: z.array(z.string().min(1)).default([]),
+  may_not: z.array(z.string().min(1)).default([]),
+  lineNumber: z.number().int().positive().optional(),
+});
+export type CastMemberSpec = z.infer<typeof CastMemberSchema>;
+export type CastMember = CastMemberSpec;
+
+export const RoleRuleSchema = z.object({
+  role: z.string().min(1),
+  forbid: z.array(z.string().min(1)).default([]),
+  require_zone: z.string().min(1).optional(),
+  lineNumber: z.number().int().positive().optional(),
+});
+export type RoleRuleSpec = z.infer<typeof RoleRuleSchema>;
+export type RoleRule = RoleRuleSpec;
+
 export const ParsedScriptSchema = z.object({
   frontmatter: ScriptFrontmatterSchema,
+  cast: z.array(CastMemberSchema).default([]),
+  rules: z.array(RoleRuleSchema).default([]),
   lines: z.array(ScriptLineSchema).min(1),
 });
 
@@ -356,6 +378,8 @@ export const ShotPlanSchema = z.object({
   fps: z.number().int().positive(),
   total_frames: z.number().int().positive(),
   total_sec: z.number().positive(),
+  cast: z.array(CastMemberSchema).optional(),
+  rules: z.array(RoleRuleSchema).optional(),
   shots: z.array(ShotSchema).min(1),
 });
 

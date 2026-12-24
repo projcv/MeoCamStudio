@@ -311,6 +311,24 @@ export const ACT_VERBS = [
   'chop',
   'lounge',
   'toss_items',
+  // GĐ2 Unified Posture, Bed/Sleep, Cover/Wear, Container & Switch Verbs (17 verbs -> 77 total)
+  'climb_onto',
+  'get_off',
+  'turn_over',
+  'cover',
+  'uncover',
+  'wear',
+  'take_off',
+  'open',
+  'close',
+  'put_in',
+  'take_out',
+  'switch',
+  'close_eyes',
+  'open_eyes',
+  'sleep',
+  'wake_up',
+  'lean_on',
 ] as const;
 
 export const FX_IDS = [

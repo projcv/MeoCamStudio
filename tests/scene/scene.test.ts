@@ -2,10 +2,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { describe, it, expect } from 'vitest';
 import { CANONICAL_SCENE_IDS } from '../../studio-core/src/tokens/scene.tokens';
-import { ALL_SCENE_SPECS_V3, getSceneSpecV3 } from '../../src/scene/specs';
-import { validateSceneSpecV3 } from '../../src/scene/SceneSpec';
-import { buildSceneV3 } from '../../src/scene/buildScene';
-import { evaluateSceneGates } from '../../src/scene/qa/sceneGates';
+import { ALL_SCENE_SPECS_V3, getSceneSpecV3 } from '../../studio-core/src/scene/specs';
+import { validateSceneSpecV3 } from '../../studio-core/src/scene/SceneSpec';
+import { buildSceneV3 } from '../../studio-core/src/scene/buildScene';
+import { evaluateSceneGates } from '../../studio-core/src/scene/qa/sceneGates';
 
 describe('B8 — Scene V3 Closed-Shell & World Exterior Gate Suite (B-G1…B-G9)', () => {
   it(`validates all ${CANONICAL_SCENE_IDS.length} SceneSpecV3 definitions within ±10% real dimensions and rejects unknown scene IDs (Rule 5)`, () => {

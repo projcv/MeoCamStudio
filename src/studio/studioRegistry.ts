@@ -7,7 +7,7 @@
  * always read from one unified source with zero drift.
  */
 
-import { ALL_SCENE_SPECS_V3 } from '../scene/specs';
+import { ALL_SCENE_SPECS_V3 } from '../../studio-core/src/scene/specs';
 import { mergeAssetCatalog } from './assetLibrary';
 
 export {

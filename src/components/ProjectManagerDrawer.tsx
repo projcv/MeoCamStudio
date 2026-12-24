@@ -21,7 +21,7 @@ import type {
 } from '../../studio-core/src/character';
 import type { InteractivePropMeta } from '../../studio-core/src/packs/storytelling/propCatalog';
 import type { ActionType } from '../../studio-core/src/tokens/tokens';
-import type { TimeOfDayV3 } from '../scene/SceneSpec';
+import type { TimeOfDayV3 } from '../../studio-core/src/scene/SceneSpec';
 import type { SceneInteractionDemoId } from './SceneStudioDrawer';
 import {
   filterProjectCatalog,

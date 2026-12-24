@@ -38,13 +38,13 @@ import { INTERACTIVE_PROP_CATALOG, type PropUsePose } from '../studio-core/src/p
 import { createStorytellingProp } from '../studio-core/src/packs/storytelling/props';
 import { ALL_CAMERA_INTENTS, type AspectMode } from '../studio-core/src/tokens/tokens';
 import { FX_IDS, LIGHTING_PRESETS, WEATHER_PRESETS } from '../studio-core/src/registry/ssot';
-import { ALL_SCENE_SPECS_V3 } from '../src/scene/specs';
+import { ALL_SCENE_SPECS_V3 } from '../studio-core/src/scene/specs';
 import {
   computeSeatSurfaceFromProp,
   getBuiltInSeatProps,
   resolveSceneSeatTargets,
-} from '../src/scene/marks';
-import { computeDressingLayout } from '../src/scene/dress/dress';
+} from '../studio-core/src/scene/marks';
+import { computeDressingLayout } from '../studio-core/src/scene/dress/dress';
 import { buildAssetMesh3D } from '../src/studio/assetMesh3D';
 import { mergeAssetCatalog } from '../src/studio/assetLibrary';
 import { buildAgentGuideData } from '../src/studio/agentScriptGuide';

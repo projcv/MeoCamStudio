@@ -123,11 +123,8 @@ export class Actor3DRig {
   private currentHoldingPropId: string | null = null;
   private currentPropObject: THREE.Object3D | null = null;
   private qualityTier: QualityTier;
-  private lastAppliedPose: ActorPose | null = null;
-  private crossfadeFromPose: ActorPose | null = null;
-  private crossfadeStartFrame = 0;
-  private crossfadeDurationFrames = 8;
-  private lastAppliedFrame = -999;
+  public readonly blanketCoverGroup = new THREE.Group();
+  private readonly blanketCoverMesh: THREE.Mesh;
 
   constructor(config: Actor3DConfig) {
     this.spec = config.spec ?? getCharacterSpecById(config.characterId);
@@ -159,6 +156,21 @@ export class Actor3DRig {
     this.pelvisGroup.position.set(0, legLen + TOKENS.limb.footHeight, 0);
     this.squashRoot.add(this.pelvisGroup);
     this.pelvisGroup.add(this.torsoGroup);
+
+    // Deterministic deformable blanket cover mesh (hidden unless blanketCoverage01 > 0.02 — GĐ2 / R20)
+    this.blanketCoverGroup.name = 'blanket_cover_group';
+    this.blanketCoverGroup.visible = false;
+    const blanketGeo = new THREE.CylinderGeometry(0.42, 0.44, 1.15, 16, 4, false, -Math.PI * 0.55, Math.PI * 1.1);
+    blanketGeo.scale(1.05, 1.0, 0.62);
+    const blanketMat = new THREE.MeshToonMaterial({
+      color: new THREE.Color('#c84b31'),
+      side: THREE.DoubleSide,
+    });
+    this.blanketCoverMesh = new THREE.Mesh(blanketGeo, blanketMat);
+    this.blanketCoverMesh.name = 'blanket_cover_mesh';
+    this.blanketCoverMesh.position.set(0, -0.05, 0.14);
+    this.blanketCoverGroup.add(this.blanketCoverMesh);
+    // Keep detached from pelvisGroup while hidden so THREE.Box3().setFromObject(root) never includes hidden blanket bounds!
 
     // 3. Stylized elliptical LatheGeometry torso (phiStart = PI so u=0.5 faces FRONT +Z!)
     const halfW = bodySpec.width * 0.5 * this.spec.body.scale[0];
@@ -1544,9 +1556,7 @@ export class Actor3DRig {
   }
 
   public resetPoseCrossfade(): void {
-    this.lastAppliedPose = null;
-    this.crossfadeFromPose = null;
-    this.lastAppliedFrame = -999;
+    // Pure deterministic frame evaluation — no stateful crossfade history retained
   }
 
   /**
@@ -1648,20 +1658,25 @@ export class Actor3DRig {
       gazePitchDeg?: number;
       headYawRelativeToCameraDeg?: number;
       mouthOverride?: 'sip' | 'closed' | null;
+      /** Persistent closed eyes override (R20: sleep / close_eyes stays closed until open_eyes / wake_up) */
+      eyesClosed?: boolean;
     }
   ): void {
     const expr = options?.expressionOverride ?? FACE_TOKENS.moodToExpression[mood];
+    const eyesLockedClosed = Boolean(options?.eyesClosed);
     const shape: MouthShapeId =
-      options?.mouthOverride === 'sip'
-        ? 'OU'
-        : options?.mouthOverride === 'closed'
-          ? 'closed'
-          : selectMouthShape(mouthOpen, options?.frame ?? 0, expr);
+      eyesLockedClosed
+        ? 'closed'
+        : options?.mouthOverride === 'sip'
+          ? 'OU'
+          : options?.mouthOverride === 'closed'
+            ? 'closed'
+            : selectMouthShape(mouthOpen, options?.frame ?? 0, expr);
     this.faceRig.update({
       expression: expr,
-      blinking,
+      blinking: Boolean(blinking || eyesLockedClosed),
       mouthShape: shape,
-      loudSpeech: options?.mouthOverride ? false : mouthOpen > 0.78,
+      loudSpeech: eyesLockedClosed || options?.mouthOverride ? false : mouthOpen > 0.78,
       gazeYawDeg: options?.gazeYawDeg,
       gazePitchDeg: options?.gazePitchDeg,
       headYawRelativeToCameraDeg: options?.headYawRelativeToCameraDeg,
@@ -1739,6 +1754,14 @@ export class Actor3DRig {
         pelvisPitchX?: number;
         /** Optional chair seat top height in actor native units (worldSeatHeightM / actorWorldScale) so pelvis rests cleanly ON the seat without sinking */
         seatHeightNative?: number | null;
+        /** Optional bed mattress top height in actor native units (worldBedHeightM / actorWorldScale) so lying pelvis rests ON mattress with 0 penetration (R19) */
+        bedSurfaceNative?: number | null;
+        /** Lying body orientation: supine (back), side, or prone (stomach) */
+        lieMode?: 'supine' | 'side' | 'prone';
+        /** Deformable blanket cover coverage [0..1] (R20) */
+        blanketCoverage01?: number;
+        /** Rhythmic sleep breathing phase in radians (R20) */
+        sleepBreathPhase?: number;
         walkWeight?: number;
         walkPhaseRad?: number;
         cupLiquidLevel01?: number;
@@ -1753,32 +1776,9 @@ export class Actor3DRig {
     const bodySpec = TOKENS.body[this.variant];
     const expr = actingOpts?.expressionOverride ?? FACE_TOKENS.moodToExpression[actingOpts?.mood ?? 'neutral'];
 
-    // Smooth Pose Crossfade (0.25s = ~7-8 frames @ 30fps, easeInOutCubic) when switching actions sequentially
-    let effectivePose = pose;
-    if (actingOpts) {
-      const f = actingOpts.frame;
-      const fps = Math.max(1, actingOpts.fps || 30);
-      const isSeq = this.lastAppliedPose !== null && f >= this.lastAppliedFrame && f - this.lastAppliedFrame <= 4;
-      if (!isSeq) {
-        this.crossfadeFromPose = null;
-      } else if (this.lastAppliedPose && pose.action !== this.lastAppliedPose.action) {
-        this.crossfadeFromPose = { ...this.lastAppliedPose };
-        this.crossfadeStartFrame = f;
-        this.crossfadeDurationFrames = Math.max(5, Math.min(10, Math.round(fps * 0.25)));
-      }
-      if (this.crossfadeFromPose) {
-        const rawT = (f - this.crossfadeStartFrame + 1) / Math.max(1, this.crossfadeDurationFrames);
-        if (rawT >= 1) {
-          this.crossfadeFromPose = null;
-        } else {
-          const u = Math.max(0, Math.min(1, rawT));
-          const easeInOutCubic = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
-          effectivePose = blendActorPoses(this.crossfadeFromPose, pose, easeInOutCubic);
-        }
-      }
-      this.lastAppliedPose = { ...effectivePose };
-      this.lastAppliedFrame = f;
-    }
+    // Pure stateless pose evaluation (GĐ1 / R9): never depend on mutable prior-frame
+    // call history so direct random-access evaluate(t) matches sequential playback bit-for-bit.
+    const effectivePose = pose;
     pose = effectivePose;
 
     let squashScale = new THREE.Vector3(1, 1, 1);
@@ -1822,25 +1822,35 @@ export class Actor3DRig {
     const walkWeight = THREE.MathUtils.clamp(inter?.walkWeight ?? 0, 0, 1) * (1 - postureLock);
     const walkPhase = inter?.walkPhaseRad ?? 0;
 
-    // Seated pelvis alignment: snap pelvis accurately onto seatHeightNative (+0.036 native hip cushion thickness)
-    // so actor NEVER floats in mid-air or sinks through the chair/sofa slab!
+    // Capsule-Noodle (@RicksClips3000) lively cartoon squash & stretch response (computed before pelvis Y for exact world-contact compensation)
+    squashScale.set(
+      1 + (squashScale.x - 1) * 1.28,
+      1 + (squashScale.y - 1) * 1.28,
+      1 + (squashScale.z - 1) * 1.28
+    );
+    const effectiveHeightScaleY = Math.max(0.25, this.spec.height_ch * squashScale.y);
+
+    // Seated pelvis alignment: biomechanical hip descent contacts cushion cleanly by sitBlend=0.48
+    // while torso & arms finish settling across [0.48..1.0], compensating for squashScale.y so buttSeatGap <= 0.015m!
     const legLen = TOKENS.limb.legLength * this.spec.body.scale[1];
     const defaultSeatedPelvisY = Math.max(
       TOKENS.limb.footHeight + legLen * 0.42,
       pose.pelvisY - legLen * 0.42
     );
+    const rootScaleY = Math.max(0.25, this.root.scale.y || 1);
     const targetSeatedPelvisY =
       typeof inter?.seatHeightNative === 'number' && Number.isFinite(inter.seatHeightNative)
         ? Math.max(
-            TOKENS.limb.footHeight + legLen * 0.25,
-            inter.seatHeightNative / Math.max(0.25, this.spec.height_ch) + 0.044
+            TOKENS.limb.footHeight + legLen * 0.20,
+            inter.seatHeightNative / effectiveHeightScaleY + 0.020 / (effectiveHeightScaleY * rootScaleY)
           )
         : defaultSeatedPelvisY;
+    const sitHeightAlpha = THREE.MathUtils.smoothstep(sitBlend, 0.0, 0.48);
     const walkBounce = walkWeight * (Math.abs(Math.cos(walkPhase)) * 0.032 - 0.01);
     let effectivePelvisY =
-      THREE.MathUtils.lerp(pose.pelvisY, targetSeatedPelvisY, sitBlend) + walkBounce;
+      THREE.MathUtils.lerp(pose.pelvisY, targetSeatedPelvisY, sitHeightAlpha) + walkBounce;
 
-    // Apply additional Phase 1 posture height offsets cleanly
+    // Apply additional posture height offsets cleanly
     if (kneelBlend > 0) {
       const kneelY = TOKENS.limb.footHeight + legLen * 0.48;
       effectivePelvisY = THREE.MathUtils.lerp(effectivePelvisY, kneelY, kneelBlend);
@@ -1850,8 +1860,16 @@ export class Actor3DRig {
       effectivePelvisY = THREE.MathUtils.lerp(effectivePelvisY, crouchY, crouchBlend);
     }
     if (lieBlend > 0) {
-      const lieY = TOKENS.limb.footHeight + 0.14;
-      effectivePelvisY = THREE.MathUtils.lerp(effectivePelvisY, lieY, lieBlend);
+      // GĐ2 / R19: Use exact bed mattress surface elevation when lying on a bed (0.000m penetration, flush contact!)
+      const lieY =
+        typeof inter?.bedSurfaceNative === 'number' && Number.isFinite(inter.bedSurfaceNative)
+          ? Math.max(
+              TOKENS.limb.footHeight + 0.14,
+              inter.bedSurfaceNative / effectiveHeightScaleY + 0.015
+            )
+          : TOKENS.limb.footHeight + 0.14;
+      const lieHeightAlpha = THREE.MathUtils.smoothstep(lieBlend, 0.0, 0.48);
+      effectivePelvisY = THREE.MathUtils.lerp(effectivePelvisY, lieY, lieHeightAlpha);
     }
     if (rideBlend > 0) {
       const rideY = TOKENS.limb.footHeight + legLen * 0.62;
@@ -1860,14 +1878,10 @@ export class Actor3DRig {
 
     // Shift hips gently back over seat center when sitting so knees clear front chair edge cleanly
     const seatedBackZ = (pose.pelvisOffsetZ ?? 0) * (1 - sitBlend) - sitBlend * 0.055;
-    const effectivePelvisPitchX = (pose.pelvisPitchX ?? 0) * (1 - sitBlend) + (inter?.pelvisPitchX ?? 0) - lieBlend * Math.PI * 0.48;
-
-    // Capsule-Noodle (@RicksClips3000) lively cartoon squash & stretch response
-    squashScale.set(
-      1 + (squashScale.x - 1) * 1.28,
-      1 + (squashScale.y - 1) * 1.28,
-      1 + (squashScale.z - 1) * 1.28
-    );
+    const lieMode = inter?.lieMode ?? 'supine';
+    const liePitchX = lieMode === 'prone' ? lieBlend * Math.PI * 0.48 : -lieBlend * Math.PI * 0.48;
+    const lieRollZ = lieMode === 'side' ? lieBlend * Math.PI * 0.46 : 0;
+    const effectivePelvisPitchX = (pose.pelvisPitchX ?? 0) * (1 - sitBlend) + (inter?.pelvisPitchX ?? 0) + liePitchX;
 
     this.squashRoot.scale.set(
       this.spec.height_ch * squashScale.x,
@@ -1880,7 +1894,26 @@ export class Actor3DRig {
       effectivePelvisY,
       seatedBackZ
     );
-    this.pelvisGroup.rotation.set(effectivePelvisPitchX, 0, 0);
+    this.pelvisGroup.rotation.set(effectivePelvisPitchX, 0, lieRollZ);
+
+    // Update deterministic deformable blanket cover mesh (GĐ2 / R20)
+    const blanketCov = THREE.MathUtils.clamp(inter?.blanketCoverage01 ?? 0, 0, 1);
+    const breathPhase = inter?.sleepBreathPhase ?? 0;
+    const breathWave = breathPhase > 0 ? Math.sin(breathPhase) * 0.025 : 0;
+    if (blanketCov > 0.02) {
+      if (this.blanketCoverGroup.parent !== this.pelvisGroup) {
+        this.pelvisGroup.add(this.blanketCoverGroup);
+      }
+      this.blanketCoverGroup.visible = true;
+      const lenScale = THREE.MathUtils.lerp(0.25, 1.05, blanketCov);
+      this.blanketCoverMesh.scale.set(1.0 + breathWave, lenScale, 1.0 + breathWave * 1.6);
+      this.blanketCoverMesh.position.set(0, THREE.MathUtils.lerp(-0.48, 0.04, blanketCov), 0.14 + breathWave * 0.4);
+    } else {
+      this.blanketCoverGroup.visible = false;
+      if (this.blanketCoverGroup.parent === this.pelvisGroup) {
+        this.pelvisGroup.remove(this.blanketCoverGroup);
+      }
+    }
 
     const torsoLeanExtra = (inter?.torsoLeanX ?? 0) + crouchBlend * 0.30 + kneelBlend * 0.10;
     const torsoYawExtra = inter?.torsoYawY ?? 0;
@@ -1890,6 +1923,7 @@ export class Actor3DRig {
       pose.bodyYaw * idleBodyDamp + torsoYawExtra + walkWeight * Math.sin(walkPhase) * 0.07,
       pose.bodyTiltZ * idleBodyDamp
     );
+    this.torsoGroup.scale.set(1 + breathWave * 0.8, 1, 1 + breathWave * 1.2);
 
     const headNodExtra = (inter?.headNodX ?? 0) - crouchBlend * 0.18 + lieBlend * 0.10;
     const headTurnExtra = inter?.headTurnY ?? 0;

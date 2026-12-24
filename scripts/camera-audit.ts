@@ -11,7 +11,7 @@ import { buildSceneFromSpec } from '../studio-core/src/engine/scene/SceneBuilder
 import { CAMERA_TOKENS } from '../studio-core/src/tokens/camera.tokens';
 import { CH_METERS } from '../studio-core/src/world/coords';
 import { measureMinClearance } from '../studio-core/src/world/rasterizer';
-import { projectWorldPoint } from '../src/camera/coords';
+import { projectWorldPoint } from '../studio-core/src/camera/coords';
 
 export interface LegacyCameraAuditRow {
   readonly sceneId: string;

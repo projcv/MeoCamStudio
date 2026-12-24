@@ -14,7 +14,7 @@ import { generateDeterministicTimings } from './timingsGenerator';
 import { buildFullShotPlan, buildShortShotPlans } from './planner';
 import { formatQaReportMarkdown, runNineGateQa } from './qaEngine';
 import { buildReleasePackage } from './packager';
-import { ALL_SCENE_SPECS_V3 } from '../src/scene/specs';
+import { ALL_SCENE_SPECS_V3 } from '../studio-core/src/scene/specs';
 import { CHARACTER_PRESETS } from '../studio-core/src/content/characters/presets';
 import { checkFaceReadabilitySpec } from '../studio-core/src/engine/face/FaceRig3D';
 import {

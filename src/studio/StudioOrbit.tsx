@@ -8,7 +8,7 @@
 
 import React from 'react';
 import { Camera, Eye, Box } from 'lucide-react';
-import type { StudioViewMode } from '../scene/camVolume';
+import type { StudioViewMode } from '../../studio-core/src/scene/camVolume';
 
 export interface StudioOrbitModeBarProps {
   readonly mode: StudioViewMode;

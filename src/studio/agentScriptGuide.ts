@@ -16,7 +16,7 @@ import {
   type CameraIntent,
   type MoodType,
 } from '../../studio-core/src/tokens/tokens';
-import { ALL_SCENE_SPECS_V3 } from '../scene/specs';
+import { ALL_SCENE_SPECS_V3 } from '../../studio-core/src/scene/specs';
 import {
   ASSET_LIBRARY_CATEGORIES,
   mergeAssetCatalog,
@@ -916,6 +916,75 @@ const VERB_GUIDE_DETAILS: Readonly<
   toss_items: {
     syntax: 'toss_items(prop_lawn_chair)',
     descriptionVi: 'Vung hai tay tung mưa tờ tiền/vật phẩm 3D bay xoay quanh nhân vật',
+  },
+  // GĐ2 Universal Daily-Life, Bed & Container Verbs (17)
+  climb_onto: {
+    syntax: 'climb_onto(bed)',
+    descriptionVi: 'Trèo lên giường, phản gỗ hoặc bề mặt nâng cao theo chuyển tiếp nhiều bước tự nhiên',
+  },
+  get_off: {
+    syntax: 'get_off(bed)',
+    descriptionVi: 'Ngồi dậy ra mép giường/bề mặt rồi bước chân xuống sàn an toàn',
+  },
+  turn_over: {
+    syntax: 'turn_over(side)',
+    descriptionVi: 'Trở mình khi đang nằm (ngửa supine, nghiêng side, hoặc sấp prone)',
+  },
+  cover: {
+    syntax: 'cover(blanket)',
+    descriptionVi: 'Kéo chăn đắp lên thân trên khi đang nằm nghỉ trên giường',
+  },
+  uncover: {
+    syntax: 'uncover(blanket)',
+    descriptionVi: 'Hất/vén chăn ra khỏi người trước khi ngồi dậy hoặc đứng lên',
+  },
+  wear: {
+    syntax: 'wear(hat)',
+    descriptionVi: 'Đội hoặc mặc vật phẩm/phụ kiện lên người',
+  },
+  take_off: {
+    syntax: 'take_off(hat)',
+    descriptionVi: 'Tháo hoặc cởi phụ kiện/vật phẩm đang đeo trên người',
+  },
+  open: {
+    syntax: 'open(door)',
+    descriptionVi: 'Mở cửa, nắp hộp, ngăn kéo hoặc vật chứa trong bối cảnh',
+  },
+  close: {
+    syntax: 'close(door)',
+    descriptionVi: 'Đóng cửa, nắp hộp, ngăn kéo hoặc vật chứa trong bối cảnh',
+  },
+  put_in: {
+    syntax: 'put_in(box)',
+    descriptionVi: 'Bỏ đạo cụ đang cầm vào bên trong vật chứa hoặc ngăn tủ',
+  },
+  take_out: {
+    syntax: 'take_out(box)',
+    descriptionVi: 'Lấy đạo cụ từ bên trong vật chứa hoặc ngăn tủ ra tay',
+  },
+  switch: {
+    syntax: 'switch(lamp)',
+    descriptionVi: 'Bật hoặc tắt công tắc đèn, quạt hoặc thiết bị trong phòng',
+  },
+  close_eyes: {
+    syntax: 'close_eyes()',
+    descriptionVi: 'Nhắm mắt và giữ trạng thái nhắm xuyên suốt các shot tiếp theo cho tới khi mở mắt',
+  },
+  open_eyes: {
+    syntax: 'open_eyes()',
+    descriptionVi: 'Mở mắt trở lại bình thường sau khi nhắm mắt hoặc thức giấc',
+  },
+  sleep: {
+    syntax: 'sleep()',
+    descriptionVi: 'Ngủ yên với mí mắt nhắm kín và nhịp thở ngực chậm đều',
+  },
+  wake_up: {
+    syntax: 'wake_up()',
+    descriptionVi: 'Thức giấc, mở mắt và tỉnh táo trở lại trên giường hoặc ghế',
+  },
+  lean_on: {
+    syntax: 'lean_on(counter)',
+    descriptionVi: 'Tựa vai/khuỷu tay thư thái lên quầy, bàn hoặc vách tường',
   },
 };
 

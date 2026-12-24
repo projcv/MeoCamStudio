@@ -4,16 +4,16 @@ import * as THREE from 'three';
 import { describe, it, expect } from 'vitest';
 import { CAMERA_TOKENS } from '../../studio-core/src/tokens/camera.tokens';
 import { rasterizeScene } from '../../studio-core/src/world/rasterizer';
-import { getCameraPresetById, CAMERA_PRESETS } from '../../src/camera/presets';
-import { evaluateCameraGates } from '../../src/camera/qa/cameraGates';
-import { buildSceneV3 } from '../../src/scene/buildScene';
-import { createScaledActorMannequin } from '../../src/camera/subjects';
-import { applySolvedShotAtFrame } from '../../src/engine/CameraRig3D';
+import { getCameraPresetById, CAMERA_PRESETS } from '../../studio-core/src/camera/presets';
+import { evaluateCameraGates } from '../../studio-core/src/camera/qa/cameraGates';
+import { buildSceneV3 } from '../../studio-core/src/scene/buildScene';
+import { createScaledActorMannequin } from '../../studio-core/src/camera/subjects';
+import { applySolvedShotAtFrame } from '../../studio-core/src/camera/applySolvedShot';
 import {
   DEV_CAMERA_LOGIC_DEMO_SPECS,
   evaluateShotRunnerAtFrame,
   solveSequenceSchedule,
-} from '../../src/engine/ShotRunner';
+} from '../../studio-core/src/engine/ShotRunner';
 
 describe('K10 — Camera V3 Full Gate Suite (K-G1…K-G12)', () => {
   it('enforces strict preset ID lookup (Rule 5) and exposes >= 16 presets (4 UI slots + 12 cinematic)', () => {

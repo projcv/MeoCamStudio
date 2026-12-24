@@ -18,11 +18,11 @@ import {
   SCENE_CATEGORIES,
   type SceneCategoryId,
 } from '../../studio-core/src/tokens/scene.tokens';
-import type { ExteriorBiome, SceneKind, TimeOfDayV3 } from '../scene/SceneSpec';
-import { ALL_SCENE_SPECS_V3, getSceneSpecV3 } from '../scene/specs';
-import type { StudioViewMode } from '../scene/camVolume';
-import { CAMERA_PRESETS, UI_SLOT_PRESETS } from '../camera/presets';
-import type { AspectPreset } from '../camera/solveShot';
+import type { ExteriorBiome, SceneKind, TimeOfDayV3 } from '../../studio-core/src/scene/SceneSpec';
+import { ALL_SCENE_SPECS_V3, getSceneSpecV3 } from '../../studio-core/src/scene/specs';
+import type { StudioViewMode } from '../../studio-core/src/scene/camVolume';
+import { CAMERA_PRESETS, UI_SLOT_PRESETS } from '../../studio-core/src/camera/presets';
+import type { AspectPreset } from '../../studio-core/src/camera/solveShot';
 import { StudioOrbitModeBar } from '../studio/StudioOrbit';
 import {
   INTERACTIVE_PROP_CATALOG,

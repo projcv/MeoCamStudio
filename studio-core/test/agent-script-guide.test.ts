@@ -74,7 +74,7 @@ describe('Agent Script Guide, Runtime Manifest & Script-to-Plan Pipeline', () =>
       voiceProfiles: voiceProfilesJson,
     });
     expect(data.props.length).toBe(38);
-    expect(data.verbs.length).toBe(60);
+    expect(data.verbs.length).toBe(77);
     expect(data.cameras.length).toBe(9);
     expect(data.objects3d.length).toBeGreaterThanOrEqual(118);
     expect(data.scenes.length).toBeGreaterThanOrEqual(17);
@@ -206,8 +206,8 @@ highlights:
   });
 
   it('validates all 36 canonical 3D scenes and parses War, Prehistoric & Ocean scripts with zero errors', async () => {
-    const { ALL_SCENE_SPECS_V3 } = await import('../../src/scene/specs');
-    const { validateSceneSpecV3 } = await import('../../src/scene/SceneSpec');
+    const { ALL_SCENE_SPECS_V3 } = await import('../src/scene/specs');
+    const { validateSceneSpecV3 } = await import('../src/scene/SceneSpec');
     expect(ALL_SCENE_SPECS_V3).toHaveLength(37);
     for (const sceneSpec of ALL_SCENE_SPECS_V3) {
       expect(validateSceneSpecV3(sceneSpec).valid, `scene ${sceneSpec.id} must validate`).toBe(true);
@@ -256,7 +256,7 @@ highlights:
   });
 
   it('keeps Code and AI Director SKILL prompt 100% in sync across all runtime enums and catalogs', async () => {
-    const { ALL_SCENE_SPECS_V3 } = await import('../../src/scene/specs');
+    const { ALL_SCENE_SPECS_V3 } = await import('../src/scene/specs');
     const ws = createDefaultProjectWorkspace();
     const runtime = buildRuntimePackManifest(BASE_MANIFEST, ws);
     const promptMd = buildAgentScriptPromptMarkdown({

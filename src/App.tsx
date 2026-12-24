@@ -113,9 +113,9 @@ import {
 } from './studio/agentScriptGuide';
 import type { InteractivePropMeta } from '../studio-core/src/packs/storytelling/propCatalog';
 import type { CharacterActionMode, CharacterWorkshopSpec } from '../studio-core/src/character';
-import type { TimeOfDayV3 } from './scene/SceneSpec';
-import { UI_SLOT_PRESETS } from './camera/presets';
-import { getSceneSpecV3 } from './scene/specs';
+import type { TimeOfDayV3 } from '../studio-core/src/scene/SceneSpec';
+import { UI_SLOT_PRESETS } from '../studio-core/src/camera/presets';
+import { getSceneSpecV3 } from '../studio-core/src/scene/specs';
 import { useStudioTheme } from './studio/theme';
 
 type ActiveDrawer = 'none' | 'project' | 'character' | 'scene' | 'script' | 'voice' | 'qa' | 'export';

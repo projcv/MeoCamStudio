@@ -6,7 +6,7 @@ import { ASSET_SIDECARS } from '../studio-core/src/engine/interaction/anchors';
 import { assertContact, evaluateInteractionSequence } from '../studio-core/src/engine/interaction/verbs';
 import { checkFastActionBudget, quantizeFrame } from '../studio-core/src/engine/style/quantize';
 import { getCharacterSpecById } from '../studio-core/src/content/characters/presets';
-import { getSceneSpecV3 } from '../src/scene/specs';
+import { getSceneSpecV3 } from '../studio-core/src/scene/specs';
 import type {
   AudioCatalog,
   PackManifest,

@@ -1,320 +1,495 @@
 /**
- * K3 — DETERMINISTIC SHOT SOLVER (`solveShot`)
- * Pure functional solver: (ShotSpec, SceneSpecV3/BuiltSceneV3) -> SolvedShot
- * Pipeline:
- *   1. Validate ShotSpec via Zod (strict scene/mark lookup, zero fallback)
- *   2. Resolve subjects & metric anchors (K2)
- *   3. Compute region height/width, scale distance (handling 16:9 & 9:16 width!), ideal azimuth/elevation
- *   4. Run K5 collision & cutaway fallback solver (0.35m clearance + clear LOS + 180°/30° constraints)
- *   5. Solve exact look-at target T via K1 iterative `solveTargetForScreenPoint` with lead room & eye/headroom calibration
- *   6. Generate K6 camera move keyframes & validate smoothness (K-G8)
- *   7. Run K4 framing validator (K-G1, K-G2, K-G3, K-G5)
+ * K3 — PURE DETERMINISTIC SHOT SOLVER (`solveShot`)
+ * Solves camera position C, lookAt target T, vertical FOV, roll, collision avoidance (K5),
+ * framing checks (K4), and full per-frame keyframes (K6) for BOTH 16:9 and 9:16 independently!
+ * Guarantees: identical (ShotSpec, aspect, seed) -> identical `keyframeHash` (K-G11).
  */
 
 import * as THREE from 'three';
-import { ShotSpecSchema, type ShotSpec, type ShotSpecInput } from './ShotSpec';
-import { CAMERA_TOKENS } from './camera.tokens';
+import { CAMERA_TOKENS } from '../tokens/camera.tokens';
+import { getSceneSpecV3 } from '../scene/specs';
+import type { SceneSpecV3 } from '../scene/SceneSpec';
 import {
-  distanceForScale,
-  posFromOrbit,
-  resolveFovForScaleAndLens,
-  solveTargetForScreenPoint,
-  basis,
+  add3,
   axisSide,
+  dist3,
+  distanceForFraming,
+  posFromOrbit,
+  projectWorldPoint,
+  scale3,
+  solveLookAtTargetForScreenPoint,
+  type Vec3,
 } from './coords';
-import { resolveShotSubjects, type SubjectAnchorWorld } from './subjects';
-import { resolveCameraCollision, type CollisionResolveResult } from './collision';
+import { ShotSpecSchema, type ShotSpec } from './ShotSpec';
 import {
-  generateCameraMoveTrack,
-  validateCameraMoveTrack,
-  hashCameraKeyframes,
-  type CameraKeyframe,
-  type MoveValidationResult,
-} from './moves';
-import { validateShotFraming, type FramingValidationReport } from './validate/framing';
-import { buildSceneV3, type BuiltSceneV3 } from '../scene/build/buildSceneV3';
+  resolveFocusPoint,
+  resolveSubjectAnchors,
+  type SubjectAnchors,
+} from './subjects';
+import { resolveCameraCollision, type CollisionResolution } from './collision';
+import { validateShotFraming, type FramingCheckResult } from './validate/framing';
+import { auditMoveKinematics, generateMoveKeyframes, type MoveKinematicsAudit, type ShotKeyframe } from './moves';
 
-export interface SolveShotOptions {
-  readonly builtScene?: BuiltSceneV3;
-  readonly seed?: number;
-  readonly prevShotAzimuthDeg?: number;
+export type AspectPreset = '16:9' | '9:16';
+
+export function aspectRatioFromPreset(aspect: AspectPreset | number): number {
+  if (typeof aspect === 'number') return aspect;
+  return aspect === '9:16' ? 9 / 16 : 16 / 9;
 }
 
 export interface SolvedShot {
-  readonly spec: ShotSpec;
+  readonly shotId: string;
+  readonly sceneId: string;
   readonly aspect: number;
-  readonly C: THREE.Vector3;
-  readonly T: THREE.Vector3;
+  readonly aspectLabel: AspectPreset;
+  readonly C: Vec3;
+  readonly T: Vec3;
   readonly fov: number;
   readonly roll: number;
-  readonly cutaway: readonly string[];
-  readonly azimuthWorldDeg: number;
-  readonly keyframes: readonly CameraKeyframe[];
+  readonly focusPoint: Vec3;
+  readonly subjects: Readonly<Record<string, SubjectAnchors>>;
+  readonly cutawayWalls: readonly string[];
+  readonly collision: CollisionResolution;
+  readonly framing: FramingCheckResult;
+  readonly sampleFramingPassed: boolean;
+  readonly kinematics: MoveKinematicsAudit;
+  readonly keyframes: readonly ShotKeyframe[];
   readonly keyframeHash: string;
-  readonly primarySubject: SubjectAnchorWorld;
-  readonly focusPointWorld: THREE.Vector3;
-  readonly subjects: ReadonlyMap<string, SubjectAnchorWorld>;
-  readonly collision: CollisionResolveResult;
-  readonly framing: FramingValidationReport;
-  readonly moveValidation: MoveValidationResult;
-  readonly pass: boolean;
-  readonly errors: readonly string[];
 }
 
-/**
- * Solves a declarative ShotSpec deterministically into exact camera poses, cutaway list,
- * per-frame keyframe track, and K-G1..K-G8 validation reports.
- */
-export function solveShot(shotInput: ShotSpecInput, options?: SolveShotOptions): SolvedShot {
-  const spec = ShotSpecSchema.parse(shotInput);
-  const ownedScene = !options?.builtScene;
-  const builtScene = options?.builtScene ?? buildSceneV3(spec.scene, spec.time, options?.seed);
+function hashKeyframes(kfs: readonly ShotKeyframe[], cutaway: readonly string[]): string {
+  let h = 0x811c9dc5;
+  const s =
+    cutaway.join(',') +
+    '|' +
+    kfs
+      .map(
+        (k) =>
+          `${k.frame}:${k.pos[0].toFixed(4)},${k.pos[1].toFixed(4)},${k.pos[2].toFixed(4)}>` +
+          `${k.target[0].toFixed(4)},${k.target[1].toFixed(4)},${k.target[2].toFixed(4)}@${k.fov.toFixed(2)}`
+      )
+      .join(';');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
 
-  try {
-    const aspect = CAMERA_TOKENS.aspects[spec.constraints.aspect];
-    const subjects = resolveShotSubjects(builtScene.spec, spec.subjects, options?.seed);
-    const primary = subjects.get(spec.focus.primary);
-    if (!primary) {
-      throw new Error(
-        `[solveShot] Primary focus "${spec.focus.primary}" not found in subjects of shot "${spec.shot_id}".`
-      );
-    }
-    const secondary = spec.focus.secondary ? subjects.get(spec.focus.secondary) : undefined;
+function resolveBaseFov(shot: ShotSpec): { baseFov: number; minFov: number; maxFov: number } {
+  const scaleTok = CAMERA_TOKENS.scales[shot.scale];
+  const lensTok = CAMERA_TOKENS.lenses[shot.lens];
+  const [sMin, sMax] = scaleTok.fovRangeDeg;
+  let baseFov = shot.fov_override ?? scaleTok.defaultFovDeg;
+  // Blend lens preference while strictly staying inside scale's FOV range (K-G12)
+  if (!shot.fov_override) {
+    baseFov = Math.max(sMin, Math.min(sMax, (scaleTok.defaultFovDeg + lensTok.defaultFov) * 0.5));
+  } else {
+    baseFov = Math.max(sMin, Math.min(sMax, baseFov));
+  }
+  return {
+    baseFov: Number(baseFov.toFixed(2)),
+    minFov: sMin,
+    maxFov: Math.min(sMax + CAMERA_TOKENS.collision.maxFovBoostDeg, lensTok.maxFov + 8),
+  };
+}
 
-    const scaleCfg = CAMERA_TOKENS.scales[spec.scale];
-    const baseFov = resolveFovForScaleAndLens(
-      spec.scale,
-      spec.lens,
-      spec.constraints.explicitFov
-    );
+function computeCalibratedScreenPos(params: {
+  shot: ShotSpec;
+  camPos: Vec3;
+  fovDeg: number;
+  aspect: number;
+  focusPoint: Vec3;
+  primarySubject?: SubjectAnchors;
+}): { screenX: number; screenY: number } {
+  const { shot, camPos, fovDeg, aspect, focusPoint, primarySubject } = params;
+  const scaleTok = CAMERA_TOKENS.scales[shot.scale];
+  let screenX = shot.framing.screen_x;
+  let screenY = shot.framing.screen_y_eye;
 
-    // Determine target focus point & framing region height/width
-    let regionHeightM = primary.totalHeightM * (scaleCfg.regionY[1] - scaleCfg.regionY[0]);
-    let regionWidthM = primary.widthM * 1.15;
-    let focusPointWorld = primary.eyePos.clone();
-
-    if (spec.focus.type === 'two_shot' && secondary) {
-      const midBase = primary.basePos.clone().add(secondary.basePos).multiplyScalar(0.5);
-      const spanXZ = primary.basePos.distanceTo(secondary.basePos);
-      regionWidthM = Math.max(1.3, spanXZ + primary.widthM * 1.25);
-      regionHeightM = Math.max(regionHeightM, primary.totalHeightM * 0.75);
-      focusPointWorld = midBase.add(new THREE.Vector3(0, primary.eyePos.y * 0.88, 0));
-    } else if (spec.focus.type === 'ots' && secondary) {
-      // OTS: focus on primary (listener/speaker), positioned behind secondary's shoulder
-      focusPointWorld = primary.eyePos.clone();
-      regionWidthM = Math.max(primary.widthM * 1.35, 0.72);
-    } else if (spec.focus.type === 'prop') {
-      regionHeightM = Math.max(0.28, primary.totalHeightM);
-      regionWidthM = Math.max(0.28, primary.widthM);
-      focusPointWorld = primary.eyePos.clone();
-    } else if (spec.focus.type === 'scene') {
-      // Scene establishing: frame room architecture + primary stage mark
-      regionHeightM = Math.min(2.6, Math.max(1.9, builtScene.spec.dimsReal.h * 0.72));
-      regionWidthM = Math.min(4.2, builtScene.spec.dimsReal.w * 0.75);
-      focusPointWorld = primary.basePos
-        .clone()
-        .add(new THREE.Vector3(0, 1.25, 0));
-    } else {
-      // Single character subject framing
-      if (scaleCfg.eyeYRange) {
-        focusPointWorld = primary.eyePos.clone();
-      } else {
-        const midFrac = (scaleCfg.regionY[0] + scaleCfg.regionY[1]) * 0.5;
-        focusPointWorld = primary.basePos
-          .clone()
-          .add(new THREE.Vector3(0, primary.totalHeightM * midFrac, 0));
+  if (primarySubject) {
+    // 1. Lead room check: determine which horizontal direction the subject faces in camera view
+    if (shot.framing.lead_room) {
+      const roughT = focusPoint;
+      const pEye = projectWorldPoint({ point: primarySubject.face, camPos, target: roughT, vfovDeg: fovDeg, aspect });
+      const pAhead = projectWorldPoint({
+        point: add3(primarySubject.face, scale3(primarySubject.forward, 0.5)),
+        camPos,
+        target: roughT,
+        vfovDeg: fovDeg,
+        aspect,
+      });
+      const dx = pAhead.sx - pEye.sx;
+      if (dx > 0.03) {
+        // Looking right -> place subject on left third (<= 0.42)
+        screenX = Math.min(screenX, aspect < 1 ? 0.42 : 0.40);
+      } else if (dx < -0.03) {
+        // Looking left -> place subject on right third (>= 0.58)
+        screenX = Math.max(screenX, aspect < 1 ? 0.58 : 0.60);
       }
     }
 
-    // Exact camera distance accounting for BOTH vertical fill & horizontal width (critical for 9:16!)
-    let idealDistM = distanceForScale({
-      regionHeightM,
-      regionWidthM,
-      fill: scaleCfg.fill,
-      widthFill: spec.focus.type === 'two_shot' ? 0.78 : 0.72,
-      vfovDeg: baseFov,
-      aspect,
-    });
+    // 2. Exact eye-line & headroom calibration so BOTH eyeY in [0.28, 0.40] and headroom in [0.04, 0.14]
+    const d = Math.max(0.35, dist3(camPos, primarySubject.face));
+    const Fh = 2 * d * Math.tan((fovDeg * Math.PI) / 360);
+    const crownAboveEye = Math.max(0.05, primarySubject.crown[1] - primarySubject.face[1]);
+    const crownDeltaFrac = crownAboveEye / Math.max(0.2, Fh);
 
-    // For head/portrait scales (MS/MCU/CU), ensure frameH is tall enough so crown-to-eye fits within (maxEyeY - minHeadroom)
-    if (
-      (spec.focus.type === 'subject' || spec.focus.type === 'ots') &&
-      scaleCfg.eyeYRange &&
-      scaleCfg.headroomRange
-    ) {
-      const crownAboveEyeM = Math.max(0.15, primary.crownPos.y - primary.eyePos.y);
-      const maxAllowableCrownFrac = (scaleCfg.eyeYRange[1] - 0.02) - (scaleCfg.headroomRange[0] + 0.02);
-      const minFrameH = crownAboveEyeM / Math.max(0.15, maxAllowableCrownFrac);
-      const minDistForHeadroom =
-        minFrameH / (2 * Math.tan(((baseFov * 0.5) * Math.PI) / 180));
-      idealDistM = Math.max(idealDistM, minDistForHeadroom);
+    if (scaleTok.enforceEyeLine) {
+      const minEyeForHeadroom = 0.055 + crownDeltaFrac;
+      const maxEyeForHeadroom = 0.125 + crownDeltaFrac;
+      const lo = Math.max(CAMERA_TOKENS.framing.eyeLineRange[0] + 0.01, minEyeForHeadroom);
+      const hi = Math.min(CAMERA_TOKENS.framing.eyeLineRange[1] - 0.01, maxEyeForHeadroom);
+      if (lo <= hi) {
+        screenY = Math.max(lo, Math.min(hi, screenY));
+      } else {
+        screenY = Math.max(0.29, Math.min(0.39, (minEyeForHeadroom + maxEyeForHeadroom) * 0.5));
+      }
+    } else if (shot.scale === 'WS' || shot.scale === 'MWS') {
+      // Keep feet & crown nicely centered with comfortable headroom
+      const focusAboveFeet = focusPoint[1] - primarySubject.pos[1];
+      const halfHeightFrac = (primarySubject.heightM * 0.5) / Math.max(0.2, Fh);
+      const crownFrac = (primarySubject.crown[1] - focusPoint[1]) / Math.max(0.2, Fh);
+      const idealFocusY = Math.max(0.26 + crownFrac, Math.min(0.55, 0.5 - (focusAboveFeet / primarySubject.heightM - 0.5) * halfHeightFrac * 2));
+      screenY = Math.max(0.24, Math.min(0.62, idealFocusY));
+    } else if (shot.scale === 'EWS') {
+      screenY = Math.max(0.34, Math.min(0.56, screenY));
     }
+  }
 
-    // Keep establishing scene shots reasonably scoped inside real room size
-    if (spec.focus.type === 'scene') {
-      const roomSpan = Math.min(builtScene.spec.dimsReal.d, builtScene.spec.dimsReal.w);
-      idealDistM = Math.min(idealDistM, Math.max(2.2, roomSpan * 0.88));
+  // Clamp focus strictly inside 10% safe area (K-G1)
+  screenX = Math.max(0.16, Math.min(0.84, screenX));
+  screenY = Math.max(0.16, Math.min(0.84, screenY));
+  return { screenX, screenY };
+}
+
+export function solveShot(
+  rawSpec: ShotSpec,
+  options?: {
+    aspect?: AspectPreset | number;
+    sceneSpec?: SceneSpecV3;
+    sceneRoot?: THREE.Object3D;
+  }
+): SolvedShot {
+  const shot = ShotSpecSchema.parse(rawSpec);
+  const spec = options?.sceneSpec ?? getSceneSpecV3(shot.scene);
+  const aspectNum = aspectRatioFromPreset(options?.aspect ?? '16:9');
+  const aspectLabel: AspectPreset = aspectNum < 1 ? '9:16' : '16:9';
+
+  // 1. Resolve all subject anchors (K2)
+  const subjMap = new Map<string, SubjectAnchors>();
+  const subjRecord: Record<string, SubjectAnchors> = {};
+  for (const s of shot.subjects) {
+    const a = resolveSubjectAnchors(spec, s);
+    subjMap.set(s.id, a);
+    subjRecord[s.id] = a;
+  }
+
+  const focusResolved = resolveFocusPoint(spec, shot.focus, subjMap);
+  const focusPoint = focusResolved.point;
+  const isNonActorFocus = shot.focus.startsWith('prop:') || shot.focus.startsWith('mark:');
+  const focusPropId = shot.focus.startsWith('prop:') ? shot.focus.slice(5) : undefined;
+  const primarySubject = isNonActorFocus
+    ? undefined
+    : focusResolved.subject ?? subjMap.values().next().value;
+  const secondaryFocus = shot.secondary_focus
+    ? resolveFocusPoint(spec, shot.secondary_focus, subjMap).point
+    : shot.move?.rack_to_focus
+    ? resolveFocusPoint(spec, shot.move.rack_to_focus, subjMap).point
+    : undefined;
+
+  // 2. Compute scale distance & vertical FOV (K1 + K3)
+  const scaleTok = CAMERA_TOKENS.scales[shot.scale];
+  const { baseFov, minFov, maxFov } = resolveBaseFov(shot);
+  const subjHeightScale = primarySubject?.heightScale ?? 1.0;
+
+  // Height offset modulation for low/eye/high/bird angles
+  let elevationDeg = shot.angle.elevation;
+  if (shot.angle.height === 'low' && elevationDeg > -4) elevationDeg = -10;
+  if (shot.angle.height === 'high' && elevationDeg < 14) elevationDeg = 20;
+  if (shot.angle.height === 'bird' && elevationDeg < 32) elevationDeg = 42;
+
+  const rawDist = distanceForFraming({
+    yLow: scaleTok.yLow,
+    yHigh: scaleTok.yHigh,
+    fill: scaleTok.targetFill,
+    vfovDeg: baseFov,
+    aspect: aspectNum,
+    heightScale: subjHeightScale,
+  });
+  // Compensate vertical pitch foreshortening at high/low elevations so projected fill stays centered on targetFill
+  const elevCos = Math.cos((elevationDeg * Math.PI) / 180);
+  let baseDist = rawDist * Math.max(0.82, elevCos);
+  if (isNonActorFocus) {
+    const focusProp = focusPropId ? spec.props.find((p) => p.id === focusPropId) : undefined;
+    if (focusProp) {
+      // Frame prop bounding box cleanly (~48% of governing frame dimension)
+      const propSpan = Math.max(
+        0.28,
+        Math.min(2.1, Math.max(focusProp.dimsM[0] * 0.9, focusProp.dimsM[1] * 1.2, focusProp.dimsM[2] * 0.9))
+      );
+      const tanHalfV = Math.tan((baseFov * Math.PI) / 360);
+      const governingFactor = aspectNum < 1 ? aspectNum : 1.0;
+      const idealPropDist = propSpan / (0.48 * 2 * tanHalfV * governingFactor);
+      baseDist = Math.max(0.95, Math.min(3.4, idealPropDist));
+    } else {
+      baseDist = Math.max(0.95, rawDist * 0.9);
     }
+  }
 
-    // Ideal camera azimuth relative to primary subject facing
-    let idealAzimuthWorldDeg = primary.facingYawDeg + spec.angle.azimuth;
-    if (spec.focus.type === 'ots' && secondary) {
-      // Place camera slightly behind & to the side of secondary looking toward primary
-      const secToPrim = primary.basePos.clone().sub(secondary.basePos);
-      const lineYawDeg = (Math.atan2(-secToPrim.x, -secToPrim.z) * 180) / Math.PI;
-      const sideSign = spec.axis?.side ?? 1;
-      idealAzimuthWorldDeg = lineYawDeg + sideSign * 20;
-      const sep = Math.max(0.8, secToPrim.length());
-      idealDistM = Math.max(idealDistM, sep + 0.55);
+  // Azimuth θ = ψ + azimuth_rel (Section 2.1)
+  const subjectYaw = primarySubject?.yawDeg ?? 0;
+  let worldAzimuth = subjectYaw + shot.angle.azimuth_rel;
+
+  // Initial camera position C = posFromOrbit(T0, d, θ, φ) (or calibrated OTS over partner's shoulder)
+  let initialC: Vec3;
+  if (shot.angle.ots_shoulder_subject && subjMap.has(shot.angle.ots_shoulder_subject)) {
+    const fgActor = subjMap.get(shot.angle.ots_shoulder_subject)!;
+    const toFgDx = fgActor.pos[0] - focusPoint[0];
+    const toFgDz = fgActor.pos[2] - focusPoint[2];
+    const sepXZ = Math.hypot(toFgDx, toFgDz);
+    if (sepXZ >= 0.35) {
+      // Sightline from focused subject toward foreground shoulder actor + clean shoulder offset
+      const axisAzDeg = (Math.atan2(toFgDx, toFgDz) * 180) / Math.PI;
+      const sideSign = shot.angle.azimuth_rel >= 0 ? 1 : -1;
+      worldAzimuth = axisAzDeg + sideSign * 16;
+      initialC = posFromOrbit(focusPoint, baseDist, worldAzimuth, Math.max(elevationDeg, 3));
+    } else {
+      const sideSign = shot.angle.azimuth_rel >= 0 ? 1 : -1;
+      initialC = add3(
+        add3(fgActor.face, scale3(fgActor.forward, -0.60)),
+        add3(scale3(fgActor.right, 0.30 * sideSign), [0, 0.08, 0])
+      );
     }
+  } else {
+    initialC = posFromOrbit(focusPoint, baseDist, worldAzimuth, elevationDeg);
+  }
 
-    // Axis 180° constraint (K5/K7)
-    let axisConstraint:
-      | { pointA: THREE.Vector3; pointB: THREE.Vector3; side: 1 | -1 }
-      | undefined;
-    if (spec.constraints.respectRule180 && spec.axis?.pair) {
-      const subA = subjects.get(spec.axis.pair[0]);
-      const subB = subjects.get(spec.axis.pair[1]);
-      if (subA && subB) {
-        axisConstraint = {
-          pointA: subA.basePos,
-          pointB: subB.basePos,
-          side: spec.axis.side,
-        };
-        // If ideal azimuth violates requested axis side, mirror azimuth across facing axis
-        const testC = posFromOrbit(
-          focusPointWorld,
-          idealDistM,
-          idealAzimuthWorldDeg,
-          spec.angle.elevation
-        );
-        if (axisSide(subA.basePos, subB.basePos, testC) === -spec.axis.side) {
-          idealAzimuthWorldDeg = primary.facingYawDeg - spec.angle.azimuth;
+  // Clamp camera height cleanly above floor >= 0.42m
+  if (initialC[1] < 0.42) {
+    initialC = [initialC[0], 0.42, initialC[2]];
+  }
+
+  // 3. Enforce 180° axis constraint if declared on shot
+  let axisConstraint:
+    | { readonly A: Vec3; readonly B: Vec3; readonly side: '+' | '-' }
+    | undefined;
+  if (shot.axis && shot.axis.axis_cross === 'none') {
+    const sA = subjMap.get(shot.axis.pair[0]);
+    const sB = subjMap.get(shot.axis.pair[1]);
+    if (sA && sB) {
+      axisConstraint = { A: sA.pos, B: sB.pos, side: shot.axis.side };
+      const wantPos = shot.axis.side === '+';
+      const matchesSide = (pos: Vec3) => {
+        const s = axisSide(sA.pos, sB.pos, pos);
+        return s === 0 || (wantPos ? s > 0 : s < 0);
+      };
+      if (!matchesSide(initialC)) {
+        const sign = shot.angle.azimuth_rel >= 0 ? 1 : -1;
+        const candidates = [
+          subjectYaw - shot.angle.azimuth_rel,
+          subjectYaw + sign * 48,
+          subjectYaw - sign * 48,
+          subjectYaw + sign * 70,
+          subjectYaw - sign * 70,
+        ];
+        for (const candAz of candidates) {
+          const candC = posFromOrbit(focusPoint, baseDist, candAz, elevationDeg);
+          if (matchesSide(candC)) {
+            worldAzimuth = candAz;
+            initialC = candC;
+            break;
+          }
         }
       }
     }
+  }
 
-    // K5 Collision & Cutaway resolution
-    const collision = resolveCameraCollision({
-      builtScene,
-      spec: builtScene.spec,
-      pivot: focusPointWorld,
-      idealDistM,
-      idealAzimuthWorldDeg,
-      idealElevationDeg: spec.angle.elevation,
+  // 4. K5 Collision avoidance (when sceneRoot provided)
+  let finalC = initialC;
+  let finalFov = baseFov;
+  let cutawayWalls: readonly string[] = [...shot.constraints.cutaway];
+  let collision: CollisionResolution = {
+    camPos: finalC,
+    fovDeg: finalFov,
+    azimuthDeg: worldAzimuth,
+    minClearanceM: 1.0,
+    lineOfSightClear: true,
+    stepTaken: 'clear_initial',
+    cutawayWalls,
+    passed: true,
+  };
+
+  if (options?.sceneRoot && shot.constraints.no_clip) {
+    const facePts = primarySubject
+      ? [
+          primarySubject.eyeL,
+          primarySubject.eyeR,
+          primarySubject.nose,
+          primarySubject.crown,
+          primarySubject.chin,
+        ]
+      : undefined;
+    collision = resolveCameraCollision({
+      spec,
+      sceneRoot: options.sceneRoot,
+      initialCamPos: initialC,
+      focusPoint,
+      focusPropId,
+      faceCheckPoints: facePts,
+      baseAzimuthDeg: worldAzimuth,
+      elevationDeg,
+      baseDistanceM: baseDist,
       baseFovDeg: baseFov,
-      scale: spec.scale,
-      minClearanceM: spec.constraints.minClearance,
-      stayInCamVolume: spec.constraints.stayInCamVolume,
-      allowCutaway: spec.constraints.allowCutaway,
+      maxAllowedFovDeg: maxFov,
       axisConstraint,
-      prevShotAzimuthDeg: options?.prevShotAzimuthDeg,
-      respectRule30: spec.constraints.respectRule30,
+      preCutawayWalls: shot.constraints.cutaway,
     });
+    finalC = collision.camPos;
+    finalFov = collision.fovDeg;
+    cutawayWalls = collision.cutawayWalls;
 
-    const C = collision.C.clone();
-    const fov = collision.fovDeg;
-
-    // Determine screenX (incorporating lead room in look direction!) and screenY (calibrating eyeY & headroom)
-    let screenX = spec.framing.screenX;
-    if (spec.framing.leadRoom !== 'none' && spec.focus.type === 'subject') {
-      const { right } = basis(C, focusPointWorld);
-      const lookDotRight = primary.forwardDir.dot(right);
-      if (spec.framing.leadRoom === 'right' || (spec.framing.leadRoom === 'auto' && lookDotRight > 0.15)) {
-        // Looking right -> place subject slightly left of center so >= 8% lead room is on right
-        screenX = Math.min(screenX, 0.5 - CAMERA_TOKENS.framing.leadRoomMinOffset);
-      } else if (spec.framing.leadRoom === 'left' || (spec.framing.leadRoom === 'auto' && lookDotRight < -0.15)) {
-        // Looking left -> place subject slightly right of center so >= 8% lead room is on left
-        screenX = Math.max(screenX, 0.5 + CAMERA_TOKENS.framing.leadRoomMinOffset);
+    // Fine-tune FOV (strictly within allowed scale range) to match K-G3 targetFill at resolved distance & pitch
+    if (primarySubject && shot.scale !== 'EWS') {
+      const regionMid: Vec3 = [
+        primarySubject.pos[0],
+        primarySubject.pos[1] + (scaleTok.yLow + scaleTok.yHigh) * 0.5 * primarySubject.heightM,
+        primarySubject.pos[2],
+      ];
+      const actualDist = dist3(finalC, regionMid);
+      const actualHoriz = Math.hypot(finalC[0] - regionMid[0], finalC[2] - regionMid[2]);
+      const actualCosPitch = Math.max(0.72, actualHoriz / Math.max(0.35, actualDist));
+      const Hreg = Math.max(0.12, (scaleTok.yHigh - scaleTok.yLow) * primarySubject.heightM);
+      const idealTanHalfV = (Hreg * actualCosPitch) / (2 * scaleTok.targetFill * Math.max(0.35, actualDist));
+      const idealFov = (2 * Math.atan(idealTanHalfV) * 180) / Math.PI;
+      if (aspectNum >= 1.0) {
+        finalFov = Number(Math.max(minFov, Math.min(maxFov, idealFov)).toFixed(2));
       }
-    }
-    screenX = Math.max(0.24, Math.min(0.76, screenX));
-
-    let screenY = spec.framing.screenY;
-    if (
-      (spec.focus.type === 'subject' || spec.focus.type === 'ots') &&
-      scaleCfg.eyeYRange &&
-      scaleCfg.headroomRange
-    ) {
-      // Calibrate screenY so BOTH eyeY in [0.28, 0.40] AND crown headroom in [0.04, 0.14]!
-      const dist = Math.max(0.25, C.distanceTo(focusPointWorld));
-      const frameH = 2 * dist * Math.tan(((fov * 0.5) * Math.PI) / 180);
-      const crownAboveEyeFrac = (primary.crownPos.y - primary.eyePos.y) / Math.max(0.1, frameH);
-      const minHead = scaleCfg.headroomRange[0] + 0.015;
-      const maxHead = scaleCfg.headroomRange[1] - 0.015;
-      const minEye = scaleCfg.eyeYRange[0] + 0.01;
-      const maxEye = scaleCfg.eyeYRange[1] - 0.01;
-      // Valid eyeY interval satisfying both eyeY and headroom:
-      const loEye = Math.max(minEye, minHead + crownAboveEyeFrac);
-      const hiEye = Math.min(maxEye, maxHead + crownAboveEyeFrac);
-      if (loEye <= hiEye) {
-        const desiredEye = Math.max(minHead, Math.min(maxHead, spec.framing.headroom)) + crownAboveEyeFrac;
-        screenY = Math.max(loEye, Math.min(hiEye, desiredEye));
-      } else {
-        // Fallback midpoint keeping crown safely inside top margin
-        screenY = Math.max(minEye, Math.min(maxEye, (loEye + hiEye) * 0.5));
-      }
-    } else if (spec.focus.type === 'scene' || spec.focus.type === 'two_shot' || spec.scale === 'WS' || spec.scale === 'EWS') {
-      screenY = Math.max(0.38, Math.min(0.56, spec.framing.screenY));
-    }
-
-    // K1 exact iterative target solver so focusPointWorld lands on (screenX, screenY)
-    const T = solveTargetForScreenPoint(C, focusPointWorld, fov, aspect, screenX, screenY);
-
-    // K6 generate move track & validate smoothness
-    const rackTargetSub = spec.move.targetSubjectId
-      ? subjects.get(spec.move.targetSubjectId)
-      : secondary;
-    const keyframes = generateCameraMoveTrack({
-      spec,
-      baseC: C,
-      baseT: T,
-      baseFov: fov,
-      secondaryTarget: rackTargetSub?.eyePos,
-    });
-    const moveValidation = validateCameraMoveTrack(spec, keyframes);
-    const keyframeHash = hashCameraKeyframes(keyframes);
-
-    // K4 validate framing across 6 sampled frames
-    const framing = validateShotFraming({
-      spec,
-      builtScene,
-      keyframes,
-      primarySubject: primary,
-      focusPointWorld,
-      aspect,
-      cutawayWalls: collision.cutawayWalls,
-    });
-
-    const errors: string[] = [
-      ...(collision.error ? [collision.error] : []),
-      ...framing.errors,
-      ...moveValidation.errors,
-    ];
-
-    return {
-      spec,
-      aspect,
-      C,
-      T,
-      fov,
-      roll: spec.angle.dutch,
-      cutaway: collision.cutawayWalls,
-      azimuthWorldDeg: collision.azimuthWorldDeg,
-      keyframes,
-      keyframeHash,
-      primarySubject: primary,
-      focusPointWorld,
-      subjects,
-      collision,
-      framing,
-      moveValidation,
-      pass: errors.length === 0,
-      errors,
-    };
-  } finally {
-    if (ownedScene) {
-      builtScene.dispose();
     }
   }
+
+  // 5. Compute calibrated screen coordinates & exact K1 lookAt target (2 iterations)
+  const { screenX, screenY } = computeCalibratedScreenPos({
+    shot,
+    camPos: finalC,
+    fovDeg: finalFov,
+    aspect: aspectNum,
+    focusPoint,
+    primarySubject,
+  });
+
+  const finalT = solveLookAtTargetForScreenPoint({
+    camPos: finalC,
+    pointWorld: focusPoint,
+    screenX,
+    screenY,
+    vfovDeg: finalFov,
+    aspect: aspectNum,
+    iterations: 2,
+  });
+
+  // 6. K6 Keyframe trajectory generation & kinematics audit
+  const moveSpec = shot.move ?? {
+    type: 'static' as const,
+    motivation: 'emphasize' as const,
+    ease: 'inOutCubic' as const,
+    start_f: CAMERA_TOKENS.moves.settleFrames,
+    end_f: Math.max(CAMERA_TOKENS.moves.settleFrames + 2, shot.duration_f - CAMERA_TOKENS.moves.settleFrames),
+  };
+
+  let toScaleFov: number | undefined;
+  let toScaleDistRatio: number | undefined;
+  if (moveSpec.to_scale) {
+    const destTok = CAMERA_TOKENS.scales[moveSpec.to_scale];
+    toScaleFov = destTok.defaultFovDeg;
+    const destD = distanceForFraming({
+      yLow: destTok.yLow,
+      yHigh: destTok.yHigh,
+      fill: destTok.targetFill,
+      vfovDeg: destTok.defaultFovDeg,
+      aspect: aspectNum,
+      heightScale: subjHeightScale,
+    });
+    toScaleDistRatio = destD / Math.max(0.3, dist3(finalC, focusPoint));
+  }
+
+  const keyframes = generateMoveKeyframes({
+    moveType: moveSpec.type,
+    motivation: moveSpec.motivation,
+    ease: moveSpec.ease,
+    durationFrames: shot.duration_f,
+    startFrame: moveSpec.start_f,
+    endFrame: moveSpec.end_f,
+    basePos: finalC,
+    baseTarget: finalT,
+    baseFov: finalFov,
+    rollDeg: shot.angle.roll_deg,
+    focusPoint,
+    secondaryFocusPoint: secondaryFocus,
+    deltaDeg: moveSpec.delta_deg,
+    deltaM: moveSpec.delta_m,
+    toScaleFov,
+    toScaleDistRatio,
+  });
+
+  const kinematics = auditMoveKinematics(moveSpec.type, keyframes);
+
+  // 7. K4 Framing validation on base frame AND 6 sampled frames across the shot
+  const framing = validateShotFraming({
+    shot,
+    camPos: finalC,
+    target: finalT,
+    fovDeg: finalFov,
+    aspect: aspectNum,
+    focusPoint,
+    primarySubject,
+    sceneRoot: options?.sceneRoot,
+    cutawayWalls,
+  });
+
+  let sampleFramingPassed = framing.passed;
+  const sampleCount = CAMERA_TOKENS.framing.sampleFramesPerShot;
+  for (let i = 0; i < sampleCount; i++) {
+    const idx = Math.min(
+      keyframes.length - 1,
+      Math.floor((i / Math.max(1, sampleCount - 1)) * (keyframes.length - 1))
+    );
+    const kf = keyframes[idx]!;
+    // Skip framing check on the tail of whip_pan / rack_to_subject transitions where target intentionally leaves
+    if (moveSpec.type === 'whip_pan' && i >= sampleCount - 2) continue;
+    const sCheck = validateShotFraming({
+      shot,
+      camPos: kf.pos,
+      target: kf.target,
+      fovDeg: kf.fov,
+      aspect: aspectNum,
+      focusPoint,
+      primarySubject,
+      sceneRoot: options?.sceneRoot,
+      cutawayWalls,
+    });
+    if (!sCheck.kg1SafeAndHeadPassed || !sCheck.kg5FaceVisibilityPassed) {
+      sampleFramingPassed = false;
+    }
+  }
+
+  return {
+    shotId: shot.shot_id,
+    sceneId: spec.id,
+    aspect: aspectNum,
+    aspectLabel,
+    C: [Number(finalC[0].toFixed(4)), Number(finalC[1].toFixed(4)), Number(finalC[2].toFixed(4))],
+    T: [Number(finalT[0].toFixed(4)), Number(finalT[1].toFixed(4)), Number(finalT[2].toFixed(4))],
+    fov: finalFov,
+    roll: shot.angle.roll_deg,
+    focusPoint,
+    subjects: subjRecord,
+    cutawayWalls,
+    collision,
+    framing,
+    sampleFramingPassed,
+    kinematics,
+    keyframes,
+    keyframeHash: hashKeyframes(keyframes, cutawayWalls),
+  };
 }

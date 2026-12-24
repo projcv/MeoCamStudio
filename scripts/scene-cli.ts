@@ -13,12 +13,12 @@ import * as THREE from 'three';
 import { CANONICAL_SCENE_IDS } from '../studio-core/src/tokens/scene.tokens';
 import { CAMERA_TOKENS } from '../studio-core/src/tokens/camera.tokens';
 import { encodeRgbaToPng, rasterizeScene } from '../studio-core/src/world/rasterizer';
-import { validateSceneSpecV3, type TimeOfDayV3 } from '../src/scene/SceneSpec';
-import { ALL_SCENE_SPECS_V3, getSceneSpecV3 } from '../src/scene/specs';
-import { buildSceneV3 } from '../src/scene/buildScene';
-import { computeDressingLayout } from '../src/scene/dress/dress';
-import { auditSceneStageMarks } from '../src/scene/marks';
-import { buildSceneEvaluationCameras } from '../src/scene/qa/sceneGates';
+import { validateSceneSpecV3, type TimeOfDayV3 } from '../studio-core/src/scene/SceneSpec';
+import { ALL_SCENE_SPECS_V3, getSceneSpecV3 } from '../studio-core/src/scene/specs';
+import { buildSceneV3 } from '../studio-core/src/scene/buildScene';
+import { computeDressingLayout } from '../studio-core/src/scene/dress/dress';
+import { auditSceneStageMarks } from '../studio-core/src/scene/marks';
+import { buildSceneEvaluationCameras } from '../studio-core/src/scene/qa/sceneGates';
 
 function parseArg(args: string[], flag: string): string | undefined {
   const idx = args.indexOf(flag);

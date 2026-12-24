@@ -1,123 +1,133 @@
-/**
- * B1 — Canonical Scene Spec Registry & Strict Validator (Zero silent fallback)
- */
-
-import { SceneSpecV3Schema, type SceneSpecV3 } from '../SceneSpec';
 import {
   CANONICAL_SCENE_IDS,
-  SCENE_TOKENS,
   resolveCanonicalSceneId,
   type CanonicalSceneId,
-} from '../scene.tokens';
+} from '../../tokens/scene.tokens';
+import type { SceneSpecV3 } from '../SceneSpec';
+import { CAFE_CORNER_SPEC } from './cafe_corner';
+import { PODCAST_STUDIO_SPEC } from './podcast_studio';
+import { CLASSROOM_VN_SPEC } from './classroom_vn';
+import { MODERN_OFFICE_SPEC } from './modern_office';
+import { NIGHT_STREET_NEON_SPEC } from './night_street_neon';
+import { RIVERSIDE_DOCK_SPEC } from './riverside_dock';
+import { FOREST_CLEARING_SPEC } from './forest_clearing';
+import { TEMPLE_COURTYARD_SPEC } from './temple_courtyard';
 import { OLD_STUDY_SPEC } from './old_study';
 import { CORRIDOR_NIGHT_SPEC } from './corridor_night';
 import { ALLEY_FOG_SPEC } from './alley_fog';
 import { VILLAGE_YARD_DUSK_SPEC } from './village_yard_dusk';
 import { MARKET_DAWN_SPEC } from './market_dawn';
 import { OLD_BEDROOM_SPEC } from './old_bedroom';
+import { WAR_BATTLEFIELD_SPEC } from './war_battlefield';
+import { PREHISTORIC_VALLEY_SPEC } from './prehistoric_valley';
+import { TROPICAL_ISLAND_SPEC } from './tropical_island';
+import { KITCHEN_HOME_SPEC } from './kitchen_home';
+import { LIVING_ROOM_MODERN_SPEC } from './living_room_modern';
+import { RICE_FIELD_FARM_SPEC } from './rice_field_farm';
+import { WORKSHOP_GARAGE_SPEC } from './workshop_garage';
+import { HOSPITAL_CLINIC_SPEC } from './hospital_clinic';
+import { TRAIN_STATION_SPEC } from './train_station';
+import { UNDERWATER_REEF_SPEC } from './underwater_reef';
+import { CITY_STREET_DAY_SPEC } from './city_street_day';
+import { PARK_GARDEN_SPEC } from './park_garden';
+import { MOUNTAIN_PASS_SPEC } from './mountain_pass';
+import { ROOFTOP_SKYLINE_SPEC } from './rooftop_skyline';
+import { MARTIAL_ARTS_DOJO_SPEC } from './martial_arts_dojo';
+import { GYM_BOXING_RING_SPEC } from './gym_boxing_ring';
+import { ANCIENT_PALACE_SPEC } from './ancient_palace';
+import { CYBER_LAB_SCI_FI_SPEC } from './cyber_lab_sci_fi';
+import { TRA_DA_VIA_HE_SPEC } from './tra_da_via_he';
+import { QUAN_PHO_DEM_SPEC } from './quan_pho_dem';
+import { TIEM_TAP_HOA_VN_SPEC } from './tiem_tap_hoa_vn';
+import { BEN_DO_QUE_SPEC } from './ben_do_que';
+import { ENDLESS_HIGHWAY_SPEC } from './endless_highway';
 
-export const SCENE_SPECS_V3: readonly SceneSpecV3[] = [
+export const SCENE_SPECS_V3: Readonly<Record<CanonicalSceneId, SceneSpecV3>> = {
+  cafe_corner: CAFE_CORNER_SPEC,
+  podcast_studio: PODCAST_STUDIO_SPEC,
+  classroom_vn: CLASSROOM_VN_SPEC,
+  modern_office: MODERN_OFFICE_SPEC,
+  night_street_neon: NIGHT_STREET_NEON_SPEC,
+  riverside_dock: RIVERSIDE_DOCK_SPEC,
+  forest_clearing: FOREST_CLEARING_SPEC,
+  temple_courtyard: TEMPLE_COURTYARD_SPEC,
+  old_study: OLD_STUDY_SPEC,
+  corridor_night: CORRIDOR_NIGHT_SPEC,
+  alley_fog: ALLEY_FOG_SPEC,
+  village_yard: VILLAGE_YARD_DUSK_SPEC,
+  market_edge: MARKET_DAWN_SPEC,
+  bedroom_old: OLD_BEDROOM_SPEC,
+  war_battlefield: WAR_BATTLEFIELD_SPEC,
+  prehistoric_valley: PREHISTORIC_VALLEY_SPEC,
+  tropical_island: TROPICAL_ISLAND_SPEC,
+  kitchen_home: KITCHEN_HOME_SPEC,
+  living_room_modern: LIVING_ROOM_MODERN_SPEC,
+  rice_field_farm: RICE_FIELD_FARM_SPEC,
+  workshop_garage: WORKSHOP_GARAGE_SPEC,
+  hospital_clinic: HOSPITAL_CLINIC_SPEC,
+  train_station: TRAIN_STATION_SPEC,
+  underwater_reef: UNDERWATER_REEF_SPEC,
+  city_street_day: CITY_STREET_DAY_SPEC,
+  park_garden: PARK_GARDEN_SPEC,
+  mountain_pass: MOUNTAIN_PASS_SPEC,
+  rooftop_skyline: ROOFTOP_SKYLINE_SPEC,
+  martial_arts_dojo: MARTIAL_ARTS_DOJO_SPEC,
+  gym_boxing_ring: GYM_BOXING_RING_SPEC,
+  ancient_palace: ANCIENT_PALACE_SPEC,
+  cyber_lab_sci_fi: CYBER_LAB_SCI_FI_SPEC,
+  tra_da_via_he: TRA_DA_VIA_HE_SPEC,
+  quan_pho_dem: QUAN_PHO_DEM_SPEC,
+  tiem_tap_hoa_vn: TIEM_TAP_HOA_VN_SPEC,
+  ben_do_que: BEN_DO_QUE_SPEC,
+  endless_highway: ENDLESS_HIGHWAY_SPEC,
+};
+
+export const ALL_SCENE_SPECS_V3: readonly SceneSpecV3[] = CANONICAL_SCENE_IDS.map(
+  (id) => SCENE_SPECS_V3[id]
+);
+
+/** Strict lookup — NEVER falls back silently on unknown ID (Rule 5) */
+export function getSceneSpecV3(sceneId: string): SceneSpecV3 {
+  const canonical = resolveCanonicalSceneId(sceneId);
+  return SCENE_SPECS_V3[canonical];
+}
+
+export {
+  CAFE_CORNER_SPEC,
+  PODCAST_STUDIO_SPEC,
+  CLASSROOM_VN_SPEC,
+  MODERN_OFFICE_SPEC,
+  NIGHT_STREET_NEON_SPEC,
+  RIVERSIDE_DOCK_SPEC,
+  FOREST_CLEARING_SPEC,
+  TEMPLE_COURTYARD_SPEC,
   OLD_STUDY_SPEC,
   CORRIDOR_NIGHT_SPEC,
   ALLEY_FOG_SPEC,
   VILLAGE_YARD_DUSK_SPEC,
   MARKET_DAWN_SPEC,
   OLD_BEDROOM_SPEC,
-];
-
-const SPEC_MAP = new Map<CanonicalSceneId, SceneSpecV3>(
-  SCENE_SPECS_V3.map((spec) => [spec.id, spec])
-);
-
-/**
- * Strict lookup by canonical or legacy alias scene ID. Throws on unknown ID (Law 5).
- */
-export function getSceneSpecV3(id: string): SceneSpecV3 {
-  const canonical = resolveCanonicalSceneId(id);
-  const spec = SPEC_MAP.get(canonical);
-  if (!spec) {
-    throw new Error(`[SceneSpecsV3] Missing scene spec for "${canonical}".`);
-  }
-  return spec;
-}
-
-export interface SceneSpecValidationResult {
-  readonly sceneId: CanonicalSceneId;
-  readonly zodValid: boolean;
-  readonly dimsWithin10Pct: boolean;
-  readonly refsValid: boolean;
-  readonly errors: readonly string[];
-}
-
-export function validateAllSceneSpecs(): {
-  pass: boolean;
-  results: readonly SceneSpecValidationResult[];
-} {
-  const results: SceneSpecValidationResult[] = [];
-  const tol = SCENE_TOKENS.gates.dimToleranceFrac;
-
-  for (const id of CANONICAL_SCENE_IDS) {
-    const errors: string[] = [];
-    const spec = getSceneSpecV3(id);
-    const parsed = SceneSpecV3Schema.safeParse(spec);
-    const zodValid = parsed.success;
-    if (!parsed.success) {
-      errors.push(`Zod: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
-    }
-
-    // Check target real dims within ±10% (B-G5)
-    const target = SCENE_TOKENS.targetSceneDims[id];
-    const checkDim = (name: string, actual: number, expected: number) => {
-      const rel = Math.abs(actual - expected) / expected;
-      if (rel > tol + 1e-6) {
-        errors.push(`Dim ${name}=${actual}m deviates ${(rel * 100).toFixed(1)}% from target ${expected}m (>10%)`);
-      }
-    };
-    checkDim('w', spec.dimsReal.w, target.w);
-    checkDim('h', spec.dimsReal.h, target.h);
-    checkDim('peakH', spec.dimsReal.peakH, target.peakH);
-    checkDim('d', spec.dimsReal.d, target.d);
-    const dimsWithin10Pct = errors.filter((e) => e.startsWith('Dim ')).length === 0;
-
-    // Referential integrity: wallId on openings, openingId on lights, parentPropId on props, unique IDs
-    const wallIds = new Set(spec.shell.walls.map((w) => w.id));
-    const openingIds = new Set(spec.shell.openings.map((o) => o.id));
-    const propIds = new Set(spec.props.map((p) => p.id));
-    const markIds = new Set(spec.stageMarks.map((m) => m.id));
-
-    if (wallIds.size !== spec.shell.walls.length) errors.push('Duplicate wall IDs');
-    if (openingIds.size !== spec.shell.openings.length) errors.push('Duplicate opening IDs');
-    if (propIds.size !== spec.props.length) errors.push('Duplicate prop IDs');
-    if (markIds.size !== spec.stageMarks.length) errors.push('Duplicate stageMark IDs');
-
-    for (const op of spec.shell.openings) {
-      if (!wallIds.has(op.wallId)) errors.push(`Opening "${op.id}" references missing wall "${op.wallId}"`);
-    }
-    for (const l of spec.lights) {
-      if (l.openingId && !openingIds.has(l.openingId)) {
-        errors.push(`Light "${l.id}" references missing opening "${l.openingId}"`);
-      }
-    }
-    for (const p of spec.props) {
-      if (p.parentPropId && !propIds.has(p.parentPropId)) {
-        errors.push(`Prop "${p.id}" references missing parentPropId "${p.parentPropId}"`);
-      }
-    }
-    const mustHaveCount = spec.props.filter((p) => p.mustHave).length;
-    if (mustHaveCount < SCENE_TOKENS.dressing.minMustHaveCount) {
-      errors.push(`mustHave count ${mustHaveCount} < ${SCENE_TOKENS.dressing.minMustHaveCount}`);
-    }
-    const fgCount = spec.props.filter((p) => p.fgOccluder).length;
-    if (fgCount < SCENE_TOKENS.dressing.fgOccluderCount) {
-      errors.push(`fgOccluder count ${fgCount} < ${SCENE_TOKENS.dressing.fgOccluderCount}`);
-    }
-
-    const refsValid = errors.filter((e) => !e.startsWith('Zod:') && !e.startsWith('Dim ')).length === 0;
-    results.push({ sceneId: id, zodValid, dimsWithin10Pct, refsValid, errors });
-  }
-
-  return {
-    pass: results.every((r) => r.errors.length === 0),
-    results,
-  };
-}
+  WAR_BATTLEFIELD_SPEC,
+  PREHISTORIC_VALLEY_SPEC,
+  TROPICAL_ISLAND_SPEC,
+  KITCHEN_HOME_SPEC,
+  LIVING_ROOM_MODERN_SPEC,
+  RICE_FIELD_FARM_SPEC,
+  WORKSHOP_GARAGE_SPEC,
+  HOSPITAL_CLINIC_SPEC,
+  TRAIN_STATION_SPEC,
+  UNDERWATER_REEF_SPEC,
+  CITY_STREET_DAY_SPEC,
+  PARK_GARDEN_SPEC,
+  MOUNTAIN_PASS_SPEC,
+  ROOFTOP_SKYLINE_SPEC,
+  MARTIAL_ARTS_DOJO_SPEC,
+  GYM_BOXING_RING_SPEC,
+  ANCIENT_PALACE_SPEC,
+  CYBER_LAB_SCI_FI_SPEC,
+  TRA_DA_VIA_HE_SPEC,
+  QUAN_PHO_DEM_SPEC,
+  TIEM_TAP_HOA_VN_SPEC,
+  BEN_DO_QUE_SPEC,
+  ENDLESS_HIGHWAY_SPEC,
+};

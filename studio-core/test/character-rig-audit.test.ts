@@ -318,9 +318,9 @@ describe('CỤM 1 — Global Rig, Headgear/Hair, Outfits & Dark-Scene Face Fill 
   });
 
   it('7. Validates the 5 new expanded 3D scenes & enforces single directional shadow caster in natural lighting', async () => {
-    const { buildSceneV3 } = await import('../../src/scene/buildScene');
-    const { validateSceneSpecV3 } = await import('../../src/scene/SceneSpec');
-    const { getSceneSpecV3 } = await import('../../src/scene/specs');
+    const { buildSceneV3 } = await import('../src/scene/buildScene');
+    const { validateSceneSpecV3 } = await import('../src/scene/SceneSpec');
+    const { getSceneSpecV3 } = await import('../src/scene/specs');
 
     const newSceneIds = [
       'rooftop_skyline',

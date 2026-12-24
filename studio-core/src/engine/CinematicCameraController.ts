@@ -579,6 +579,14 @@ export interface ShotCameraRequest {
   readonly mountYawRad?: number;
   /** True when subject actor is currently seated inside a hollow vehicle cabin (enables windshield POV framing) */
   readonly mountedVehicleCabin?: boolean;
+  /** Optional pre-compiled frame-0 anchor values for strictly pure deterministic random-access evaluation */
+  readonly shotAnchorFeetWorld?: readonly [number, number, number];
+  readonly shotAnchorYawRad?: number;
+  readonly shotAnchorSecondaryWorld?: readonly [number, number, number] | null;
+  readonly shotAnchorLiveTrackWorld?: readonly [number, number, number] | null;
+  readonly shotAnchorMountWorld?: readonly [number, number, number] | null;
+  readonly shotAnchorMountYawRad?: number;
+  readonly previousShotDescriptor?: ShotTransitionDescriptor | null;
 }
 
 export interface EvaluatedCameraFrame {
@@ -904,6 +912,7 @@ function resolveStaticFurnitureOcclusionOnce(params: {
  * Instantiate one per stage viewport or headless render pipeline.
  */
 export class CinematicCameraController {
+  private readonly pureDeterministic: boolean;
   private readonly springPos = new THREE.Vector3(0, 1.5, 3.0);
   private readonly springPosVel = new THREE.Vector3();
   private readonly springTarget = new THREE.Vector3(0, 1.2, 0);
@@ -918,6 +927,10 @@ export class CinematicCameraController {
 
   /** Scene-level 180-Degree Dialogue Axis lock: `${env}:${pairKey}` -> unit normal [nx, nz] */
   private readonly dialogueAxisLocks = new Map<string, readonly [number, number]>();
+
+  constructor(options?: { pureDeterministic?: boolean }) {
+    this.pureDeterministic = options?.pureDeterministic ?? false;
+  }
 
   /** Resets all spring & scene axis state (e.g. when loading a new episode/script) */
   public reset(): void {
@@ -944,17 +957,25 @@ export class CinematicCameraController {
     if (!partner || !partnerFeet) return null;
     const pairKey = speaker < partner ? `${speaker}|${partner}` : `${partner}|${speaker}`;
     const lockKey = `${env}:${pairKey}`;
-    const existing = this.dialogueAxisLocks.get(lockKey);
-    if (existing) return existing;
+    if (!this.pureDeterministic) {
+      const existing = this.dialogueAxisLocks.get(lockKey);
+      if (existing) return existing;
+    }
+
+    // In pureDeterministic mode, canonicalize axis order so random-access evaluation is 100% order-independent
+    const firstFeet = this.pureDeterministic && speaker > partner ? partnerFeet : speakerFeet;
+    const secondFeet = this.pureDeterministic && speaker > partner ? speakerFeet : partnerFeet;
 
     // Axis vector from first actor to second actor in XZ plane
-    const ax = partnerFeet[0] - speakerFeet[0];
-    const az = partnerFeet[2] - speakerFeet[2];
+    const ax = secondFeet[0] - firstFeet[0];
+    const az = secondFeet[2] - firstFeet[2];
     const len = Math.hypot(ax, az);
     if (len < 0.05) {
       // Fallback: speaker forward direction
-      const fallback: readonly [number, number] = [Math.sin(speakerYawRad), Math.cos(speakerYawRad)];
-      this.dialogueAxisLocks.set(lockKey, fallback);
+      const fallback: readonly [number, number] = this.pureDeterministic
+        ? [0, 1]
+        : [Math.sin(speakerYawRad), Math.cos(speakerYawRad)];
+      if (!this.pureDeterministic) this.dialogueAxisLocks.set(lockKey, fallback);
       return fallback;
     }
 
@@ -965,15 +986,23 @@ export class CinematicCameraController {
     const n2z = -n1z;
 
     // Choose the side aligned with initial frontal hint (or +Z audience side)
-    const midX = (speakerFeet[0] + partnerFeet[0]) * 0.5;
-    const midZ = (speakerFeet[2] + partnerFeet[2]) * 0.5;
-    const refX = hintCameraPos ? hintCameraPos[0] - midX : Math.sin(speakerYawRad) * 0.6;
-    const refZ = hintCameraPos ? hintCameraPos[2] - midZ : Math.cos(speakerYawRad) * 0.6 + 0.8;
+    const midX = (firstFeet[0] + secondFeet[0]) * 0.5;
+    const midZ = (firstFeet[2] + secondFeet[2]) * 0.5;
+    const refX = this.pureDeterministic
+      ? 0
+      : hintCameraPos
+        ? hintCameraPos[0] - midX
+        : Math.sin(speakerYawRad) * 0.6;
+    const refZ = this.pureDeterministic
+      ? 1
+      : hintCameraPos
+        ? hintCameraPos[2] - midZ
+        : Math.cos(speakerYawRad) * 0.6 + 0.8;
 
     const dot1 = n1x * refX + n1z * refZ;
     const dot2 = n2x * refX + n2z * refZ;
     const chosen: readonly [number, number] = dot1 >= dot2 ? [n1x, n1z] : [n2x, n2z];
-    this.dialogueAxisLocks.set(lockKey, chosen);
+    if (!this.pureDeterministic) this.dialogueAxisLocks.set(lockKey, chosen);
     return chosen;
   }
 
@@ -1165,9 +1194,14 @@ export class CinematicCameraController {
       cameraParams: cp,
     };
 
+    const prevDesc = this.pureDeterministic
+      ? (req.previousShotDescriptor ?? null)
+      : this.lastShotDescriptor;
+    const hasPriorSpring = !this.pureDeterministic && this.initialized;
+
     let angleDeltaDeg = 0;
     let glidePathOccluded = false;
-    if (this.initialized && this.lastShotDescriptor && this.lastShotDescriptor.env === req.env) {
+    if (hasPriorSpring && prevDesc && prevDesc.env === req.env) {
       const prevDirX = this.springPos.x - this.springTarget.x;
       const prevDirZ = this.springPos.z - this.springTarget.z;
       const nextDirX = basePos[0] - baseTarget[0];
@@ -1193,7 +1227,7 @@ export class CinematicCameraController {
       }
     }
 
-    const prevCamMode: CameraModeId = this.lastShotDescriptor?.cameraParams?.cam_mode ?? 'standard';
+    const prevCamMode: CameraModeId = prevDesc?.cameraParams?.cam_mode ?? 'standard';
     const beatOrModeJump =
       prevCamMode !== camMode || (req.beatIndex !== undefined && req.beatIndex >= 0);
     const transition: TransitionClassification = beatOrModeJump
@@ -1203,7 +1237,7 @@ export class CinematicCameraController {
           smoothTimeSec: CINEMATIC_CAMERA_CONFIG.smoothTimeByIntent[req.intent] ?? 0.55,
         }
       : classifyShotTransition(
-          this.lastShotDescriptor,
+          prevDesc,
           nextDescriptor,
           angleDeltaDeg,
           glidePathOccluded
@@ -1468,7 +1502,7 @@ export class CinematicCameraController {
         this.springPos.z,
       ];
       const canChainFromLive =
-        this.initialized &&
+        hasPriorSpring &&
         insideBounds(liveStart, req.roomBounds, 0.02) &&
         Math.hypot(liveStart[0] - basePos[0], liveStart[1] - basePos[1], liveStart[2] - basePos[2]) <=
           Math.max(1.2, baseDist * 0.45) &&
@@ -1572,7 +1606,7 @@ export class CinematicCameraController {
     let finalTransition = transition;
     if (
       transition.mode === 'SMOOTH_GLIDE' &&
-      this.initialized &&
+      hasPriorSpring &&
       furniture.length > 0
     ) {
       const prevVec: [number, number, number] = [
@@ -1596,7 +1630,7 @@ export class CinematicCameraController {
     const wallSet = new Set<'north' | 'south' | 'east' | 'west'>();
     for (const w of detectBlockingWalls(startPos, startTarget, wallMeshes)) wallSet.add(w);
     for (const w of detectBlockingWalls(endPos, endTarget, wallMeshes)) wallSet.add(w);
-    if (finalTransition.mode === 'SMOOTH_GLIDE' && this.initialized) {
+    if (finalTransition.mode === 'SMOOTH_GLIDE' && hasPriorSpring) {
       const glideFromPos: [number, number, number] = [
         this.springPos.x,
         this.springPos.y,
@@ -1667,7 +1701,7 @@ export class CinematicCameraController {
         const simVel = new THREE.Vector3();
         const simDesired = new THREE.Vector3();
         const simTarget = new THREE.Vector3();
-        const snap = !this.initialized || cand.transition.mode === 'INSTANT_CUT';
+        const snap = !hasPriorSpring || cand.transition.mode === 'INSTANT_CUT';
         this.sampleTrajectory(cand, 0, simDesired, simTarget);
         if (snap) {
           simPos.copy(simDesired);
@@ -1856,13 +1890,30 @@ export class CinematicCameraController {
     const shotChanged = !this.activePlan || this.activePlan.shotKey !== shotKey;
 
     if (shotChanged) {
-      const sceneChanged =
-        this.lastShotDescriptor !== null && this.lastShotDescriptor.env !== req.env;
-      if (sceneChanged) {
-        // Fresh 180-degree dialogue axis lock per scene visit if desired? Keep scene lock map keyed by env:pair.
+      const planReq: ShotCameraRequest = this.pureDeterministic
+        ? {
+            ...req,
+            subjectFeetWorld: req.shotAnchorFeetWorld ?? req.subjectFeetWorld,
+            subjectYawRad: req.shotAnchorYawRad ?? req.subjectYawRad,
+            secondarySubjectWorld:
+              req.shotAnchorSecondaryWorld !== undefined
+                ? req.shotAnchorSecondaryWorld
+                : req.secondarySubjectWorld,
+            liveTrackWorld:
+              req.shotAnchorLiveTrackWorld !== undefined
+                ? req.shotAnchorLiveTrackWorld
+                : req.liveTrackWorld,
+            mountAnchorWorld:
+              req.shotAnchorMountWorld !== undefined
+                ? req.shotAnchorMountWorld
+                : req.mountAnchorWorld,
+            mountYawRad: req.shotAnchorMountYawRad ?? req.mountYawRad,
+          }
+        : req;
+      this.activePlan = this.buildPrevalidatedShotPlan(planReq);
+      if (!this.pureDeterministic) {
+        this.lastShotDescriptor = this.activePlan.descriptor;
       }
-      this.activePlan = this.buildPrevalidatedShotPlan(req);
-      this.lastShotDescriptor = this.activePlan.descriptor;
     }
 
     const plan = this.activePlan!;
@@ -1955,6 +2006,7 @@ export class CinematicCameraController {
     }
 
     const shouldSnap =
+      this.pureDeterministic ||
       !this.initialized ||
       !isSequential ||
       (shotChanged && plan.transition.mode === 'INSTANT_CUT');

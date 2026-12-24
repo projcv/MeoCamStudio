@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Camera, Check, CheckCircle2, AlertCircle, Clock, Play, X } from 'lucide-react';
 import type { QaReport } from '../../studio-core/src/schemas';
 import { CANONICAL_SCENE_IDS } from '../../studio-core/src/tokens/scene.tokens';
-import { ALL_SCENE_SPECS_V3 } from '../scene/specs';
-import { evaluateSceneGates, type SceneEvaluationSummary } from '../scene/qa/sceneGates';
-import { evaluateCameraGates, type CameraSuiteReport } from '../camera/qa/cameraGates';
+import { ALL_SCENE_SPECS_V3 } from '../../studio-core/src/scene/specs';
+import { evaluateSceneGates, type SceneEvaluationSummary } from '../../studio-core/src/scene/qa/sceneGates';
+import { evaluateCameraGates, type CameraSuiteReport } from '../../studio-core/src/camera/qa/cameraGates';
 import type { ContactSheetStill } from './StudioViewport3D';
 
 interface QaContactSheetDrawerProps {

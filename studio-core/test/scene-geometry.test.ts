@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { buildSceneV3 } from '../../src/scene/buildScene';
-import { ALL_SCENE_SPECS_V3 } from '../../src/scene/specs';
+import { buildSceneV3 } from '../src/scene/buildScene';
+import { ALL_SCENE_SPECS_V3 } from '../src/scene/specs';
 
 describe('Scene V3 3D geometric invariants across all 36 scenes', () => {
   it('builds all 36 scenes cleanly with valid finite geometry and no inverted gable roofs', () => {

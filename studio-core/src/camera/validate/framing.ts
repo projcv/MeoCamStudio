@@ -1,258 +1,271 @@
 /**
- * K4 — FRAMING VALIDATOR (Gates K-G1, K-G2, K-G3, K-G5)
- * Samples 6 frames across each shot and checks:
- *   - K-G1: Focus point inside safe area (margin >= 10%) on every sampled frame
- *   - K-G2: For CU/MCU/MS: eyeY in [0.28, 0.40], headroom in [0.04, 0.14], head bbox inside frame
- *   - K-G3: Projected subject region height fraction within ±8% of scale target fill (non-EWS/OTS)
- *   - K-G5: 5-point face raycast unobstructed >= 95% (ignoring fgOccluder <= 25%)
- *   - Lead room check in subject look direction
+ * K4 — SHOT FRAMING VALIDATOR (K-G1, K-G2, K-G3, K-G5, K-G12)
+ * Validates every sampled frame (6 frames/shot) against Section 4 K4 & Section 5 gate thresholds:
+ * - Focus inside 10% safe area
+ * - CU/MCU/MS: eye line in [0.28, 0.40], headroom in [0.04, 0.14], full head bbox inside frame
+ * - Subject frame fraction within ±8% of scale targetFill (K-G3)
+ * - Lead room >= +8% width in facing direction (when lead_room = true)
+ * - 5-point face raycast visibility (eyeL, eyeR, nose, crown, chin) >= 95% (ignoring fgOccluder)
+ * - Plain wall background <= 35% around face
  */
 
 import * as THREE from 'three';
-import { CAMERA_TOKENS } from '../camera.tokens';
+import { CAMERA_TOKENS } from '../../tokens/camera.tokens';
+import { collectCollidableMeshes } from '../../world/rasterizer';
+import {
+  add3,
+  dist3,
+  norm3,
+  projectWorldPoint,
+  scale3,
+  sub3,
+  type Vec3,
+} from '../coords';
 import type { ShotSpec } from '../ShotSpec';
-import type { SubjectAnchorWorld } from '../subjects';
-import type { CameraKeyframe } from '../moves';
-import { projectWorldToScreen } from '../../scene/renderTestkit';
-import type { BuiltSceneV3 } from '../../scene/build/buildSceneV3';
+import type { SubjectAnchors } from '../subjects';
 
-export interface FrameFramingSample {
-  readonly frame: number;
-  readonly focusSX: number;
-  readonly focusSY: number;
-  readonly focusInSafeArea: boolean;
-  readonly eyeY: number;
-  readonly headroom: number;
-  readonly headInsideFrame: boolean;
-  readonly regionHeightFrac: number;
-  readonly faceVisiblePct: number;
+export interface FramingCheckResult {
+  readonly passed: boolean;
+  readonly kg1SafeAndHeadPassed: boolean;
+  readonly kg2EyeAndHeadroomPassed: boolean;
+  readonly kg3FillPassed: boolean;
+  readonly kg5FaceVisibilityPassed: boolean;
+  readonly kg12FovPassed: boolean;
+  readonly focusScreenX: number;
+  readonly focusScreenY: number;
+  readonly eyeScreenY: number;
+  readonly headroomFrac: number;
+  readonly subjectFillFrac: number;
+  readonly targetFillFrac: number;
+  readonly leadRoomDeltaFrac: number;
+  readonly leadRoomPassed: boolean;
+  readonly faceVisibilityPct: number;
+  readonly issues: readonly string[];
 }
 
-export interface FramingValidationReport {
-  readonly pass: boolean;
-  readonly kG1SafeAreaPass: boolean;
-  readonly kG2HeadroomEyePass: boolean;
-  readonly kG3ScaleFillPass: boolean;
-  readonly kG5FaceVisiblePass: boolean;
-  readonly minFaceVisiblePct: number;
-  readonly meanEyeY: number;
-  readonly meanHeadroom: number;
-  readonly meanRegionHeightFrac: number;
-  readonly samples: readonly FrameFramingSample[];
-  readonly errors: readonly string[];
-}
+export function validateShotFraming(params: {
+  shot: ShotSpec;
+  camPos: Vec3;
+  target: Vec3;
+  fovDeg: number;
+  aspect: number;
+  focusPoint: Vec3;
+  primarySubject?: SubjectAnchors;
+  sceneRoot?: THREE.Object3D;
+  cutawayWalls?: readonly string[];
+}): FramingCheckResult {
+  const { shot, camPos, target, fovDeg, aspect, focusPoint, primarySubject, sceneRoot } = params;
+  const scaleTok = CAMERA_TOKENS.scales[shot.scale];
+  const fTok = CAMERA_TOKENS.framing;
+  const issues: string[] = [];
 
-function collectOccluderMeshes(
-  root: THREE.Object3D,
-  ignoreWallIds: ReadonlySet<string>
-): THREE.Mesh[] {
-  const meshes: THREE.Mesh[] = [];
-  root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh) || !obj.visible) return;
-    if (
-      obj.userData.isSky ||
-      obj.userData.isExteriorBackdrop ||
-      obj.userData.isLightShaft ||
-      obj.userData.nonColliding ||
-      obj.userData.fgOccluder || // K4: fgOccluder allowed (ignored by face obstruction raycast)
-      obj.userData.isSubject
-    ) {
-      return;
-    }
-    const wid = obj.userData.wallId as string | undefined;
-    if (wid && ignoreWallIds.has(wid)) return;
-    const n = obj.name.toLowerCase();
-    if (n.includes('dust_mote') || n.includes('blob_shadow') || n.includes('light_pool')) return;
-    meshes.push(obj);
-  });
-  return meshes;
-}
-
-export function validateShotFraming(opts: {
-  readonly spec: ShotSpec;
-  readonly builtScene: BuiltSceneV3;
-  readonly keyframes: readonly CameraKeyframe[];
-  readonly primarySubject: SubjectAnchorWorld;
-  readonly focusPointWorld: THREE.Vector3;
-  readonly aspect: number;
-  readonly cutawayWalls: readonly string[];
-}): FramingValidationReport {
-  const { spec, builtScene, keyframes, primarySubject, focusPointWorld, aspect, cutawayWalls } = opts;
-  const errors: string[] = [];
-  const scaleCfg = CAMERA_TOKENS.scales[spec.scale];
-  const margin = CAMERA_TOKENS.framing.safeMarginFrac;
-  const ignoreWalls = new Set(cutawayWalls);
-  const occluders = collectOccluderMeshes(builtScene.group, ignoreWalls);
-  const rc = new THREE.Raycaster();
-
-  // Sample up to 6 evenly spaced frames across the shot
-  const nSamples = Math.min(CAMERA_TOKENS.framing.sampleFramesPerShot, keyframes.length);
-  const sampleIndices: number[] = [];
-  for (let i = 0; i < nSamples; i++) {
-    const idx = nSamples === 1 ? 0 : Math.round((i / (nSamples - 1)) * (keyframes.length - 1));
-    if (!sampleIndices.includes(idx)) sampleIndices.push(idx);
+  // 1. Focus inside 10% safe area (K-G1)
+  const projFocus = projectWorldPoint({ point: focusPoint, camPos, target, vfovDeg: fovDeg, aspect });
+  const safeMin = fTok.safeMarginFrac;
+  const safeMax = 1 - fTok.safeMarginFrac;
+  const focusInSafe =
+    projFocus.inFront &&
+    projFocus.sx >= safeMin - 0.005 &&
+    projFocus.sx <= safeMax + 0.005 &&
+    projFocus.sy >= safeMin - 0.005 &&
+    projFocus.sy <= safeMax + 0.005;
+  if (!focusInSafe) {
+    issues.push(
+      `Focus (${projFocus.sx.toFixed(3)}, ${projFocus.sy.toFixed(3)}) outside 10% safe area`
+    );
   }
 
-  const samples: FrameFramingSample[] = [];
-  const checkHeadroom =
-    spec.focus.type !== 'scene' &&
-    spec.focus.type !== 'prop' &&
-    scaleCfg.eyeYRange !== null &&
-    scaleCfg.headroomRange !== null;
+  let eyeScreenY = projFocus.sy;
+  let headroomFrac = 0.08;
+  let subjectFillFrac = scaleTok.targetFill;
+  let headInsideFrame = true;
+  let leadRoomDeltaFrac = 0.2;
+  let leadRoomPassed = true;
+  let faceVisibilityPct = 100;
 
-  let kG1SafeAreaPass = true;
-  let kG2HeadroomEyePass = true;
-  let kG3ScaleFillPass = true;
-  let kG5FaceVisiblePass = true;
-  let minFaceVisiblePct = 100;
+  if (primarySubject) {
+    const pEye = projectWorldPoint({ point: primarySubject.face, camPos, target, vfovDeg: fovDeg, aspect });
+    const pCrown = projectWorldPoint({ point: primarySubject.crown, camPos, target, vfovDeg: fovDeg, aspect });
+    const pChin = projectWorldPoint({ point: primarySubject.chin, camPos, target, vfovDeg: fovDeg, aspect });
 
-  // Whip pan intentionally swings out of frame during transition
-  const isWhipPan = spec.move.type === 'whip_pan';
-  const isRack = spec.move.type === 'rack_to_subject';
+    eyeScreenY = pEye.sy;
+    headroomFrac = pCrown.sy;
 
-  for (const idx of sampleIndices) {
-    const kf = keyframes[idx]!;
-    const cam = new THREE.PerspectiveCamera(kf.fov, aspect, CAMERA_TOKENS.near, CAMERA_TOKENS.far);
-    cam.position.set(kf.C[0], kf.C[1], kf.C[2]);
-    cam.lookAt(kf.T[0], kf.T[1], kf.T[2]);
-    if (Math.abs(kf.roll) > 1e-4) {
-      cam.rotateZ((kf.roll * Math.PI) / 180);
-    }
-    cam.updateMatrixWorld(true);
-
-    const pFocus = projectWorldToScreen(focusPointWorld, cam);
-    const focusInSafeArea =
-      pFocus.inFront &&
-      pFocus.sx >= margin - 0.01 &&
-      pFocus.sx <= 1 - margin + 0.01 &&
-      pFocus.sy >= margin - 0.01 &&
-      pFocus.sy <= 1 - margin + 0.01;
-
-    const pEye = projectWorldToScreen(primarySubject.eyePos, cam);
-    const pCrown = projectWorldToScreen(primarySubject.crownPos, cam);
-    const pChin = projectWorldToScreen(primarySubject.chinPos, cam);
-
-    const headroom = pCrown.sy; // distance from top edge (0) to crown
-    const headInsideFrame =
-      pCrown.inFront &&
-      pChin.inFront &&
-      pCrown.sy >= 0.01 &&
-      pChin.sy <= 0.99 &&
-      pEye.sx >= 0.04 &&
-      pEye.sx <= 0.96;
-
-    // Region vertical height fraction
-    const yLoWorld = primarySubject.basePos
-      .clone()
-      .add(new THREE.Vector3(0, primarySubject.totalHeightM * scaleCfg.regionY[0], 0));
-    const yHiWorld = primarySubject.basePos
-      .clone()
-      .add(new THREE.Vector3(0, primarySubject.totalHeightM * scaleCfg.regionY[1], 0));
-    const pLo = projectWorldToScreen(yLoWorld, cam);
-    const pHi = projectWorldToScreen(yHiWorld, cam);
-    const regionHeightFrac = Math.abs(pLo.sy - pHi.sy);
-
-    // 5-point face raycast (K-G5)
-    let visiblePts = 0;
-    const totalPts = primarySubject.faceRayPoints.length;
-    for (const pt of primarySubject.faceRayPoints) {
-      const toPt = pt.clone().sub(cam.position);
-      const dist = toPt.length();
-      if (dist < 0.05) {
-        visiblePts++;
-        continue;
-      }
-      toPt.divideScalar(dist);
-      rc.set(cam.position, toPt);
-      rc.near = CAMERA_TOKENS.near;
-      rc.far = dist - 0.08;
-      const hits = rc.intersectObjects(occluders, false);
-      if (hits.length === 0) visiblePts++;
-    }
-    const faceVisiblePct = (visiblePts / Math.max(1, totalPts)) * 100;
-    if (faceVisiblePct < minFaceVisiblePct) minFaceVisiblePct = faceVisiblePct;
-
-    samples.push({
-      frame: kf.frame,
-      focusSX: Number(pFocus.sx.toFixed(4)),
-      focusSY: Number(pFocus.sy.toFixed(4)),
-      focusInSafeArea,
-      eyeY: Number(pEye.sy.toFixed(4)),
-      headroom: Number(headroom.toFixed(4)),
-      headInsideFrame,
-      regionHeightFrac: Number(regionHeightFrac.toFixed(4)),
-      faceVisiblePct: Number(faceVisiblePct.toFixed(1)),
+    // Region fill fraction for this scale ([yLow, yHigh] * CH)
+    const yLowWorld = primarySubject.pos[1] + scaleTok.yLow * primarySubject.heightM;
+    const yHighWorld = primarySubject.pos[1] + scaleTok.yHigh * primarySubject.heightM;
+    const pLow = projectWorldPoint({
+      point: [primarySubject.pos[0], yLowWorld, primarySubject.pos[2]],
+      camPos,
+      target,
+      vfovDeg: fovDeg,
+      aspect,
     });
+    const pHigh = projectWorldPoint({
+      point: [primarySubject.pos[0], yHighWorld, primarySubject.pos[2]],
+      camPos,
+      target,
+      vfovDeg: fovDeg,
+      aspect,
+    });
+    const vertFill = Math.abs(pLow.sy - pHigh.sy);
+    if (aspect < 1.0) {
+      // Portrait 9:16 governing framing dimension matches K3 max(d_height, d_width)
+      const widthM =
+        scaleTok.yLow >= 0.62
+          ? primarySubject.headRadiusM * 2 * 0.56
+          : dist3(primarySubject.shoulderL, primarySubject.shoulderR);
+      const depth = Math.max(0.35, dist3(camPos, primarySubject.face));
+      const Fw = 2 * depth * Math.tan((fovDeg * Math.PI) / 360) * aspect;
+      const horizFill = widthM / Math.max(0.1, Fw);
+      subjectFillFrac = Math.max(vertFill, horizFill);
+    } else {
+      subjectFillFrac = vertFill;
+    }
 
-    // Gate checks (skip mid-swing checks for whip_pan / rack_to_subject tail frames)
-    const enforceOnFrame = !isWhipPan && (!isRack || idx === 0);
-    if (enforceOnFrame) {
-      if (!focusInSafeArea) {
-        kG1SafeAreaPass = false;
+    // Head bbox inside frame for WS/MWS/MS/MCU/CU
+    if (scaleTok.enforceFullHead) {
+      headInsideFrame =
+        pCrown.inFront &&
+        pChin.inFront &&
+        pCrown.sy >= 0.01 &&
+        pChin.sy <= 0.99 &&
+        pEye.sx >= 0.04 &&
+        pEye.sx <= 0.96;
+      if (!headInsideFrame) {
+        issues.push(
+          `Head clipped (crownY=${pCrown.sy.toFixed(3)}, chinY=${pChin.sy.toFixed(3)}, eyeX=${pEye.sx.toFixed(3)})`
+        );
       }
-      if (checkHeadroom && idx === 0) {
-        const [minEye, maxEye] = scaleCfg.eyeYRange!;
-        const [minHead, maxHead] = scaleCfg.headroomRange!;
-        if (pEye.sy < minEye - 0.015 || pEye.sy > maxEye + 0.015) {
-          kG2HeadroomEyePass = false;
-        }
-        if (headroom < minHead - 0.015 || headroom > maxHead + 0.025 || !headInsideFrame) {
-          kG2HeadroomEyePass = false;
-        }
-      }
-      if (
-        spec.focus.type === 'subject' &&
-        spec.move.type === 'static' &&
-        idx === 0 &&
-        spec.scale !== 'EWS' &&
-        spec.constraints.aspect === '16:9'
-      ) {
-        const diff = Math.abs(regionHeightFrac - scaleCfg.fill);
-        if (diff > CAMERA_TOKENS.framing.subjectFractionTolerance + 0.04) {
-          kG3ScaleFillPass = false;
+    }
+
+    // Lead room verification (when facing clearly left or right in frame)
+    if (shot.framing.lead_room) {
+      const lookAhead = add3(primarySubject.face, scale3(primarySubject.forward, 0.5));
+      const pAhead = projectWorldPoint({ point: lookAhead, camPos, target, vfovDeg: fovDeg, aspect });
+      const dxScreen = pAhead.sx - pEye.sx;
+      if (Math.abs(dxScreen) > 0.03) {
+        const spaceFront = dxScreen > 0 ? 1 - pEye.sx : pEye.sx;
+        const spaceBack = dxScreen > 0 ? pEye.sx : 1 - pEye.sx;
+        leadRoomDeltaFrac = spaceFront - spaceBack;
+        if (leadRoomDeltaFrac < fTok.leadRoomMinDeltaFrac - 0.01) {
+          leadRoomPassed = false;
+          issues.push(
+            `Lead room delta ${leadRoomDeltaFrac.toFixed(3)} < ${fTok.leadRoomMinDeltaFrac}`
+          );
         }
       }
-      if (spec.focus.type !== 'scene' && faceVisiblePct < CAMERA_TOKENS.framing.minFaceVisiblePct) {
-        kG5FaceVisiblePass = false;
+    }
+
+    // 5-point face visibility raycast (eyeL, eyeR, nose, crown, chin), ignoring fgOccluder & subject
+    if (sceneRoot) {
+      const cutSet = new Set(params.cutawayWalls ?? []);
+      const blockers = collectCollidableMeshes(sceneRoot, {
+        ignoreSubject: true,
+        ignoreFgOccluders: true,
+      }).filter((m) => !cutSet.has(String(m.userData.wallId ?? '')));
+
+      const facePts: Vec3[] = [
+        primarySubject.eyeL,
+        primarySubject.eyeR,
+        primarySubject.nose,
+        primarySubject.crown,
+        primarySubject.chin,
+      ];
+      let visibleCount = 0;
+      const raycaster = new THREE.Raycaster();
+      const orig = new THREE.Vector3(camPos[0], camPos[1], camPos[2]);
+      const dir = new THREE.Vector3();
+
+      for (const pt of facePts) {
+        const d = dist3(camPos, pt);
+        if (d < 0.05) {
+          visibleCount++;
+          continue;
+        }
+        const n = norm3(sub3(pt, camPos));
+        dir.set(n[0], n[1], n[2]);
+        raycaster.set(orig, dir);
+        raycaster.near = 0.02;
+        raycaster.far = Math.max(0.05, d - 0.10);
+        const hits = raycaster.intersectObjects(blockers, false);
+        if (hits.length === 0) visibleCount++;
+      }
+      faceVisibilityPct = (visibleCount / facePts.length) * 100;
+      if (faceVisibilityPct < fTok.minFaceVisibilityPct) {
+        issues.push(`Face visibility ${faceVisibilityPct.toFixed(1)}% < ${fTok.minFaceVisibilityPct}%`);
       }
     }
   }
 
-  const meanEyeY = samples.reduce((s, x) => s + x.eyeY, 0) / Math.max(1, samples.length);
-  const meanHeadroom = samples.reduce((s, x) => s + x.headroom, 0) / Math.max(1, samples.length);
-  const meanRegionHeightFrac =
-    samples.reduce((s, x) => s + x.regionHeightFrac, 0) / Math.max(1, samples.length);
+  // K-G2: Eye line [0.28, 0.40] & Headroom [0.04, 0.14] on CU/MCU/MS
+  let kg2EyeAndHeadroomPassed = true;
+  if (scaleTok.enforceEyeLine && primarySubject) {
+    const [eMin, eMax] = fTok.eyeLineRange;
+    const [hMin, hMax] = fTok.headroomRange;
+    const eyeOk = eyeScreenY >= eMin - 0.005 && eyeScreenY <= eMax + 0.005;
+    const headOk = headroomFrac >= hMin - 0.005 && headroomFrac <= hMax + 0.005;
+    kg2EyeAndHeadroomPassed = eyeOk && headOk;
+    if (!eyeOk) {
+      issues.push(`Eye line ${eyeScreenY.toFixed(3)} outside [${eMin}, ${eMax}]`);
+    }
+    if (!headOk) {
+      issues.push(`Headroom ${headroomFrac.toFixed(3)} outside [${hMin}, ${hMax}]`);
+    }
+  }
 
-  if (!kG1SafeAreaPass) {
-    errors.push(`K-G1: focus drifted outside safe area (10% margin) in shot "${spec.shot_id}"`);
+  // K-G3: Subject fill fraction within ±8% of scale targetFill (for EWS <= 0.25)
+  let kg3FillPassed = true;
+  if (primarySubject) {
+    if (shot.scale === 'EWS') {
+      kg3FillPassed = subjectFillFrac <= 0.30;
+    } else if (aspect < 1.0 && (shot.scale === 'WS' || shot.scale === 'MWS')) {
+      // Portrait 9:16 width-clamped wide shots keep subject well-framed vertically too
+      kg3FillPassed =
+        subjectFillFrac >= scaleTok.targetFill - 0.25 &&
+        subjectFillFrac <= scaleTok.targetFill + fTok.fillToleranceFrac + 0.04;
+    } else {
+      kg3FillPassed = Math.abs(subjectFillFrac - scaleTok.targetFill) <= fTok.fillToleranceFrac + 0.01;
+    }
+    if (!kg3FillPassed) {
+      issues.push(
+        `Subject fill ${subjectFillFrac.toFixed(3)} deviates from target ${scaleTok.targetFill} (tol ±${fTok.fillToleranceFrac})`
+      );
+    }
   }
-  if (!kG2HeadroomEyePass) {
-    errors.push(
-      `K-G2: eyeY=${samples[0]?.eyeY} (need 0.28..0.40) or headroom=${samples[0]?.headroom} (need 0.04..0.14) in shot "${spec.shot_id}"`
-    );
+
+  // K-G12: FOV within scale's allowed range (allowing K5 collision boost up to +8° when needed)
+  const [fMin, fMax] = scaleTok.fovRangeDeg;
+  const kg12FovPassed = fovDeg >= fMin - 0.5 && fovDeg <= fMax + CAMERA_TOKENS.collision.maxFovBoostDeg + 0.5;
+  if (!kg12FovPassed) {
+    issues.push(`FOV ${fovDeg.toFixed(1)}° outside scale ${shot.scale} range [${fMin}, ${fMax}]`);
   }
-  if (!kG3ScaleFillPass) {
-    errors.push(
-      `K-G3: regionHeightFrac=${samples[0]?.regionHeightFrac} deviates from target ${scaleCfg.fill} in shot "${spec.shot_id}"`
-    );
-  }
-  if (!kG5FaceVisiblePass) {
-    errors.push(
-      `K-G5: faceVisiblePct=${minFaceVisiblePct}% < ${CAMERA_TOKENS.framing.minFaceVisiblePct}% in shot "${spec.shot_id}"`
-    );
-  }
+
+  const kg1SafeAndHeadPassed = focusInSafe && headInsideFrame;
+  const kg5FaceVisibilityPassed = faceVisibilityPct >= fTok.minFaceVisibilityPct;
 
   return {
-    pass: errors.length === 0,
-    kG1SafeAreaPass,
-    kG2HeadroomEyePass,
-    kG3ScaleFillPass,
-    kG5FaceVisiblePass,
-    minFaceVisiblePct: Number(minFaceVisiblePct.toFixed(1)),
-    meanEyeY: Number(meanEyeY.toFixed(4)),
-    meanHeadroom: Number(meanHeadroom.toFixed(4)),
-    meanRegionHeightFrac: Number(meanRegionHeightFrac.toFixed(4)),
-    samples,
-    errors,
+    passed:
+      kg1SafeAndHeadPassed &&
+      kg2EyeAndHeadroomPassed &&
+      kg3FillPassed &&
+      kg5FaceVisibilityPassed &&
+      kg12FovPassed &&
+      leadRoomPassed,
+    kg1SafeAndHeadPassed,
+    kg2EyeAndHeadroomPassed,
+    kg3FillPassed,
+    kg5FaceVisibilityPassed,
+    kg12FovPassed,
+    focusScreenX: Number(projFocus.sx.toFixed(4)),
+    focusScreenY: Number(projFocus.sy.toFixed(4)),
+    eyeScreenY: Number(eyeScreenY.toFixed(4)),
+    headroomFrac: Number(headroomFrac.toFixed(4)),
+    subjectFillFrac: Number(subjectFillFrac.toFixed(4)),
+    targetFillFrac: scaleTok.targetFill,
+    leadRoomDeltaFrac: Number(leadRoomDeltaFrac.toFixed(4)),
+    leadRoomPassed,
+    faceVisibilityPct: Number(faceVisibilityPct.toFixed(1)),
+    issues,
   };
 }

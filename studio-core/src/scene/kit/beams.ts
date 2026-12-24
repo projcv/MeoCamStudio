@@ -1,89 +1,62 @@
 /**
- * B4 Kit — Timber Roof Trusses, Tie Beams, Rafters & Purlins (`xà, kèo, đòn tay`)
+ * B4 — ARCHITECTURAL KIT: TIMBER TRUSSES, TIE BEAMS & PURLINS (Vì kèo, xà ngang, đòn tay)
  */
-
 import * as THREE from 'three';
-import { applyWorldMeterBoxUVs, createWorldTexturedMaterial } from '../build/sceneTextures';
+import { createStyleToonMaterial } from '../../engine/style/ToonMaterialFactory';
 
-export interface BeamTrussOptions {
-  readonly spanWidthM: number;
-  readonly eaveHeightM: number;
-  readonly peakHeightM: number;
-  readonly timberHex?: string;
-  readonly name?: string;
-}
-
-export function createTimberTrussFrame(opts: BeamTrussOptions): THREE.Group {
+export function createTimberTruss(params: {
+  spanM: number;
+  riseM: number;
+  woodHex: string;
+  name: string;
+}): THREE.Group {
+  const { spanM, riseM, woodHex, name } = params;
   const g = new THREE.Group();
-  g.name = opts.name ?? 'kit_timber_truss';
-  g.userData.archDetail = 'timber_beam_truss';
+  g.name = name;
+  const woodMat = createStyleToonMaterial({ color: woodHex, layer: 'back' });
 
-  const { material: woodMat } = createWorldTexturedMaterial(
-    'wood_wainscot',
-    opts.timberHex ?? '#4d3020',
-    { layer: 'back' }
-  );
+  // Horizontal tie beam (xà ngang)
+  const tie = new THREE.Mesh(new THREE.BoxGeometry(spanM, 0.14, 0.13), woodMat);
+  tie.position.set(0, 0, 0);
+  tie.name = `${name}_tie`;
+  g.add(tie);
 
-  const halfW = opts.spanWidthM * 0.5;
-  const rise = Math.max(0.05, opts.peakHeightM - opts.eaveHeightM);
+  if (riseM > 0.12) {
+    // King post (trụ trốn)
+    const king = new THREE.Mesh(new THREE.BoxGeometry(0.12, riseM, 0.12), woodMat);
+    king.position.set(0, riseM * 0.5, 0);
+    king.name = `${name}_kingpost`;
+    g.add(king);
 
-  // Main horizontal tie beam (xà ngang)
-  const tieGeo = applyWorldMeterBoxUVs(new THREE.BoxGeometry(opts.spanWidthM, 0.16, 0.14), 0.8);
-  const tieBeam = new THREE.Mesh(tieGeo, woodMat);
-  tieBeam.position.set(0, opts.eaveHeightM - 0.08, 0);
-  tieBeam.name = `${g.name}_tie_beam`;
-  g.add(tieBeam);
-
-  if (rise > 0.12) {
-    // Central king post (trụ trốn)
-    const kingGeo = applyWorldMeterBoxUVs(new THREE.BoxGeometry(0.13, rise, 0.13), 0.8);
-    const kingPost = new THREE.Mesh(kingGeo, woodMat);
-    kingPost.position.set(0, opts.eaveHeightM + rise * 0.5 - 0.04, 0);
-    kingPost.name = `${g.name}_king_post`;
-    g.add(kingPost);
-
-    // Pitched rafters (kèo trái & phải)
-    const rafterLen = Math.hypot(halfW, rise) + 0.14;
-    const slopeAng = Math.atan2(rise, halfW);
-    for (const side of [-1, 1] as const) {
-      const rafGeo = applyWorldMeterBoxUVs(new THREE.BoxGeometry(rafterLen, 0.11, 0.11), 0.8);
-      const rafter = new THREE.Mesh(rafGeo, woodMat);
-      rafter.position.set(side * halfW * 0.5, opts.eaveHeightM + rise * 0.5, 0);
+    // Two sloped rafters (kèo mái)
+    const halfSpan = spanM * 0.5;
+    const rafterLen = Math.hypot(halfSpan, riseM);
+    const slopeAng = Math.atan2(riseM, halfSpan);
+    for (const side of [-1, 1]) {
+      const rafter = new THREE.Mesh(new THREE.BoxGeometry(rafterLen, 0.11, 0.11), woodMat);
+      rafter.position.set(side * halfSpan * 0.5, riseM * 0.5, 0);
       rafter.rotation.z = -side * slopeAng;
-      rafter.name = `${g.name}_rafter_${side > 0 ? 'r' : 'l'}`;
+      rafter.name = `${name}_rafter_${side < 0 ? 'w' : 'e'}`;
       g.add(rafter);
+    }
+
+    // Two knee struts (con rường) connecting king post base cleanly to rafter underside
+    for (const side of [-1, 1]) {
+      const x0 = side * 0.05;
+      const y0 = 0.06;
+      const x1 = side * halfSpan * 0.34;
+      const y1 = Math.max(y0 + 0.06, riseM * 0.62 - 0.05);
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const strutLen = Math.hypot(dx, dy);
+      const strutAng = Math.atan2(dy, dx);
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(strutLen, 0.075, 0.085), woodMat);
+      strut.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, 0);
+      strut.rotation.z = strutAng;
+      strut.name = `${name}_strut_${side < 0 ? 'w' : 'e'}`;
+      g.add(strut);
     }
   }
 
-  return g;
-}
-
-export function createLongitudinalPurlins(
-  spanWidthM: number,
-  lengthM: number,
-  eaveHeightM: number,
-  peakHeightM: number,
-  timberHex = '#4d3020'
-): THREE.Group {
-  const g = new THREE.Group();
-  g.name = 'kit_roof_purlins';
-  g.userData.archDetail = 'roof_purlins';
-
-  const { material: woodMat } = createWorldTexturedMaterial('wood_wainscot', timberHex, { layer: 'back' });
-  const halfW = spanWidthM * 0.5;
-  const rise = Math.max(0, peakHeightM - eaveHeightM);
-
-  // Ridge beam + 2 intermediate purlins per slope
-  const fracs = rise > 0.12 ? [-0.72, -0.36, 0, 0.36, 0.72] : [-0.65, 0, 0.65];
-  for (let i = 0; i < fracs.length; i++) {
-    const f = fracs[i]!;
-    const x = f * halfW;
-    const y = eaveHeightM + rise * (1 - Math.abs(f)) - 0.04;
-    const pGeo = applyWorldMeterBoxUVs(new THREE.BoxGeometry(0.09, 0.09, lengthM), 0.8);
-    const purlin = new THREE.Mesh(pGeo, woodMat);
-    purlin.position.set(x, y, 0);
-    purlin.name = `kit_purlin_${i}`;
-    g.add(purlin);
-  }
   return g;
 }

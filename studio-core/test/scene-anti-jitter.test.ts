@@ -18,7 +18,7 @@ import {
 import { evaluateStylizedPostState } from '../src/engine/style/post';
 import { Actor3DRig } from '../src/engine/Actor3D';
 import { evaluateActionPose } from '../src/engine/actions';
-import { buildSceneV3 } from '../../src/scene/buildScene';
+import { buildSceneV3 } from '../src/scene/buildScene';
 
 function makeBaseReq(
   overrides: Partial<ShotCameraRequest> & {
