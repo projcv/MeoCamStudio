@@ -1015,105 +1015,105 @@ export function solveAnchorFramingSpec(params: {
 
   // For lying actors, frame using horizontal body length / upper-body span instead of collapsed vertical thickness!
   const isLying = anchors.posture === 'lying';
-  const effSpanBase = isLying ? Math.max(0.85, anchors.bodyLengthM * 0.72) : H;
+  const effSpanBase = isLying ? Math.max(1.25, anchors.bodyLengthM * 0.92) : H;
 
   switch (framing) {
     case 'extreme_close_up': {
-      // Eyes to mouth: face spans >= 80% of safe frame height (compact vertical window ~1.35 * headR)
-      const faceWindow = Math.max(0.28, headR * (isPortrait ? 1.45 : 1.30));
+      // Eyes to mouth: tight dramatic detail without clipping into the actor's face mesh
+      const faceWindow = Math.max(0.36, headR * (isPortrait ? 2.10 : 1.55));
       return {
         visibleHeightM: faceWindow,
         targetY: (eyeY + chinY) * 0.5 + headR * 0.14,
-        fovDeg: isPortrait ? 26 : 24,
-        maxFovDeg: 32,
-        minDistM: Math.max(0.78, headR * 2.8),
-        desiredHeadTopFrac: null, // Crown intentionally above frame edge in ECU!
+        fovDeg: isPortrait ? 28 : 25,
+        maxFovDeg: 34,
+        minDistM: Math.max(1.15, headR * 3.8),
+        desiredHeadTopFrac: null,
       };
     }
     case 'close_up': {
-      // Head + top of shoulders: head occupies 45–65% of frame height (target ~54%)
-      const visibleH = Math.max(0.55, headH / (isPortrait ? 0.52 : 0.56));
+      // Head + shoulders comfortably framed (leaves room for karaoke caption on 9:16!)
+      const visibleH = Math.max(0.85, headH / (isPortrait ? 0.36 : 0.48));
       return {
         visibleHeightM: visibleH,
-        targetY: chinY + headR * 0.65,
-        fovDeg: isPortrait ? 32 : 30,
-        maxFovDeg: 38,
-        minDistM: Math.max(0.95, headR * 3.4),
-        desiredHeadTopFrac: isPortrait ? 0.14 : 0.10,
+        targetY: isLying ? anchors.headCenterWorld[1] : chinY + headR * 0.42,
+        fovDeg: isPortrait ? 36 : 32,
+        maxFovDeg: 42,
+        minDistM: Math.max(1.55, headR * 5.0),
+        desiredHeadTopFrac: isPortrait ? 0.18 : 0.12,
       };
     }
     case 'medium_close_up': {
-      // Chest up: bottom cut cleanly at chest
-      const spanChestToCrown = isLying ? effSpanBase * 0.72 : Math.max(headH * 1.35, headTopY - chestY);
-      const visibleH = spanChestToCrown / (isPortrait ? 0.76 : 0.80);
+      // Chest up with generous headroom & shoulders
+      const spanChestToCrown = isLying ? effSpanBase * 0.85 : Math.max(headH * 1.65, headTopY - chestY);
+      const visibleH = spanChestToCrown / (isPortrait ? 0.54 : 0.70);
       return {
         visibleHeightM: visibleH,
-        targetY: isLying ? anchors.headCenterWorld[1] : (chestY + headTopY) * 0.5 + headR * 0.15,
-        fovDeg: isPortrait ? 36 : 34,
-        maxFovDeg: 44,
-        minDistM: Math.max(1.15, headR * 4.0),
-        desiredHeadTopFrac: isPortrait ? 0.16 : 0.12,
+        targetY: isLying ? anchors.chestWorld[1] : (chestY + headTopY) * 0.5 + headR * 0.05,
+        fovDeg: isPortrait ? 40 : 36,
+        maxFovDeg: 46,
+        minDistM: Math.max(1.95, headR * 5.8),
+        desiredHeadTopFrac: isPortrait ? 0.19 : 0.13,
       };
     }
     case 'medium_shot': {
-      // Hips up, hands comfortably inside frame
-      const spanHipToCrown = isLying ? effSpanBase * 0.92 : Math.max(headH * 1.75, headTopY - hipY);
-      const visibleH = spanHipToCrown / (isPortrait ? 0.78 : 0.82);
+      // Hips up, hands & interactive props (chair/table/bed) clearly inside frame!
+      const spanHipToCrown = isLying ? effSpanBase * 1.05 : Math.max(headH * 2.15, headTopY - hipY);
+      const visibleH = spanHipToCrown / (isPortrait ? 0.56 : 0.72);
       return {
         visibleHeightM: visibleH,
-        targetY: isLying ? anchors.chestWorld[1] : (hipY + headTopY) * 0.5 + headR * 0.08,
-        fovDeg: isPortrait ? 40 : 38,
-        maxFovDeg: 48,
-        minDistM: Math.max(1.35, headR * 4.6),
-        desiredHeadTopFrac: isPortrait ? 0.18 : 0.13,
-      };
-    }
-    case 'full_body': {
-      // Crown to feet: person occupies 70–85% of frame height (target ~78%)
-      const visibleH = effSpanBase / (isPortrait ? 0.78 : 0.78);
-      return {
-        visibleHeightM: visibleH,
-        targetY: isLying ? anchors.chestWorld[1] : (feetY + headTopY) * 0.5,
-        fovDeg: isPortrait ? 44 : 42,
-        maxFovDeg: 54,
-        minDistM: Math.max(1.65, headR * 5.2),
-        desiredHeadTopFrac: isPortrait ? 0.11 : 0.11,
-      };
-    }
-    case 'two_shot': {
-      // Both actors clearly visible, no cropped heads (~62–72% vertical span)
-      const visibleH = effSpanBase / (isPortrait ? 0.64 : 0.68);
-      return {
-        visibleHeightM: visibleH,
-        targetY: isLying ? anchors.chestWorld[1] : feetY + H * 0.54,
-        fovDeg: isPortrait ? 48 : 44,
-        maxFovDeg: 58,
-        minDistM: Math.max(1.85, headR * 5.5),
-        desiredHeadTopFrac: isPortrait ? 0.18 : 0.13,
-      };
-    }
-    case 'group_shot': {
-      // All actors in group visible with non-overlapping faces (~50–60% vertical span)
-      const groupScale = actorCount >= 4 ? 0.50 : 0.56;
-      const visibleH = effSpanBase / (isPortrait ? groupScale : groupScale + 0.04);
-      return {
-        visibleHeightM: visibleH,
-        targetY: isLying ? anchors.chestWorld[1] : feetY + H * 0.50,
-        fovDeg: isPortrait ? 52 : 48,
-        maxFovDeg: 62,
-        minDistM: Math.max(2.1, headR * 6.0),
+        targetY: isLying ? (anchors.hipWorld[1] + anchors.chestWorld[1]) * 0.5 : (hipY + headTopY) * 0.5,
+        fovDeg: isPortrait ? 44 : 40,
+        maxFovDeg: 52,
+        minDistM: Math.max(2.35, headR * 6.8),
         desiredHeadTopFrac: isPortrait ? 0.20 : 0.14,
       };
     }
-    case 'wide_shot': {
-      // Person + environment: person occupies <= 45% of frame height (target ~36%)
-      const visibleH = effSpanBase / (isPortrait ? 0.30 : 0.34);
+    case 'full_body': {
+      // Crown to feet + floor/furniture context comfortably inside 9:16
+      const visibleH = effSpanBase / (isPortrait ? 0.62 : 0.74);
+      return {
+        visibleHeightM: visibleH,
+        targetY: isLying ? (anchors.hipWorld[1] + anchors.chestWorld[1]) * 0.5 : (feetY + headTopY) * 0.5,
+        fovDeg: isPortrait ? 48 : 44,
+        maxFovDeg: 56,
+        minDistM: Math.max(2.65, headR * 7.2),
+        desiredHeadTopFrac: isPortrait ? 0.16 : 0.12,
+      };
+    }
+    case 'two_shot': {
+      // Both actors clearly visible with horizontal breathing room on 9:16
+      const visibleH = effSpanBase / (isPortrait ? 0.50 : 0.62);
+      return {
+        visibleHeightM: visibleH,
+        targetY: isLying ? anchors.chestWorld[1] : feetY + H * 0.50,
+        fovDeg: isPortrait ? 52 : 46,
+        maxFovDeg: 62,
+        minDistM: Math.max(2.95, headR * 7.8),
+        desiredHeadTopFrac: isPortrait ? 0.20 : 0.14,
+      };
+    }
+    case 'group_shot': {
+      // All actors in group visible with non-overlapping faces
+      const groupScale = actorCount >= 4 ? 0.42 : 0.48;
+      const visibleH = effSpanBase / (isPortrait ? groupScale : groupScale + 0.06);
       return {
         visibleHeightM: visibleH,
         targetY: isLying ? anchors.chestWorld[1] : feetY + H * 0.48,
-        fovDeg: isPortrait ? 58 : 54,
-        maxFovDeg: 68,
-        minDistM: Math.max(2.5, headR * 6.5),
+        fovDeg: isPortrait ? 56 : 50,
+        maxFovDeg: 66,
+        minDistM: Math.max(3.15, headR * 8.2),
+        desiredHeadTopFrac: isPortrait ? 0.22 : 0.15,
+      };
+    }
+    case 'wide_shot': {
+      // Person + full environment context
+      const visibleH = effSpanBase / (isPortrait ? 0.28 : 0.34);
+      return {
+        visibleHeightM: visibleH,
+        targetY: isLying ? anchors.chestWorld[1] : feetY + H * 0.48,
+        fovDeg: isPortrait ? 60 : 54,
+        maxFovDeg: 70,
+        minDistM: Math.max(3.35, headR * 8.5),
         desiredHeadTopFrac: isPortrait ? 0.24 : 0.18,
       };
     }

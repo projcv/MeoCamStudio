@@ -49,6 +49,7 @@ import type { RigStyleId } from "../../../studio-core/src/registry/enums";
 import {
   evaluateInteractionSequence,
   worldToShoulderLocal,
+  type BedTargetSpec,
   type SeatTargetSpec,
 } from "../../../studio-core/src/engine/interaction/verbs";
 import { solveTwoBoneArmIK } from "../../../studio-core/src/engine/rig/ik";
@@ -1467,6 +1468,7 @@ export function createStageEngineHost(params: CreateStageEngineHostParams): View
         let stageMarksWorld: Record<string, readonly [number, number, number]> = {};
         let stagePropWorldPositions: Record<string, readonly [number, number, number]> = {};
         let stageSeatTargets: Record<string, SeatTargetSpec> = {};
+        let stageBedTargets: Record<string, BedTargetSpec> = {};
         let stageNavObstacles: BuiltSceneV2['navObstacles'] = [];
         let activeBuiltV2: BuiltSceneV2 | null = null;
         let activeBuiltV3: BuiltSceneV3 | null = null;
@@ -1573,6 +1575,41 @@ export function createStageEngineHost(params: CreateStageEngineHostParams): View
           stageMarksWorld = marks;
           // Ground default tabletop props onto REAL scene surface affordances (never floating at hardcoded Y=0.72!)
           const sceneAff = extractSceneAffordances(builtV3.spec);
+          // Populate real V3 seatTargets & bedTargets so sit()/lie_down() rest flush on real furniture instead of the floor!
+          for (const seat of sceneAff.seats) {
+            const seatSpec: SeatTargetSpec = {
+              pos: [seat.pos[0], seat.pos[1], seat.pos[2]],
+              yaw: seat.yawRad,
+              seatHeightWorldY: seat.supportSurfaceY,
+              approachPos: seat.approach[0]
+                ? [seat.approach[0][0], seat.approach[0][1], seat.approach[0][2]]
+                : undefined,
+            };
+            stageSeatTargets[seat.id] = seatSpec;
+            if (seat.propId && !stageSeatTargets[seat.propId]) {
+              stageSeatTargets[seat.propId] = seatSpec;
+            }
+          }
+          for (const bed of sceneAff.beds) {
+            const bodyYaw = bed.bodyAxis
+              ? Math.atan2(bed.bodyAxis[0], bed.bodyAxis[2])
+              : bed.yawRad;
+            const bedSpec: BedTargetSpec = {
+              pos: [bed.pos[0], bed.pos[1], bed.pos[2]],
+              yaw: bodyYaw,
+              bedSurfaceWorldY: bed.supportSurfaceY,
+              approachPos: bed.approach[0]
+                ? [bed.approach[0][0], bed.approach[0][1], bed.approach[0][2]]
+                : undefined,
+            };
+            stageBedTargets[bed.id] = bedSpec;
+            if (bed.propId && !stageBedTargets[bed.propId]) {
+              stageBedTargets[bed.propId] = bedSpec;
+            }
+            if (!stageBedTargets.bed) {
+              stageBedTargets.bed = bedSpec;
+            }
+          }
           const primarySurface = sceneAff.surfaces[0] ?? null;
           const surfaceAnchorX = primarySurface ? primarySurface.pos[0] : centerRef[0];
           const surfaceAnchorY = primarySurface ? primarySurface.supportSurfaceY : 0;
@@ -1990,6 +2027,7 @@ export function createStageEngineHost(params: CreateStageEngineHostParams): View
               stageMarks: enrichedStageMarks,
               propScenePositions: stagePropWorldPositions,
               seatTargets: stageSeatTargets,
+              bedTargets: stageBedTargets,
               obstacles: stageNavObstacles,
               initialPos: shotStartPrimaryWorld
                 ? [shotStartPrimaryWorld.pos[0], shotStartPrimaryWorld.pos[1], shotStartPrimaryWorld.pos[2]]
