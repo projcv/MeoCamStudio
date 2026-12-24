@@ -467,7 +467,7 @@ function drawBarDiagram(
       displayValue: item.displayValue,
       progress: stagger,
     });
-    const valueFontSize = Math.round((valueText.length > 9 ? 10.5 : 12.5) * unitScale);
+    const valueFontSize = Math.round((valueText.length > 9 ? 13 : 16) * unitScale);
     ctx.font = `800 ${valueFontSize}px ${FONT_FAMILY}`;
     ctx.fillStyle = '#f8fafc';
     ctx.textAlign = 'center';
@@ -475,12 +475,12 @@ function drawBarDiagram(
     ctx.fillText(valueText, bx + barW * 0.5, val >= 0 ? by - 4 * unitScale : by + barH + 3 * unitScale);
 
     // Axis label
-    ctx.font = `600 ${Math.round(11 * unitScale)}px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#cbd5e1';
+    ctx.font = `700 ${Math.round(13.5 * unitScale)}px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#e2e8f0';
     ctx.textBaseline = 'top';
     const lblLines = wrapTextLines(ctx, item.label, slotW - 4 * unitScale, 2);
     lblLines.forEach((ln, li) => {
-      ctx.fillText(ln, bx + barW * 0.5, plotY + plotH + 6 * unitScale + li * 12.5 * unitScale);
+      ctx.fillText(ln, bx + barW * 0.5, plotY + plotH + 6 * unitScale + li * 15 * unitScale);
     });
   });
   ctx.restore();
@@ -733,12 +733,12 @@ function drawCompareDiagram(
     ctx.lineWidth = 1.4 * unitScale;
     ctx.stroke();
 
-    const headerH = 26 * unitScale;
+    const headerH = 32 * unitScale;
     roundRectPath(ctx, cx, cy, colW, headerH, 10 * unitScale);
     ctx.fillStyle = `${accent}26`;
     ctx.fill();
 
-    ctx.font = `800 ${Math.round(12 * unitScale)}px ${FONT_FAMILY}`;
+    ctx.font = `800 ${Math.round(15 * unitScale)}px ${FONT_FAMILY}`;
     ctx.fillStyle = accent;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
@@ -760,7 +760,7 @@ function drawCompareDiagram(
       .filter(Boolean)
       .slice(0, 4);
 
-    ctx.font = `600 ${Math.round(11 * unitScale)}px ${FONT_FAMILY}`;
+    ctx.font = `700 ${Math.round(13.5 * unitScale)}px ${FONT_FAMILY}`;
     ctx.fillStyle = '#e2e8f0';
     ctx.textBaseline = 'top';
     let by = cy + headerH + 10 * unitScale;
@@ -923,33 +923,33 @@ function drawStatDiagram(
   ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
 
   // Auto-scale hero font so long exact figures (e.g. "100.000.000 VNĐ") stay crisp inside panel
-  let heroFont = Math.round(Math.min(48 * unitScale, rect.h * 0.44));
+  let heroFont = Math.round(Math.min(58 * unitScale, rect.h * 0.48));
   ctx.font = `900 ${heroFont}px ${FONT_FAMILY}`;
   const maxTextW = rect.w - 22 * unitScale;
   const measuredW = ctx.measureText(displayVal).width;
   if (measuredW > maxTextW && measuredW > 1) {
-    heroFont = Math.max(Math.round(18 * unitScale), Math.floor(heroFont * (maxTextW / measuredW)));
+    heroFont = Math.max(Math.round(22 * unitScale), Math.floor(heroFont * (maxTextW / measuredW)));
     ctx.font = `900 ${heroFont}px ${FONT_FAMILY}`;
   }
 
   ctx.fillStyle = accent;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(displayVal, cx, cy);
+  ctx.fillText(displayVal, cx, cy - 4 * unitScale);
 
-  const barW = Math.min(rect.w * 0.42, 120 * unitScale) * p;
+  const barW = Math.min(rect.w * 0.44, 140 * unitScale) * p;
   ctx.fillStyle = accent;
-  roundRectPath(ctx, cx - barW * 0.5, cy + heroFont * 0.52, barW, 3.5 * unitScale, 2 * unitScale);
+  roundRectPath(ctx, cx - barW * 0.5, cy + heroFont * 0.48, barW, 4 * unitScale, 2 * unitScale);
   ctx.fill();
 
   const sub = diagram.subtitle ?? diagram.items[0]?.detail ?? '';
   if (sub) {
-    ctx.font = `600 ${Math.round(12.5 * unitScale)}px ${FONT_FAMILY}`;
-    ctx.fillStyle = '#e2e8f0';
+    ctx.font = `700 ${Math.round(16 * unitScale)}px ${FONT_FAMILY}`;
+    ctx.fillStyle = '#f1f5f9';
     ctx.textBaseline = 'top';
     const lines = wrapTextLines(ctx, sub, rect.w - 24 * unitScale, 2);
     lines.forEach((ln, li) => {
-      ctx.fillText(ln, cx, cy + heroFont * 0.68 + li * 16 * unitScale);
+      ctx.fillText(ln, cx, cy + heroFont * 0.62 + li * 20 * unitScale);
     });
   }
   ctx.restore();

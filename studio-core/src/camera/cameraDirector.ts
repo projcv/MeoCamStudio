@@ -267,7 +267,6 @@ export function compileCameraBeats(
             st.verb === 'sit' ||
             st.verb === 'stand_up' ||
             st.verb === 'lie_down' ||
-            st.verb === 'lie_on' ||
             st.verb === 'sleep'
         )
       );

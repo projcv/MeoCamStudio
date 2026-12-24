@@ -156,7 +156,7 @@ export default function App() {
   const [audioEnabled, setAudioEnabled] = useState(false);
 
   const [lookDev, setLookDev] = useState<LookDevSettings>({
-    steppedTwos: true,
+    steppedTwos: false,
     lineBoil: true,
     fx2d: true,
     postFx: true,

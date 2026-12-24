@@ -73,13 +73,18 @@ export function captureContactSheetFromHost(
   return stills;
 }
 
+/**
+ * [CHỈ XEM NHÁP / DRAFT PREVIEW ONLY]
+ * Đường xuất dự phòng thời gian thực bằng MediaRecorder — máy yếu có thể rớt frame.
+ * Xuất video chính thức (offline, đủ frame 24/30/60fps) luôn dùng FFmpeg/WebCodecs (`mp4Exporter.ts`).
+ */
 export async function exportEpisodeVideoFromHost(
   eng: ViewportEngineHost,
   props: StudioViewportProps,
   options: RenderEpisodeVideoOptions
 ): Promise<RenderedEpisodeVideo> {
   if (typeof MediaRecorder === 'undefined') {
-    throw new Error('Trình duyệt hiện tại không hỗ trợ MediaRecorder để ghi video WebM.');
+    throw new Error('[Chỉ xem nháp] Trình duyệt hiện tại không hỗ trợ MediaRecorder để ghi nháp WebM.');
   }
 
   const {

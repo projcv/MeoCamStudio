@@ -45,6 +45,7 @@
     "camera:test": "vitest run tests/camera/camera.test.ts",
     "probe": "tsx scripts/render-probe.ts",
     "camera:matrix": "tsx scripts/camera-matrix.ts",
+    "skill:build": "tsx scripts/build-skill.ts",
     "qa:baseline": "vitest run tests/baseline/g0-red-baseline.test.ts"
   },
   "dependencies": {
